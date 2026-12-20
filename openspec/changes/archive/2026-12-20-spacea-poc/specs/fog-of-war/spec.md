@@ -1,0 +1,36 @@
+# Spec Delta
+
+## Purpose
+
+Defines how Spacea tracks tile visibility: unseen tiles and visited tiles that stay remembered.
+
+## ADDED Requirements
+
+### Requirement: Two visibility states
+Every tile SHALL have a visibility state of unseen or visited.
+
+#### Scenario: New world starts fully unseen
+- **WHEN** a world is created and no turn has resolved
+- **THEN** every tile is unseen except the ship's starting tile and any tiles revealed by the initial observation
+
+### Requirement: Visited tiles stay remembered
+A tile SHALL become visited when the ship enters it, and visited tiles SHALL remain visible after the ship leaves them.
+
+#### Scenario: Moving onto a tile marks it visited
+- **WHEN** the ship moves onto an unseen tile
+- **THEN** that tile becomes visited and is drawn as known
+
+#### Scenario: Visited tiles persist
+- **WHEN** the ship moves away from a visited tile
+- **THEN** that tile remains visible as visited
+
+### Requirement: Scan reveals the surrounding ring
+Executing a `Scan` action SHALL reveal the eight tiles adjacent to the ship (the 3x3 area centered on the ship, excluding the ship's own tile), marking them visited so they stay visible permanently.
+
+#### Scenario: Scan reveals neighbours
+- **WHEN** a `Scan` action executes while the ship is at `(x, y)`
+- **THEN** the eight tiles around `(x, y)` become visited
+
+#### Scenario: Scanned tiles stay visible after moving away
+- **WHEN** tiles were revealed by a `Scan` and the ship later moves away
+- **THEN** those tiles remain visible as visited
