@@ -50,12 +50,39 @@
     }
   });
 
+  var lastRect = null;
+
+  function sendCanvasRect() {
+    var rect = canvas.getBoundingClientRect();
+    var next = {
+      left: Math.round(rect.left),
+      top: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+    if (
+      lastRect &&
+      lastRect.left === next.left &&
+      lastRect.top === next.top &&
+      lastRect.width === next.width &&
+      lastRect.height === next.height
+    ) {
+      return;
+    }
+    lastRect = next;
+    app.ports.canvasRect.send(next);
+  }
+
+  window.addEventListener("resize", sendCanvasRect);
+  window.addEventListener("scroll", sendCanvasRect);
+
   app.ports.draw.subscribe(function (view) {
     lastView = view;
     canvas.width = view.width;
     canvas.height = view.height;
     canvas.style.width = view.width * view.scale + "px";
     canvas.style.height = view.height * view.scale + "px";
+    sendCanvasRect();
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#05060a";
     ctx.fillRect(0, 0, view.width, view.height);

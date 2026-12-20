@@ -645,6 +645,214 @@ navigationTests =
                         tapAt (tapAt ended startCoord) { x = 2, y = 0 }
                 in
                 Expect.equal ( False, Nothing ) ( tapped.interactive, tapped.hovered )
+        , test "committing a reachable tile opens the menu at the queue end" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+                in
+                Expect.equal ( Just target, [ East, East ] ) ( committed.menu, committed.queue )
+        , test "tapping the endpoint closes the menu" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    closed =
+                        tapAt committed target
+                in
+                Expect.equal ( Nothing, committed.queue ) ( closed.menu, closed.queue )
+        , test "tapping another tile closes the menu and previews that tile" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    other =
+                        { x = 2, y = 1 }
+
+                    moved =
+                        tapAt committed other
+                in
+                Expect.equal ( Nothing, Just other, committed.queue )
+                    ( moved.menu, moved.hovered, moved.queue )
+        , test "committing an unreachable tile does not open the menu" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2 * maxActions, y = 0 }
+
+                    tapped =
+                        tapAt (tapAt on target) target
+                in
+                Expect.equal ( Nothing, [] ) ( tapped.menu, tapped.queue )
+        , test "empty queue does not open the menu" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    toggled =
+                        tapAt on startCoord
+                in
+                Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
+        , test "a scan-only queue still toggles mode when tapping the ship" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ Scan ], hovered = Just startCoord }
+
+                    toggled =
+                        tapAt on startCoord
+                in
+                Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
+        , test "tapping the queue-end tile reopens a closed menu" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    closed =
+                        tapAt committed target
+
+                    reopened =
+                        tapAt closed target
+                in
+                Expect.equal ( Nothing, Just target, committed.queue )
+                    ( closed.menu, reopened.menu, reopened.queue )
+        , test "turning interactive mode off closes the menu" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East, East ]
+                            , hovered = Just { x = 2, y = 0 }
+                            , menu = Just { x = 2, y = 0 }
+                        }
+
+                    toggled =
+                        tapAt opened startCoord
+                in
+                Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
+        , test "menu Undo closes the menu when the new queue end is the ship tile" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East, West, Scan ]
+                            , hovered = Just { x = 0, y = 0 }
+                            , menu = Just { x = 0, y = 0 }
+                        }
+
+                    ( next, _ ) =
+                        update MenuUndo opened
+                in
+                Expect.equal ( [ East, West ], Nothing ) ( next.queue, next.menu )
+        , test "MenuScan appends a scan and closes the menu" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East, East ]
+                            , hovered = Just { x = 2, y = 0 }
+                            , menu = Just { x = 2, y = 0 }
+                        }
+
+                    ( next, _ ) =
+                        update MenuScan opened
+                in
+                Expect.equal ( [ East, East, Scan ], Nothing ) ( next.queue, next.menu )
+        , test "MenuScan does nothing when the queue is full" <|
+            \_ ->
+                let
+                    full =
+                        { base
+                            | interactive = True
+                            , queue = List.repeat maxActions North
+                            , hovered = Just { x = 0, y = -maxActions }
+                            , menu = Just { x = 0, y = -maxActions }
+                        }
+
+                    ( next, _ ) =
+                        update MenuScan full
+                in
+                Expect.equal ( full.queue, Nothing ) ( next.queue, next.menu )
+        , test "menu Undo removes the last action and moves the menu to the new queue end" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East, East ]
+                            , hovered = Just { x = 2, y = 0 }
+                            , menu = Just { x = 2, y = 0 }
+                        }
+
+                    ( next, _ ) =
+                        update MenuUndo opened
+                in
+                Expect.equal ( [ East ], Just { x = 1, y = 0 } ) ( next.queue, next.menu )
+        , test "menu Undo closes the menu when the queue empties" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East ]
+                            , hovered = Just { x = 1, y = 0 }
+                            , menu = Just { x = 1, y = 0 }
+                        }
+
+                    ( next, _ ) =
+                        update MenuUndo opened
+                in
+                Expect.equal ( [], Nothing ) ( next.queue, next.menu )
+        , test "menu Submit resolves the turn and closes the menu" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East, East ]
+                            , hovered = Just { x = 2, y = 0 }
+                            , menu = Just { x = 2, y = 0 }
+                        }
+
+                    ( next, _ ) =
+                        update Submit opened
+                in
+                Expect.equal ( { x = 2, y = 0 }, 1, ( False, Nothing ) )
+                    ( next.ship, next.turn, ( next.interactive, next.menu ) )
         ]
 
 

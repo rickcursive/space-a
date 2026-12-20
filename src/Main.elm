@@ -25,6 +25,17 @@ port tileHover : (Maybe TilePos -> msg) -> Sub msg
 port tileTap : (TilePos -> msg) -> Sub msg
 
 
+port canvasRect : (CanvasRect -> msg) -> Sub msg
+
+
+type alias CanvasRect =
+    { left : Int
+    , top : Int
+    , width : Int
+    , height : Int
+    }
+
+
 type alias TilePos =
     { col : Int
     , row : Int
@@ -180,6 +191,8 @@ type alias Model =
     , viewport : Viewport
     , interactive : Bool
     , hovered : Maybe Coord
+    , menu : Maybe Coord
+    , canvas : Maybe CanvasRect
     }
 
 
@@ -222,6 +235,8 @@ init seed =
     , viewport = { width = 1280, height = 720 }
     , interactive = False
     , hovered = Nothing
+    , menu = Nothing
+    , canvas = Nothing
     }
 
 
@@ -322,6 +337,35 @@ removeAction model =
     { model | queue = List.take (List.length model.queue - 1) model.queue }
 
 
+undoAction : Model -> Model
+undoAction model =
+    let
+        undone =
+            removeAction model
+
+        anchor =
+            if List.isEmpty undone.queue then
+                Nothing
+
+            else
+                let
+                    origin =
+                        queueOrigin undone
+                in
+                if origin == undone.ship then
+                    Nothing
+
+                else
+                    Just origin
+    in
+    case model.menu of
+        Just _ ->
+            { undone | menu = anchor }
+
+        Nothing ->
+            undone
+
+
 resolve : Model -> Model
 resolve model =
     List.foldl step model model.queue
@@ -363,6 +407,7 @@ submit model =
             , status = evaluate ticked
             , interactive = False
             , hovered = Nothing
+            , menu = Nothing
         }
 
 
@@ -610,18 +655,45 @@ tapTile pos model =
         model
 
     else if world == model.ship then
-        { model | interactive = not model.interactive, hovered = Nothing }
+        { model | interactive = not model.interactive, hovered = Nothing, menu = Nothing }
 
     else if not model.interactive then
         model
 
-    else if model.hovered == Just world then
-        case pathActions model world of
-            Just actions ->
-                List.foldl addAction model actions
+    else if model.menu /= Nothing then
+        case model.menu of
+            Just anchor ->
+                if world == anchor then
+                    { model | menu = Nothing }
+
+                else
+                    tapTile pos { model | menu = Nothing }
 
             Nothing ->
                 model
+
+    else if model.hovered == Just world then
+        if model.queue /= [] && world == queueOrigin model then
+            { model | menu = Just world }
+
+        else
+            case pathActions model world of
+                Just actions ->
+                    let
+                        committed =
+                            List.foldl addAction model actions
+
+                        anchor =
+                            queueOrigin committed
+                    in
+                    if committed.queue /= model.queue && anchor /= committed.ship then
+                        { committed | menu = Just anchor }
+
+                    else
+                        committed
+
+                Nothing ->
+                    model
 
     else
         { model | hovered = Just world }
@@ -637,6 +709,9 @@ type Msg
     | Resize Int Int
     | HoverTile (Maybe TilePos)
     | TapTile TilePos
+    | MenuScan
+    | MenuUndo
+    | GotCanvasRect CanvasRect
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -648,7 +723,7 @@ update msg model =
                     addAction a model
 
                 RemoveAction ->
-                    removeAction model
+                    undoAction model
 
                 Submit ->
                     submit model
@@ -661,6 +736,19 @@ update msg model =
 
                 TapTile pos ->
                     tapTile pos model
+
+                MenuScan ->
+                    let
+                        scanned =
+                            addAction Scan model
+                    in
+                    { scanned | menu = Nothing }
+
+                MenuUndo ->
+                    undoAction model
+
+                GotCanvasRect rect ->
+                    { model | canvas = Just rect }
     in
     ( next, drawCmd next )
 
@@ -845,6 +933,111 @@ drawCmd model =
     draw (drawView model)
 
 
+menuWidth : Int
+menuWidth =
+    72
+
+
+menuHeight : Int
+menuHeight =
+    92
+
+
+menuGap : Int
+menuGap =
+    2
+
+
+menuPosition : Model -> Coord -> Maybe ( Int, Int )
+menuPosition model coord =
+    case model.canvas of
+        Just rect ->
+            let
+                tileCss =
+                    tileSize * pixelScale
+
+                vp =
+                    worldToViewport model coord
+
+                tileLeft =
+                    rect.left + vp.col * tileCss
+
+                tileTop =
+                    rect.top + vp.row * tileCss
+
+                rightLeft =
+                    tileLeft + tileCss
+
+                left =
+                    if rightLeft + menuWidth <= rect.left + rect.width then
+                        rightLeft
+
+                    else
+                        max rect.left (tileLeft - menuWidth)
+
+                top =
+                    clamp rect.top (max rect.top (rect.top + rect.height - menuHeight)) tileTop
+            in
+            Just ( left, top )
+
+        Nothing ->
+            Nothing
+
+
+menuButtonStyle : List Css.Style
+menuButtonStyle =
+    [ Css.padding (px 4)
+    , Css.backgroundColor (Css.rgb 40 52 76)
+    , Css.color (Css.rgb 215 227 244)
+    , Css.border3 (px 1) Css.solid (Css.rgb 90 100 120)
+    , Css.fontFamily Css.monospace
+    , Css.cursor Css.pointer
+    , Css.marginBottom (px (toFloat menuGap))
+    ]
+
+
+viewMenu : Model -> Coord -> Html Msg
+viewMenu model coord =
+    case menuPosition model coord of
+        Just ( left, top ) ->
+            div
+                [ StyledAttr.css
+                    [ Css.position Css.absolute
+                    , Css.left (px (toFloat left))
+                    , Css.top (px (toFloat top))
+                    , Css.width (px (toFloat menuWidth))
+                    , Css.padding (px 4)
+                    , Css.backgroundColor (Css.rgb 18 24 38)
+                    , Css.border3 (px 1) Css.solid (Css.rgb 127 216 255)
+                    , Css.borderRadius (px 4)
+                    , Css.pointerEvents Css.auto
+                    , Css.displayFlex
+                    , Css.flexDirection Css.column
+                    , Css.boxSizing Css.borderBox
+                    ]
+                ]
+                [ button
+                    [ onClick MenuScan
+                    , StyledAttr.disabled (List.length model.queue >= maxActions)
+                    , StyledAttr.css menuButtonStyle
+                    ]
+                    [ text "Scan" ]
+                , button
+                    [ onClick MenuUndo
+                    , StyledAttr.css menuButtonStyle
+                    ]
+                    [ text "Undo" ]
+                , button
+                    [ onClick Submit
+                    , StyledAttr.css menuButtonStyle
+                    ]
+                    [ text "Submit" ]
+                ]
+
+        Nothing ->
+            text ""
+
+
 view : Model -> Html Msg
 view model =
     div [ StyledAttr.css [ Css.displayFlex, Css.flexDirection Css.column, Css.padding (px 8), Css.fontFamily Css.monospace ] ]
@@ -867,6 +1060,12 @@ view model =
 
             Lost ->
                 text "Out of resources. Game over."
+        , case model.menu of
+            Just coord ->
+                viewMenu model coord
+
+            Nothing ->
+                text ""
         ]
 
 allActions : List Action
@@ -920,6 +1119,6 @@ main =
                 in
                 ( model, Cmd.batch [ drawCmd model, viewportCmd ] )
         , update = update
-        , subscriptions = \_ -> Sub.batch [ Browser.Events.onResize Resize, tileHover HoverTile, tileTap TapTile ]
+        , subscriptions = \_ -> Sub.batch [ Browser.Events.onResize Resize, tileHover HoverTile, tileTap TapTile, canvasRect GotCanvasRect ]
         , view = \m -> Html.toUnstyled (view m)
         }
