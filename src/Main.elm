@@ -26,6 +26,9 @@ port menuAction : (String -> msg) -> Sub msg
 port viewportSize : (Viewport -> msg) -> Sub msg
 
 
+port frame : (Float -> msg) -> Sub msg
+
+
 type alias TilePos =
     { col : Int
     , row : Int
@@ -48,6 +51,10 @@ type alias HudView =
     , actions : List ButtonView
     , undoEnabled : Bool
     , submitEnabled : Bool
+    , activeSlot : Maybe Int
+    , fuelFlash : Bool
+    , oxygenFlash : Bool
+    , flashProgress : Float
     }
 
 
@@ -73,6 +80,21 @@ type alias DrawView =
     , queuePath : List TilePos
     , hoverPath : List TilePos
     , target : Maybe TilePos
+    , camFracX : Float
+    , camFracY : Float
+    , shipX : Float
+    , shipY : Float
+    , cue : Maybe CueView
+    , executing : Bool
+    , animating : Bool
+    }
+
+
+type alias CueView =
+    { kind : String
+    , progress : Float
+    , x : Float
+    , y : Float
     }
 
 
@@ -212,6 +234,10 @@ type alias Model =
     , interactive : Bool
     , hovered : Maybe Coord
     , menu : Maybe Coord
+    , camera : Coord
+    , pan : Maybe Pan
+    , exec : Maybe Exec
+    , prevFrame : Float
     }
 
 
@@ -255,6 +281,10 @@ init seed =
     , interactive = False
     , hovered = Nothing
     , menu = Nothing
+    , camera = startCoord
+    , pan = Nothing
+    , exec = Nothing
+    , prevFrame = 0
     }
 
 
@@ -288,8 +318,39 @@ neighbours c =
         )
 
 
-move : Coord -> Model -> Model
-move d model =
+type Event
+    = Moved Coord Coord
+    | Bumped Coord
+    | Scanned
+    | Salvaged Resource Int
+    | Ticked
+
+
+stepWithEvents : Action -> Model -> ( Model, List Event )
+stepWithEvents action model =
+    if model.ship == stationCoord then
+        ( model, [] )
+
+    else
+        case action of
+            North ->
+                moveWithEvents { x = 0, y = -1 } model
+
+            East ->
+                moveWithEvents { x = 1, y = 0 } model
+
+            South ->
+                moveWithEvents { x = 0, y = 1 } model
+
+            West ->
+                moveWithEvents { x = -1, y = 0 } model
+
+            Scan ->
+                ( { model | known = Set.union model.known (neighbours model.ship) }, [ Scanned ] )
+
+
+moveWithEvents : Coord -> Model -> ( Model, List Event )
+moveWithEvents d model =
     let
         target =
             add model.ship d
@@ -306,39 +367,25 @@ move d model =
     in
     case tile of
         Debris ->
-            { model | known = Set.insert (key target) model.known }
+            ( { model | known = Set.insert (key target) model.known }, [ Bumped target ] )
 
         Salvage Fuel ->
-            { moved | fuel = model.fuel + salvageAmount, collected = Set.insert (key target) model.collected }
+            ( { moved | fuel = model.fuel + salvageAmount, collected = Set.insert (key target) model.collected }
+            , [ Moved model.ship target, Salvaged Fuel salvageAmount ]
+            )
 
         Salvage Oxygen ->
-            { moved | oxygen = model.oxygen + salvageAmount, collected = Set.insert (key target) model.collected }
+            ( { moved | oxygen = model.oxygen + salvageAmount, collected = Set.insert (key target) model.collected }
+            , [ Moved model.ship target, Salvaged Oxygen salvageAmount ]
+            )
 
         _ ->
-            moved
+            ( moved, [ Moved model.ship target ] )
 
 
 step : Action -> Model -> Model
 step action model =
-    if model.ship == stationCoord then
-        model
-
-    else
-        case action of
-            North ->
-                move { x = 0, y = -1 } model
-
-            East ->
-                move { x = 1, y = 0 } model
-
-            South ->
-                move { x = 0, y = 1 } model
-
-            West ->
-                move { x = -1, y = 0 } model
-
-            Scan ->
-                { model | known = Set.union model.known (neighbours model.ship) }
+    Tuple.first (stepWithEvents action model)
 
 
 addAction : Action -> Model -> Model
@@ -427,6 +474,413 @@ submit model =
             , hovered = Nothing
             , menu = Nothing
         }
+
+
+-- EXECUTION
+
+
+type alias Pan =
+    { from : Coord
+    , to : Coord
+    , elapsed : Float
+    }
+
+
+type Phase
+    = MovePhase Coord Coord
+    | BumpPhase Coord
+    | ScanPhase
+    | SalvagePhase Resource Coord
+    | TickPhase
+
+
+type alias Exec =
+    { remaining : List Action
+    , current : Maybe Action
+    , phase : Maybe Phase
+    , followUp : Maybe Phase
+    , elapsed : Float
+    }
+
+
+moveDuration : Float
+moveDuration =
+    150
+
+
+bumpDuration : Float
+bumpDuration =
+    200
+
+
+scanDuration : Float
+scanDuration =
+    250
+
+
+salvageDuration : Float
+salvageDuration =
+    200
+
+
+tickDuration : Float
+tickDuration =
+    200
+
+
+panDuration : Float
+panDuration =
+    120
+
+
+phaseDuration : Phase -> Float
+phaseDuration phase =
+    case phase of
+        MovePhase _ _ ->
+            moveDuration
+
+        BumpPhase _ ->
+            bumpDuration
+
+        ScanPhase ->
+            scanDuration
+
+        SalvagePhase _ _ ->
+            salvageDuration
+
+        TickPhase ->
+            tickDuration
+
+
+beginExecution : Model -> Model
+beginExecution model =
+    if model.status /= Playing then
+        model
+
+    else
+        { model
+            | queue = []
+            , interactive = False
+            , hovered = Nothing
+            , menu = Nothing
+            , exec =
+                Just
+                    { remaining = model.queue
+                    , current = Nothing
+                    , phase = Nothing
+                    , followUp = Nothing
+                    , elapsed = 0
+                    }
+        }
+            |> startNextPhase
+
+
+executing : Model -> Bool
+executing model =
+    model.exec /= Nothing
+
+
+deadZoneMargin : Model -> ( Int, Int )
+deadZoneMargin model =
+    let
+        ( cols, rows ) =
+            gridSize model.viewport
+    in
+    ( max 0 (min 2 (cols // 2 - 1))
+    , max 0 (min 2 (rows // 2 - 1))
+    )
+
+
+recenter : Model -> Model
+recenter model =
+    let
+        ( mx, my ) =
+            deadZoneMargin model
+
+        anchor =
+            case model.pan of
+                Just pan ->
+                    pan.to
+
+                Nothing ->
+                    model.camera
+    in
+    if abs (model.ship.x - anchor.x) > mx || abs (model.ship.y - anchor.y) > my then
+        { model | pan = Just { from = anchor, to = model.ship, elapsed = 0 } }
+
+    else
+        model
+
+
+stepFrame : Float -> Model -> Model
+stepFrame t model =
+    let
+        dt =
+            if model.prevFrame == 0 then
+                0
+
+            else
+                clamp 0 50 (t - model.prevFrame)
+
+        panning =
+            case model.pan of
+                Just pan ->
+                    let
+                        elapsed =
+                            pan.elapsed + dt
+                    in
+                    if elapsed >= panDuration then
+                        { model | camera = pan.to, pan = Nothing }
+
+                    else
+                        { model | pan = Just { pan | elapsed = elapsed } }
+
+                Nothing ->
+                    model
+    in
+    { panning | prevFrame = t }
+        |> advanceExec dt
+
+
+advanceExec : Float -> Model -> Model
+advanceExec dt model =
+    case model.exec of
+        Nothing ->
+            model
+
+        Just exec ->
+            case exec.phase of
+                Nothing ->
+                    startNextPhase model
+
+                Just phase ->
+                    let
+                        elapsed =
+                            exec.elapsed + dt
+                    in
+                    if elapsed < phaseDuration phase then
+                        { model | exec = Just { exec | elapsed = elapsed } }
+
+                    else
+                        { model | exec = Just { exec | elapsed = phaseDuration phase } }
+                            |> finishPhase
+
+
+startNextPhase : Model -> Model
+startNextPhase model =
+    case model.exec of
+        Nothing ->
+            model
+
+        Just exec ->
+            case exec.remaining of
+                action :: rest ->
+                    let
+                        ( stepped, events ) =
+                            stepWithEvents action model
+
+                        recentered =
+                            if List.any isMove events then
+                                recenter stepped
+
+                            else
+                                stepped
+                    in
+                    case phasesFor events of
+                        Just ( primary, followUp ) ->
+                            { recentered
+                                | exec =
+                                    Just
+                                        { exec
+                                            | remaining = rest
+                                            , current = Just action
+                                            , phase = Just primary
+                                            , followUp = followUp
+                                            , elapsed = 0
+                                        }
+                            }
+
+                        Nothing ->
+                            { recentered
+                                | exec =
+                                    Just
+                                        { exec
+                                            | remaining = rest
+                                            , current = Just action
+                                            , phase = Nothing
+                                            , followUp = Nothing
+                                            , elapsed = 0
+                                        }
+                            }
+                                |> startNextPhase
+
+                [] ->
+                    startTick model exec
+
+
+isMove : Event -> Bool
+isMove event =
+    case event of
+        Moved _ _ ->
+            True
+
+        _ ->
+            False
+
+
+phasesFor : List Event -> Maybe ( Phase, Maybe Phase )
+phasesFor events =
+    case events of
+        [] ->
+            Nothing
+
+        Moved from to :: rest ->
+            case List.head (List.filter isSalvage rest) of
+                Just (Salvaged resource _) ->
+                    Just ( MovePhase from to, Just (SalvagePhase resource to) )
+
+                _ ->
+                    Just ( MovePhase from to, Nothing )
+
+        Bumped target :: _ ->
+            Just ( BumpPhase target, Nothing )
+
+        Scanned :: _ ->
+            Just ( ScanPhase, Nothing )
+
+        Salvaged _ _ :: _ ->
+            Nothing
+
+        Ticked :: _ ->
+            Just ( TickPhase, Nothing )
+
+
+isSalvage : Event -> Bool
+isSalvage event =
+    case event of
+        Salvaged _ _ ->
+            True
+
+        _ ->
+            False
+
+
+startTick : Model -> Exec -> Model
+startTick model exec =
+    let
+        ticked =
+            tick model
+
+        evaluated =
+            evaluate ticked
+
+        turned =
+            { ticked | turn = ticked.turn + 1, status = evaluated }
+
+        phase =
+            Maybe.map Tuple.first (phasesFor [ Ticked ])
+                |> Maybe.withDefault TickPhase
+    in
+    { turned
+        | exec =
+            Just
+                { exec
+                    | current = Nothing
+                    , phase = Just phase
+                    , followUp = Nothing
+                    , elapsed = 0
+                }
+    }
+
+
+finishPhase : Model -> Model
+finishPhase model =
+    case model.exec of
+        Nothing ->
+            model
+
+        Just exec ->
+            case exec.followUp of
+                Just followUp ->
+                    { model | exec = Just { exec | phase = Just followUp, followUp = Nothing, elapsed = 0 } }
+
+                Nothing ->
+                    case exec.phase of
+                        Just TickPhase ->
+                            { model | exec = Nothing }
+
+                        _ ->
+                            { model | exec = Just { exec | phase = Nothing, elapsed = 0 } }
+                                |> startNextPhase
+
+
+ease : Float -> Float
+ease t =
+    let
+        c =
+            clamp 0 1 t
+    in
+    c * c * (3 - 2 * c)
+
+
+phaseProgress : Exec -> Float
+phaseProgress exec =
+    case exec.phase of
+        Just phase ->
+            ease (exec.elapsed / phaseDuration phase)
+
+        Nothing ->
+            0
+
+
+cameraFloat : Model -> ( Float, Float )
+cameraFloat model =
+    case model.pan of
+        Just pan ->
+            let
+                f =
+                    ease (pan.elapsed / panDuration)
+            in
+            ( toFloat pan.from.x + toFloat (pan.to.x - pan.from.x) * f
+            , toFloat pan.from.y + toFloat (pan.to.y - pan.from.y) * f
+            )
+
+        Nothing ->
+            ( toFloat model.camera.x, toFloat model.camera.y )
+
+
+shipTileFloat : Model -> ( Float, Float )
+shipTileFloat model =
+    case model.exec of
+        Just exec ->
+            case exec.phase of
+                Just (MovePhase from to) ->
+                    let
+                        f =
+                            phaseProgress exec
+                    in
+                    ( toFloat from.x + toFloat (to.x - from.x) * f
+                    , toFloat from.y + toFloat (to.y - from.y) * f
+                    )
+
+                Just (BumpPhase target) ->
+                    let
+                        f =
+                            sin (pi * phaseProgress exec) * 0.25
+
+                        dx =
+                            toFloat (target.x - model.ship.x)
+
+                        dy =
+                            toFloat (target.y - model.ship.y)
+                    in
+                    ( toFloat model.ship.x + dx * f, toFloat model.ship.y + dy * f )
+
+                _ ->
+                    ( toFloat model.ship.x, toFloat model.ship.y )
+
+        Nothing ->
+            ( toFloat model.ship.x, toFloat model.ship.y )
 
 
 -- NAVIGATION
@@ -632,9 +1086,12 @@ viewportToWorld model pos =
     let
         ( cols, rows ) =
             gridSize model.viewport
+
+        ( cx, cy ) =
+            cameraFloat model
     in
-    { x = model.ship.x + pos.col - (cols // 2)
-    , y = model.ship.y + pos.row - (rows // 2)
+    { x = round cx + pos.col - (cols // 2)
+    , y = round cy + pos.row - (rows // 2)
     }
 
 
@@ -643,15 +1100,18 @@ worldToViewport model c =
     let
         ( cols, rows ) =
             gridSize model.viewport
+
+        ( cx, cy ) =
+            cameraFloat model
     in
-    { col = c.x - model.ship.x + (cols // 2)
-    , row = c.y - model.ship.y + (rows // 2)
+    { col = c.x - round cx + (cols // 2)
+    , row = c.y - round cy + (rows // 2)
     }
 
 
 hoverTile : Maybe TilePos -> Model -> Model
 hoverTile maybePos model =
-    if not model.interactive then
+    if not model.interactive || executing model then
         model
 
     else
@@ -669,7 +1129,7 @@ tapTile pos model =
         world =
             viewportToWorld model pos
     in
-    if model.status /= Playing then
+    if model.status /= Playing || executing model then
         model
 
     else if world == model.ship then
@@ -731,6 +1191,7 @@ type Msg
     | MenuUndo
     | HudAction String
     | MenuAction String
+    | Frame Float
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -739,13 +1200,28 @@ update msg model =
         next =
             case msg of
                 AddAction a ->
-                    addAction a model
+                    if executing model then
+                        model
+
+                    else
+                        addAction a model
 
                 RemoveAction ->
-                    undoAction model
+                    if executing model then
+                        model
+
+                    else
+                        undoAction model
 
                 Submit ->
-                    submit model
+                    if executing model then
+                        model
+
+                    else
+                        beginExecution model
+
+                Frame t ->
+                    stepFrame t model
 
                 Resize w h ->
                     { model | viewport = { width = w, height = h } }
@@ -757,14 +1233,22 @@ update msg model =
                     tapTile pos model
 
                 MenuScan ->
-                    let
-                        scanned =
-                            addAction Scan model
-                    in
-                    { scanned | menu = Nothing }
+                    if executing model then
+                        model
+
+                    else
+                        let
+                            scanned =
+                                addAction Scan model
+                        in
+                        { scanned | menu = Nothing }
 
                 MenuUndo ->
-                    undoAction model
+                    if executing model then
+                        model
+
+                    else
+                        undoAction model
 
                 HudAction label ->
                     case hudMessage label of
@@ -784,7 +1268,21 @@ update msg model =
                         Nothing ->
                             model
     in
-    ( next, drawCmd next )
+    if isIdleFrame msg next model then
+        ( next, Cmd.none )
+
+    else
+        ( next, drawCmd next )
+
+
+isIdleFrame : Msg -> Model -> Model -> Bool
+isIdleFrame msg next before =
+    case msg of
+        Frame _ ->
+            next.exec == Nothing && next.pan == Nothing && before.exec == Nothing && before.pan == Nothing
+
+        _ ->
+            False
 
 
 hudMessage : String -> Maybe Msg
@@ -903,8 +1401,11 @@ visName vis =
 tileViewAt : Model -> Int -> Int -> Int -> Int -> TileView
 tileViewAt model cols rows col row =
     let
+        ( cx, cy ) =
+            cameraFloat model
+
         c =
-            { x = model.ship.x + col - (cols // 2), y = model.ship.y + row - (rows // 2) }
+            { x = round cx + col - (cols // 2), y = round cy + row - (rows // 2) }
 
         tile =
             if Set.member (key c) model.collected then
@@ -964,11 +1465,146 @@ bordersForCells model skipNeighbour cells =
         (Set.toList cells)
 
 
+type Flash
+    = FuelFlash
+    | OxygenFlash
+    | TickFlash
+
+
 drawView : Model -> DrawView
 drawView model =
         let
             ( cols, rows ) =
                 gridSize model.viewport
+
+            ( camX, camY ) =
+                cameraFloat model
+
+            ( shipTileX, shipTileY ) =
+                shipTileFloat model
+
+            shipScreenX =
+                (shipTileX - camX + toFloat (cols // 2)) * toFloat tileSize
+
+            shipScreenY =
+                (shipTileY - camY + toFloat (rows // 2)) * toFloat tileSize
+
+            execInfo =
+                model.exec
+
+            phaseProgressValue =
+                case execInfo of
+                    Just exec ->
+                        phaseProgress exec
+
+                    Nothing ->
+                        0
+
+            cue =
+                case execInfo of
+                    Just exec ->
+                        let
+                            tileScreen : Coord -> ( Float, Float )
+                            tileScreen target =
+                                ( (toFloat target.x - camX + toFloat (cols // 2)) * toFloat tileSize
+                                , (toFloat target.y - camY + toFloat (rows // 2)) * toFloat tileSize
+                                )
+                        in
+                        case exec.phase of
+                            Just (BumpPhase target) ->
+                                let
+                                    ( px, py ) =
+                                        tileScreen target
+                                in
+                                Just
+                                    { kind = "bump"
+                                    , progress = phaseProgressValue
+                                    , x = px
+                                    , y = py
+                                    }
+
+                            Just ScanPhase ->
+                                Just
+                                    { kind = "scan"
+                                    , progress = phaseProgressValue
+                                    , x = shipScreenX
+                                    , y = shipScreenY
+                                    }
+
+                            Just (SalvagePhase _ target) ->
+                                let
+                                    ( px, py ) =
+                                        tileScreen target
+                                in
+                                Just
+                                    { kind = "salvage"
+                                    , progress = phaseProgressValue
+                                    , x = px
+                                    , y = py
+                                    }
+
+                            Just TickPhase ->
+                                Just
+                                    { kind = "tick"
+                                    , progress = phaseProgressValue
+                                    , x = 0
+                                    , y = 0
+                                    }
+
+                            _ ->
+                                Nothing
+
+                    Nothing ->
+                        Nothing
+
+            activeSlot =
+                case execInfo of
+                    Just exec ->
+                        case exec.current of
+                            Just _ ->
+                                Just 0
+
+                            Nothing ->
+                                Nothing
+
+                    Nothing ->
+                        Nothing
+
+            displayQueue =
+                case execInfo of
+                    Just exec ->
+                        List.map actionLabel (List.filterMap identity [ exec.current ] ++ exec.remaining)
+
+                    Nothing ->
+                        List.map actionLabel model.queue
+
+            flashKind : Maybe Flash
+            flashKind =
+                case execInfo of
+                    Just exec ->
+                        case exec.phase of
+                            Just (SalvagePhase resource _) ->
+                                case resource of
+                                    Fuel ->
+                                        Just FuelFlash
+
+                                    Oxygen ->
+                                        Just OxygenFlash
+
+                            Just TickPhase ->
+                                Just TickFlash
+
+                            _ ->
+                                Nothing
+
+                    Nothing ->
+                        Nothing
+
+            fuelFlash =
+                flashKind == Just FuelFlash || flashKind == Just TickFlash
+
+            oxygenFlash =
+                flashKind == Just OxygenFlash || flashKind == Just TickFlash
 
             parents =
                 reachableCells model
@@ -997,7 +1633,7 @@ drawView model =
                 model.status == Playing
 
             canAdd =
-                playing && List.length model.queue < maxActions
+                playing && not (executing model) && List.length model.queue < maxActions
 
             statusLabel =
                 case model.status of
@@ -1015,11 +1651,15 @@ drawView model =
                 , oxygen = model.oxygen
                 , turn = model.turn
                 , status = statusLabel
-                , queue = List.map actionLabel model.queue
+                , queue = displayQueue
                 , maxActions = maxActions
                 , actions = List.map (\a -> { label = actionLabel a, enabled = canAdd }) allActions
-                , undoEnabled = playing && not (List.isEmpty model.queue)
-                , submitEnabled = playing
+                , undoEnabled = playing && not (executing model) && not (List.isEmpty model.queue)
+                , submitEnabled = playing && not (executing model)
+                , activeSlot = activeSlot
+                , fuelFlash = fuelFlash
+                , oxygenFlash = oxygenFlash
+                , flashProgress = phaseProgressValue
                 }
 
             menu =
@@ -1073,6 +1713,13 @@ drawView model =
 
             else
                 Nothing
+        , camFracX = camX - toFloat (round camX)
+        , camFracY = camY - toFloat (round camY)
+        , shipX = shipScreenX
+        , shipY = shipScreenY
+        , cue = cue
+        , executing = executing model
+        , animating = executing model || model.pan /= Nothing
         }
 
 
@@ -1148,5 +1795,6 @@ main =
                     , tileTap TapTile
                     , hudAction HudAction
                     , menuAction MenuAction
+                    , frame Frame
                     ]
         }

@@ -99,6 +99,33 @@
     }
   }
 
+  function flashColor(base, progress) {
+    // pulse between base and white over the flash duration
+    var t = Math.sin(Math.PI * progress);
+    return t > 0.5 ? "#f4f8ff" : base;
+  }
+
+  function drawCue(cue, s) {
+    if (cue.kind === "bump") {
+      // debris tile flash
+      var pulse = Math.sin(Math.PI * cue.progress);
+      ctx.fillStyle = "rgba(244, 248, 255, " + (0.15 + 0.55 * pulse).toFixed(3) + ")";
+      ctx.fillRect(cue.x, cue.y, s - 1, s - 1);
+    } else if (cue.kind === "scan") {
+      // expanding ring over the 8 neighbours
+      var r = 8 + Math.floor(cue.progress * s * 1.5);
+      ctx.strokeStyle = "rgba(127, 216, 255, " + (1 - cue.progress).toFixed(3) + ")";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cue.x - r, cue.y - r, s + r * 2, s + r * 2);
+    } else if (cue.kind === "salvage") {
+      // floating +2
+      var rise = Math.floor(cue.progress * 8);
+      var tx = Math.floor(cue.x) + 4;
+      var ty = Math.floor(cue.y) - rise;
+      drawText("+2", tx, ty, "#f4f8ff");
+    }
+  }
+
   function drawButton(btn, colors) {
     ctx.fillStyle = btn.enabled ? colors.bg : colors.bgDisabled;
     ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
@@ -314,6 +341,16 @@
     document.body.appendChild(canvas);
   }
 
+  var needFrames = false;
+  var rafId = null;
+  function frameTick(ts) {
+    rafId = null;
+    app.ports.frame.send(ts);
+    if (needFrames) {
+      rafId = requestAnimationFrame(frameTick);
+    }
+  }
+
   function sendViewport() {
     app.ports.viewportSize.send({
       width: window.innerWidth,
@@ -428,6 +465,10 @@
 
   app.ports.draw.subscribe(function (view) {
     lastView = view;
+    needFrames = !!view.animating;
+    if (needFrames && rafId === null) {
+      rafId = requestAnimationFrame(frameTick);
+    }
     canvas.width = view.width;
     canvas.height = view.height;
     canvas.style.width = view.width * view.scale + "px";
@@ -438,13 +479,15 @@
 
     var s = view.tileSize;
     var worldH = view.height - view.hudHeight;
+    var ox = -Math.round(view.camFracX * s);
+    var oy = -Math.round(view.camFracY * s);
 
     view.tiles.forEach(function (t) {
       if (t.vis === "unseen") {
         return;
       }
-      var x = t.col * s;
-      var y = t.row * s;
+      var x = t.col * s + ox;
+      var y = t.row * s + oy;
       if (y + s > worldH) {
         return;
       }
@@ -456,8 +499,8 @@
     if (view.interactive) {
       ctx.fillStyle = "#7fd8ff";
       view.borders.forEach(function (b) {
-        var x = b.col * s;
-        var y = b.row * s;
+        var x = b.col * s + ox;
+        var y = b.row * s + oy;
         if (b.side === "top") {
           ctx.fillRect(x, y, s, 1);
         } else if (b.side === "right") {
@@ -471,31 +514,34 @@
 
       ctx.fillStyle = "rgba(200, 212, 232, 0.22)";
       view.queuePath.forEach(function (p) {
-        ctx.fillRect(p.col * s, p.row * s, s - 1, s - 1);
+        ctx.fillRect(p.col * s + ox, p.row * s + oy, s - 1, s - 1);
       });
 
       ctx.fillStyle = "rgba(127, 216, 255, 0.32)";
       view.hoverPath.forEach(function (p) {
-        ctx.fillRect(p.col * s, p.row * s, s - 1, s - 1);
+        ctx.fillRect(p.col * s + ox, p.row * s + oy, s - 1, s - 1);
       });
 
       if (view.target) {
         ctx.strokeStyle = "#f4f8ff";
         ctx.lineWidth = 2;
         ctx.strokeRect(
-          view.target.col * s + 2,
-          view.target.row * s + 2,
+          view.target.col * s + ox + 2,
+          view.target.row * s + oy + 2,
           s - 5,
           s - 5
         );
       }
     }
 
-    // ship at the viewport centre
-    var cols = Math.floor(view.width / s);
-    var rows = Math.floor(worldH / s);
-    var sx = Math.floor(cols / 2) * s + 4;
-    var sy = Math.floor(rows / 2) * s + 4;
+    // execution cues
+    if (view.cue) {
+      drawCue(view.cue, s);
+    }
+
+    // ship (camera-relative, fractional tile position)
+    var sx = Math.floor(view.shipX) + 4;
+    var sy = Math.floor(view.shipY) + 4;
     ctx.fillStyle = "#f4f8ff";
     ctx.fillRect(sx, sy, 8, 8);
     ctx.fillStyle = "#7fd8ff";
@@ -511,11 +557,11 @@
 
     var topY = layout.topY;
     drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
-    drawGauge(layout.fuelGaugeX, topY, view.hud.fuel, hudColors.fuelFill, layout.cells);
+    drawGauge(layout.fuelGaugeX, topY, view.hud.fuel, view.hud.fuelFlash ? flashColor(hudColors.fuelFill, view.hud.flashProgress) : hudColors.fuelFill, layout.cells);
     drawText(String(view.hud.fuel), layout.fuelValueX, topY, hudColors.text);
 
     drawText("O2", layout.o2LabelX, topY, hudColors.text);
-    drawGauge(layout.o2GaugeX, topY, view.hud.oxygen, hudColors.oxygenFill, layout.cells);
+    drawGauge(layout.o2GaugeX, topY, view.hud.oxygen, view.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, view.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
     drawText(String(view.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
 
     drawText("TURN", layout.turnLabelX, topY, hudColors.text);
@@ -528,9 +574,10 @@
     drawText("Q", layout.slotLabelX, layout.slotY + 1, hudColors.text);
     for (var j = 0; j < view.hud.maxActions; j++) {
       var slotX = layout.slotStart + j * (layout.slotW + layout.slotGap);
-      ctx.fillStyle = hudColors.gaugeEmpty;
+      var active = view.hud.activeSlot === j;
+      ctx.fillStyle = active ? "#2a4a6a" : hudColors.gaugeEmpty;
       ctx.fillRect(slotX, layout.slotY, layout.slotW, layout.slotH);
-      ctx.fillStyle = hudColors.gaugeBorder;
+      ctx.fillStyle = active ? hudColors.menuBorder : hudColors.gaugeBorder;
       ctx.fillRect(slotX, layout.slotY, layout.slotW, 1);
       ctx.fillRect(slotX, layout.slotY + layout.slotH - 1, layout.slotW, 1);
       ctx.fillRect(slotX, layout.slotY, 1, layout.slotH);

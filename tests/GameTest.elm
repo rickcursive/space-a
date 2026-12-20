@@ -18,6 +18,8 @@ suite =
         , navigationTests
         , layoutTests
         , hudTests
+        , cameraTests
+        , executionTests
         ]
 
 
@@ -852,9 +854,12 @@ navigationTests =
 
                     ( next, _ ) =
                         update Submit opened
+
+                    finished =
+                        runExecution next
                 in
                 Expect.equal ( { x = 2, y = 0 }, 1, ( False, Nothing ) )
-                    ( next.ship, next.turn, ( next.interactive, next.menu ) )
+                    ( finished.ship, finished.turn, ( finished.interactive, finished.menu ) )
         , test "Scan is disabled in the menu only when the queue is full" <|
             \_ ->
                 let
@@ -1050,26 +1055,484 @@ hudTests =
                 let
                     after label m =
                         step (HudAction label) m
+
+                    submitted =
+                        runExecution (after "Submit" base)
                 in
                 Expect.equal ( ( [ North ], [ East ] ), ( [], 1 ) )
                     ( ( (after "N" base).queue
                       , (after "E" base).queue
                       )
                     , ( (after "Undo" { base | queue = [ North ] }).queue
-                      , (after "Submit" base).turn
+                      , submitted.turn
                       )
                     )
         , test "menu action labels route to the existing messages" <|
             \_ ->
+                let
+                    submitted =
+                        runExecution (step (MenuAction "Submit") openMenu)
+                in
                 Expect.equal ( [ East, East, Scan ], [ East ], 1 )
                     ( (step (MenuAction "Scan") openMenu).queue
                     , (step (MenuAction "Undo") openMenu).queue
-                    , (step (MenuAction "Submit") openMenu).turn
+                    , submitted.turn
                     )
         , test "unknown action labels are ignored" <|
             \_ ->
                 Expect.equal ( base, openMenu )
                     ( step (HudAction "Bogus") base, step (MenuAction "Bogus") openMenu )
+        ]
+
+
+runExecution : Model -> Model
+runExecution model =
+    let
+        go m =
+            if m.exec /= Nothing || m.pan /= Nothing then
+                go (stepFrame (m.prevFrame + 16) m)
+
+            else
+                m
+    in
+    go model
+
+
+runFrames : Int -> Model -> Model
+runFrames count model =
+    List.foldl (\i m -> stepFrame (toFloat (i * 16)) m) model (List.range 1 count)
+
+
+runUntil : (Model -> Bool) -> Model -> Model
+runUntil pred model =
+    let
+        go m =
+            if pred m || m.prevFrame > 20000 then
+                m
+
+            else
+                go (stepFrame (m.prevFrame + 16) m)
+    in
+    go model
+
+
+cueKind : Model -> Maybe String
+cueKind model =
+    Maybe.map .kind (drawView model).cue
+
+
+cameraTests : Test
+cameraTests =
+    let
+        base =
+            init 37
+
+        east n =
+            { base | ship = { x = n, y = 0 } }
+    in
+    describe "camera and dead zone"
+        [ test "small moves keep the camera fixed" <|
+            \_ ->
+                let
+                    moved =
+                        { base | queue = [ East ] }
+
+                    done =
+                        runExecution (update Submit moved |> Tuple.first)
+                in
+                Expect.equal base.camera done.camera
+        , test "crossing the margin starts a pan toward the ship" <|
+            \_ ->
+                let
+                    -- seed 37: (0,1), (0,2) and (0,3) are passable
+                    moved =
+                        { base | queue = [ South, South, South ] }
+
+                    started =
+                        update Submit moved |> Tuple.first
+
+                    panning =
+                        runUntil (\m -> m.pan /= Nothing) started
+                in
+                Expect.equal (Just { x = 0, y = 3 }) (Maybe.map .to panning.pan)
+        , test "the pan reaches the ship-centred tile after its duration" <|
+            \_ ->
+                let
+                    moved =
+                        { base | queue = [ South, South, South ] }
+
+                    started =
+                        update Submit moved |> Tuple.first
+
+                    done =
+                        runExecution started
+                in
+                Expect.equal ( { x = 0, y = 3 }, Nothing ) ( done.camera, done.pan )
+        , test "the pan is smooth and does not snap" <|
+            \_ ->
+                let
+                    moved =
+                        { base | queue = [ South, South, South ] }
+
+                    started =
+                        update Submit moved |> Tuple.first
+
+                    panning =
+                        runUntil (\m -> m.pan /= Nothing) started
+
+                    midPan =
+                        runUntil (\m -> m.pan == Nothing) panning
+
+                    partial =
+                        let
+                            stepOnce m =
+                                stepFrame (m.prevFrame + 16) m
+
+                            one =
+                                panning |> stepOnce |> stepOnce |> stepOnce
+                        in
+                        drawView one
+                in
+                Expect.equal ( Nothing, True )
+                    ( midPan.pan, partial.camFracY > 0 && partial.camFracY < 1 )
+        , test "dead-zone margin is clamped on narrow viewports" <|
+            \_ ->
+                let
+                    tiny =
+                        { base | viewport = { width = 0, height = 0 } }
+                in
+                Expect.equal ( 0, 0 ) (deadZoneMargin tiny)
+        , test "viewport and world coordinates round-trip with a camera offset" <|
+            \_ ->
+                let
+                    offset =
+                        { base | camera = { x = 4, y = -2 } }
+
+                    ( cols, rows ) =
+                        gridSize offset.viewport
+
+                    corners =
+                        [ { col = 0, row = 0 }
+                        , { col = cols - 1, row = 0 }
+                        , { col = 0, row = rows - 1 }
+                        , { col = cols - 1, row = rows - 1 }
+                        ]
+                in
+                Expect.equal True
+                    (List.all (\p -> worldToViewport offset (viewportToWorld offset p) == p) corners)
+        , test "hover uses the camera tile, not the ship" <|
+            \_ ->
+                let
+                    offset =
+                        { base | camera = { x = 4, y = 0 }, interactive = True }
+
+                    vp =
+                        worldToViewport offset { x = 5, y = 0 }
+                in
+                Expect.equal (Just { x = 5, y = 0 }) (hoverTile (Just vp) offset).hovered
+        , test "ship tile maps to the centre only when camera equals ship" <|
+            \_ ->
+                let
+                    offset =
+                        { base | ship = { x = 3, y = 0 }, camera = { x = 1, y = 0 } }
+
+                    ( cols, rows ) =
+                        gridSize offset.viewport
+
+                    vp =
+                        worldToViewport offset offset.ship
+                in
+                Expect.equal ( cols // 2 + 2, rows // 2 ) ( vp.col, vp.row )
+        ]
+
+
+executionTests : Test
+executionTests =
+    let
+        base =
+            init 37
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        submitted model =
+            stepMsg Submit model
+    in
+    describe "real-time execution"
+        [ test "moves emit a Moved event" <|
+            \_ ->
+                let
+                    ( _, events ) =
+                        stepWithEvents East base
+                in
+                Expect.equal [ Moved { x = 0, y = 0 } { x = 1, y = 0 } ] events
+        , test "bumping into debris emits a Bumped event and reveals it" <|
+            \_ ->
+                let
+                    -- seed 37: (0,-5) is debris, (0,-4) is debris too
+                    ( after, events ) =
+                        stepWithEvents North { base | ship = { x = 0, y = -4 } }
+                in
+                Expect.equal ( [ Bumped { x = 0, y = -5 } ], True )
+                    ( events, visibility after { x = 0, y = -5 } == Visited )
+        , test "scan emits a Scanned event" <|
+            \_ ->
+                let
+                    ( _, events ) =
+                        stepWithEvents Scan base
+                in
+                Expect.equal [ Scanned ] events
+        , test "salvage emits a Moved and a Salvaged event" <|
+            \_ ->
+                let
+                    -- seed 37: (0,2) is oxygen salvage, (0,1) is empty
+                    ( _, events ) =
+                        stepWithEvents South { base | ship = { x = 0, y = 1 } }
+                in
+                Expect.equal
+                    [ Moved { x = 0, y = 1 } { x = 0, y = 2 }, Salvaged Oxygen salvageAmount ]
+                    events
+        , test "Submit locks input and starts execution" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East ], interactive = True, hovered = Just { x = 1, y = 0 } }
+                in
+                Expect.equal ( True, ( False, Nothing, Nothing ) )
+                    ( executing started, ( started.interactive, started.hovered, started.menu ) )
+        , test "controls and tile input are ignored during execution" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East, East ] }
+
+                    tapped =
+                        tapTile (worldToViewport started startCoord) started
+
+                    hovered =
+                        hoverTile (Just (worldToViewport started { x = 1, y = 0 })) started
+
+                    added =
+                        stepMsg (AddAction North) started
+                in
+                Expect.equal ( False, Nothing, [] )
+                    ( tapped.interactive, hovered.hovered, added.queue )
+        , test "HUD controls are disabled during execution" <|
+            \_ ->
+                let
+                    view =
+                        drawView (submitted { base | queue = [ East ] })
+                in
+                Expect.equal ( False, False, False )
+                    ( List.all .enabled view.hud.actions, view.hud.undoEnabled, view.hud.submitEnabled )
+        , test "phases run one action at a time then the tick" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East, Scan ] }
+
+                    afterOne =
+                        stepFrame 16 started
+
+                    scanStarted =
+                        runUntil (\m -> Maybe.andThen .current m.exec == Just Scan) afterOne
+
+                    tickStarted =
+                        runUntil (\m -> cueKind m == Just "tick") scanStarted
+
+                    done =
+                        runUntil (\m -> m.exec == Nothing) tickStarted
+                in
+                Expect.equal ( ( Just East, Just Scan ), ( Just "tick", Nothing ) )
+                    ( ( Maybe.andThen .current afterOne.exec, Maybe.andThen .current scanStarted.exec )
+                    , ( cueKind tickStarted, done.exec )
+                    )
+        , test "the tick runs last and the turn ends" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East ] }
+
+                    done =
+                        runExecution started
+                in
+                Expect.equal ( Nothing, ( 1, startFuel - 1, startOxygen - 1 ) )
+                    ( done.exec, ( done.turn, done.fuel, done.oxygen ) )
+        , test "final state equals synchronous submit" <|
+            \_ ->
+                let
+                    prepared =
+                        { base | queue = [ East, South, Scan, East ] }
+
+                    sync =
+                        submit prepared
+
+                    timed =
+                        runExecution (submitted prepared)
+                in
+                Expect.equal
+                    ( ( sync.ship, sync.fuel, sync.oxygen ), ( sync.known, sync.collected ), ( sync.turn, sync.status ) )
+                    ( ( timed.ship, timed.fuel, timed.oxygen ), ( timed.known, timed.collected ), ( timed.turn, timed.status ) )
+        , test "station stops the queue mid-execution and still ticks once" <|
+            \_ ->
+                let
+                    prepared =
+                        { base | queue = [ East, East, East, North ] }
+
+                    sync =
+                        submit prepared
+
+                    timed =
+                        runExecution (submitted prepared)
+                in
+                Expect.equal ( Won, ( sync.ship, sync.turn ) )
+                    ( timed.status, ( timed.ship, timed.turn ) )
+        , test "large frame gaps are clamped" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East ] }
+
+                    phaseStarted =
+                        stepFrame 16 started
+
+                    jumped =
+                        stepFrame 100000 phaseStarted
+                in
+                Expect.equal 50 (Maybe.map .elapsed jumped.exec |> Maybe.withDefault 0)
+        , test "idle frames do not trigger a draw" <|
+            \_ ->
+                Expect.equal True (isIdleFrame (Frame 16) base base)
+        , test "HUD queue drains as actions execute" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East, Scan ] }
+
+                    initial =
+                        (drawView started).hud
+
+                    scanStarted =
+                        runUntil (\m -> Maybe.andThen .current m.exec == Just Scan) started
+
+                    afterMove =
+                        (drawView scanStarted).hud
+                in
+                Expect.equal ( [ "E", "Scan" ], [ "Scan" ], Just 0 )
+                    ( initial.queue, afterMove.queue, initial.activeSlot )
+        , test "salvage flashes the matching gauge" <|
+            \_ ->
+                let
+                    -- seed 37: (0,1) -> (0,2) is oxygen salvage
+                    start =
+                        { base | ship = { x = 0, y = 1 }, queue = [ South ] }
+
+                    salvageView =
+                        runUntil (\m -> cueKind m == Just "salvage") (submitted start)
+                            |> drawView
+                in
+                Expect.equal ( False, True, Just "salvage" )
+                    ( salvageView.hud.fuelFlash, salvageView.hud.oxygenFlash, Maybe.map .kind salvageView.cue )
+        , test "tick flashes both gauges" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ Scan ] }
+
+                    tickView =
+                        runUntil (\m -> cueKind m == Just "tick") started
+                            |> drawView
+                in
+                Expect.equal ( True, True, Just "tick" )
+                    ( tickView.hud.fuelFlash, tickView.hud.oxygenFlash, Maybe.map .kind tickView.cue )
+        , test "bump shows the bump cue" <|
+            \_ ->
+                let
+                    -- seed 37: (0,-3) is debris
+                    started =
+                        submitted { base | ship = { x = 0, y = -4 }, queue = [ North ] }
+
+                    bumped =
+                        runUntil (\m -> cueKind m == Just "bump") started
+
+                    view =
+                        drawView bumped
+                in
+                Expect.equal ( Just "bump", Just (toFloat ((worldToViewport bumped { x = 0, y = -5 }).col * tileSize)) )
+                    ( Maybe.map .kind view.cue, Maybe.map .x view.cue )
+        , test "controls are re-enabled after execution" <|
+            \_ ->
+                let
+                    done =
+                        runExecution (submitted { base | queue = [ East ] })
+
+                    view =
+                        drawView done
+
+                    lost =
+                        drawView (runExecution (submitted { base | fuel = 1 }))
+                in
+                Expect.equal ( True, ( False, True ), False )
+                    ( List.all .enabled view.hud.actions
+                    , ( view.hud.undoEnabled, view.hud.submitEnabled )
+                    , lost.hud.submitEnabled
+                    )
+        , test "move tweens the ship between tiles" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ East ] }
+
+                    phaseStarted =
+                        stepFrame 16 started
+
+                    midMove =
+                        stepFrame 91 phaseStarted
+
+                    view =
+                        drawView midMove
+
+                    ( cols, rows ) =
+                        gridSize midMove.viewport
+
+                    centreX =
+                        toFloat (cols // 2) * toFloat tileSize
+                in
+                Expect.equal True
+                    (view.shipX > centreX && view.shipX < centreX + toFloat tileSize)
+        , test "scan shows the scan cue" <|
+            \_ ->
+                let
+                    scanCue =
+                        runUntil (\m -> cueKind m == Just "scan") (submitted { base | queue = [ Scan ] })
+                in
+                Expect.equal (Just "scan") (cueKind scanCue)
+        , test "menu anchor follows the camera" <|
+            \_ ->
+                let
+                    offset =
+                        { base
+                            | camera = { x = 4, y = 0 }
+                            , interactive = True
+                            , queue = [ East ]
+                            , menu = Just { x = 1, y = 0 }
+                        }
+
+                    menu =
+                        (drawView offset).menu
+                in
+                Expect.equal ( Just (worldToViewport offset { x = 1, y = 0 }) ) (Maybe.map .anchor menu)
+        , test "cues clear when the turn finishes" <|
+            \_ ->
+                let
+                    done =
+                        runExecution (submitted { base | queue = [ Scan ] })
+
+                    view =
+                        drawView done
+                in
+                Expect.equal ( Nothing, Nothing, False )
+                    ( view.cue, view.target, view.executing )
         ]
 
 
