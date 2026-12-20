@@ -1,0 +1,10 @@
+# Memory
+
+Notes Lumo Code keeps across sessions. Edit freely.
+
+- spacea is a devenv project; env in devenv.nix/devenv.yaml, devenv.lock committed; setup docs in docs/setup.md; AGENTS.md is short pointer doc. Auto-activation via `eval "$(devenv hook bash)"` in ~/.bashrc, `devenv allow` granted.
+- Any new tool/package introduced MUST be added to devenv config (devenv.nix / devenv.yaml inputs), never installed globally (no nix profile install).
+- Whenever tooling/setup/requirements change, verify and update docs (docs/setup.md, AGENTS.md) to match.
+- Coding philosophy: Evan Czaplicki's "The Life of a File" — start small/single module, let types and modules grow from real usage; no premature splitting/abstraction/one-line helpers.
+- spacea Elm app: single src/Main.elm (ports+rules+HUD via elm-css), renderer src/port.js (Canvas 2D), tests in tests/GameTest.elm. Commands: `devenv test` runs elm-test-rs; `devenv shell --no-tui -- build` = elm make src/Main.elm --output=elm.js; `devenv shell --no-tui -- dev` = elm-live on :8000.
+- `.lumo/` (Lumo Code project memory) is tracked and may be committed, but always in its own separate commit — never mixed with code or docs changes.
