@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spacea</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #05060a;
+        color: #d7e3f4;
+        font-family: monospace;
+      }
+      #game {
+        display: block;
+        margin: 0 auto;
+        image-rendering: pixelated;
+      }
+      #app {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 1;
+        pointer-events: none;
+      }
+      #app button {
+        pointer-events: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <canvas id="game"></canvas>
+    <script src="elm.js"></script>
+    <script src="src/port.js"></script>
+  </body>
+</html>

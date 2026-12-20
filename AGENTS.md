@@ -4,7 +4,10 @@ devenv (Nix) project. The environment is defined in `devenv.nix`, inputs in `dev
 
 - Setup (first time on a machine): see `docs/setup.md`
 - Enter shell manually: `devenv shell`
-- Run checks: `devenv test`
+- Run checks: `devenv test` (runs `elm-test-rs`)
+- Build: `devenv shell --no-tui -- build` (`elm make src/Main.elm --output=elm.js`)
+- Dev server: `devenv shell --no-tui -- dev` (`elm-live`, serves `index.html` on <http://localhost:8000>)
+- Game code is a single `src/Main.elm` (ports + rules + HUD); the canvas renderer is `src/port.js`. Tests live in `tests/GameTest.elm`.
 - Add tools by editing `devenv.nix` (`packages = [ ... ]`, `languages.<lang>.enable = true`), not by installing into the global Nix profile.
 - Do not edit or commit `.devenv/`.
 - Commit messages must follow Conventional Commits; the `convco` git hook rejects non-conforming ones.

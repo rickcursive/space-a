@@ -14,10 +14,12 @@
   packages = [
     pkgs.git
     pkgs.openspec
+    pkgs.elmPackages.elm-test-rs
+    pkgs.elmPackages.elm-live
   ];
 
   # https://devenv.sh/languages/
-  # languages.rust.enable = true;
+  languages.elm.enable = true;
 
   # https://devenv.sh/processes/
   # processes.dev.exec = "${lib.getExe pkgs.watchexec} -n -- ls -la";
@@ -28,6 +30,18 @@
   # https://devenv.sh/scripts/
   scripts.hello.exec = ''
     echo hello from $GREET
+  '';
+
+  scripts.build.exec = ''
+    elm make src/Main.elm --output=elm.js
+  '';
+
+  scripts.check.exec = ''
+    elm-test-rs
+  '';
+
+  scripts.dev.exec = ''
+    elm-live src/Main.elm -- --output=elm.js
   '';
 
   # https://devenv.sh/basics/
@@ -45,7 +59,7 @@
   # https://devenv.sh/tests/
   enterTest = ''
     echo "Running tests"
-    git --version | grep --color=auto "${pkgs.git.version}"
+    elm-test-rs
   '';
 
   # https://devenv.sh/git-hooks/
