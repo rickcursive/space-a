@@ -1,16 +1,8 @@
 port module Main exposing (..)
 
 import Bitwise
-import Browser
-import Browser.Dom
-import Browser.Events
-import Css exposing (px)
 import Dict exposing (Dict)
-import Html.Styled as Html exposing (Html, button, div, text)
-import Html.Styled.Attributes as StyledAttr
-import Html.Styled.Events exposing (onClick)
 import Set exposing (Set)
-import Task
 
 
 -- PORTS
@@ -25,15 +17,13 @@ port tileHover : (Maybe TilePos -> msg) -> Sub msg
 port tileTap : (TilePos -> msg) -> Sub msg
 
 
-port canvasRect : (CanvasRect -> msg) -> Sub msg
+port hudAction : (String -> msg) -> Sub msg
 
 
-type alias CanvasRect =
-    { left : Int
-    , top : Int
-    , width : Int
-    , height : Int
-    }
+port menuAction : (String -> msg) -> Sub msg
+
+
+port viewportSize : (Viewport -> msg) -> Sub msg
 
 
 type alias TilePos =
@@ -42,11 +32,41 @@ type alias TilePos =
     }
 
 
+type alias ButtonView =
+    { label : String
+    , enabled : Bool
+    }
+
+
+type alias HudView =
+    { fuel : Int
+    , oxygen : Int
+    , turn : Int
+    , status : String
+    , queue : List String
+    , maxActions : Int
+    , actions : List ButtonView
+    , undoEnabled : Bool
+    , submitEnabled : Bool
+    }
+
+
+type alias MenuView =
+    { anchor : TilePos
+    , options : List ButtonView
+    }
+
+
 type alias DrawView =
     { width : Int
     , height : Int
+    , logicalWidth : Int
+    , logicalHeight : Int
     , tileSize : Int
     , scale : Int
+    , hudHeight : Int
+    , hud : HudView
+    , menu : Maybe MenuView
     , tiles : List TileView
     , interactive : Bool
     , borders : List BorderView
@@ -192,7 +212,6 @@ type alias Model =
     , interactive : Bool
     , hovered : Maybe Coord
     , menu : Maybe Coord
-    , canvas : Maybe CanvasRect
     }
 
 
@@ -236,7 +255,6 @@ init seed =
     , interactive = False
     , hovered = Nothing
     , menu = Nothing
-    , canvas = Nothing
     }
 
 
@@ -711,7 +729,8 @@ type Msg
     | TapTile TilePos
     | MenuScan
     | MenuUndo
-    | GotCanvasRect CanvasRect
+    | HudAction String
+    | MenuAction String
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -747,10 +766,69 @@ update msg model =
                 MenuUndo ->
                     undoAction model
 
-                GotCanvasRect rect ->
-                    { model | canvas = Just rect }
+                HudAction label ->
+                    case hudMessage label of
+                        Just m ->
+                            update m model
+                                |> Tuple.first
+
+                        Nothing ->
+                            model
+
+                MenuAction label ->
+                    case menuMessage label of
+                        Just m ->
+                            update m model
+                                |> Tuple.first
+
+                        Nothing ->
+                            model
     in
     ( next, drawCmd next )
+
+
+hudMessage : String -> Maybe Msg
+hudMessage label =
+    case label of
+        "N" ->
+            Just (AddAction North)
+
+        "E" ->
+            Just (AddAction East)
+
+        "S" ->
+            Just (AddAction South)
+
+        "W" ->
+            Just (AddAction West)
+
+        "Scan" ->
+            Just (AddAction Scan)
+
+        "Undo" ->
+            Just RemoveAction
+
+        "Submit" ->
+            Just Submit
+
+        _ ->
+            Nothing
+
+
+menuMessage : String -> Maybe Msg
+menuMessage label =
+    case label of
+        "Scan" ->
+            Just MenuScan
+
+        "Undo" ->
+            Just MenuUndo
+
+        "Submit" ->
+            Just Submit
+
+        _ ->
+            Nothing
 
 
 tileSize : Int
@@ -758,15 +836,38 @@ tileSize =
     16
 
 
-pixelScale : Int
-pixelScale =
-    3
+pixelScale : Viewport -> Int
+pixelScale viewport =
+    if viewport.width < 720 then
+        2
+
+    else
+        3
+
+
+hudHeight : Viewport -> Int
+hudHeight viewport =
+    if viewport.width < 720 then
+        88
+
+    else
+        48
+
+
+logicalWidth : Viewport -> Int
+logicalWidth viewport =
+    max 1 (viewport.width // pixelScale viewport)
+
+
+logicalHeight : Viewport -> Int
+logicalHeight viewport =
+    max 1 (viewport.height // pixelScale viewport)
 
 
 gridSize : Viewport -> ( Int, Int )
 gridSize viewport =
-    ( max 1 (viewport.width // (tileSize * pixelScale))
-    , max 1 (viewport.height // (tileSize * pixelScale))
+    ( max 1 (logicalWidth viewport // tileSize)
+    , max 1 ((logicalHeight viewport - hudHeight viewport) // tileSize)
     )
 
 
@@ -865,148 +966,126 @@ bordersForCells model skipNeighbour cells =
 
 drawView : Model -> DrawView
 drawView model =
-    let
-        ( cols, rows ) =
-            gridSize model.viewport
+        let
+            ( cols, rows ) =
+                gridSize model.viewport
 
-        parents =
-            reachableCells model
+            parents =
+                reachableCells model
 
-        hoveredPath =
+            hoveredPath =
+                if model.interactive then
+                    case model.hovered of
+                        Just target ->
+                            case pathCoords target parents of
+                                Just coords ->
+                                    List.drop 1 coords
+
+                                Nothing ->
+                                    []
+
+                        Nothing ->
+                            []
+
+                else
+                    []
+
+            queueCells =
+                queuePositions model
+
+            playing =
+                model.status == Playing
+
+            canAdd =
+                playing && List.length model.queue < maxActions
+
+            statusLabel =
+                case model.status of
+                    Playing ->
+                        ""
+
+                    Won ->
+                        "DOCKED"
+
+                    Lost ->
+                        "GAME OVER"
+
+            hud =
+                { fuel = model.fuel
+                , oxygen = model.oxygen
+                , turn = model.turn
+                , status = statusLabel
+                , queue = List.map actionLabel model.queue
+                , maxActions = maxActions
+                , actions = List.map (\a -> { label = actionLabel a, enabled = canAdd }) allActions
+                , undoEnabled = playing && not (List.isEmpty model.queue)
+                , submitEnabled = playing
+                }
+
+            menu =
+                if model.interactive then
+                    Maybe.map
+                        (\anchor ->
+                            { anchor = worldToViewport model anchor
+                            , options = List.map menuOptionView (menuButtons model)
+                            }
+                        )
+                        model.menu
+
+                else
+                    Nothing
+        in
+        { width = cols * tileSize
+        , height = rows * tileSize + hudHeight model.viewport
+        , logicalWidth = logicalWidth model.viewport
+        , logicalHeight = logicalHeight model.viewport
+        , tileSize = tileSize
+        , scale = pixelScale model.viewport
+        , hudHeight = hudHeight model.viewport
+        , hud = hud
+        , menu = menu
+        , tiles =
+            List.concatMap
+                (\row -> List.map (\col -> tileViewAt model cols rows col row) (List.range 0 (cols - 1)))
+                (List.range 0 (rows - 1))
+        , interactive = model.interactive
+        , borders =
             if model.interactive then
-                case model.hovered of
-                    Just target ->
-                        case pathCoords target parents of
-                            Just coords ->
-                                List.drop 1 coords
-
-                            Nothing ->
-                                []
-
-                    Nothing ->
-                        []
+                reachableBorders model
 
             else
                 []
+        , queuePath =
+            if model.interactive then
+                List.map (worldToViewport model) queueCells
 
-        queueCells =
-            queuePositions model
-    in
-    { width = cols * tileSize
-    , height = rows * tileSize
-    , tileSize = tileSize
-    , scale = pixelScale
-    , tiles =
-        List.concatMap
-            (\row -> List.map (\col -> tileViewAt model cols rows col row) (List.range 0 (cols - 1)))
-            (List.range 0 (rows - 1))
-    , interactive = model.interactive
-    , borders =
-        if model.interactive then
-            reachableBorders model
+            else
+                []
+        , hoverPath =
+            if model.interactive then
+                List.map (worldToViewport model) hoveredPath
 
-        else
-            []
-    , queuePath =
-        if model.interactive then
-            List.map (worldToViewport model) queueCells
+            else
+                []
+        , target =
+            if model.interactive then
+                Maybe.map (worldToViewport model) model.hovered
 
-        else
-            []
-    , hoverPath =
-        if model.interactive then
-            List.map (worldToViewport model) hoveredPath
+            else
+                Nothing
+        }
 
-        else
-            []
-    , target =
-        if model.interactive then
-            Maybe.map (worldToViewport model) model.hovered
 
-        else
-            Nothing
+menuOptionView : { label : String, msg : Msg, disabled : Bool } -> ButtonView
+menuOptionView option =
+    { label = option.label
+    , enabled = not option.disabled
     }
 
 
 drawCmd : Model -> Cmd Msg
 drawCmd model =
     draw (drawView model)
-
-
-menuWidth : Int
-menuWidth =
-    72
-
-
-menuHeight : Int
-menuHeight =
-    92
-
-
-menuGap : Int
-menuGap =
-    2
-
-
-menuPosition : Model -> Coord -> Maybe ( Int, Int )
-menuPosition model coord =
-    case model.canvas of
-        Just rect ->
-            let
-                tileCss =
-                    tileSize * pixelScale
-
-                vp =
-                    worldToViewport model coord
-
-                tileLeft =
-                    rect.left + vp.col * tileCss
-
-                tileTop =
-                    rect.top + vp.row * tileCss
-
-                rightLeft =
-                    tileLeft + tileCss
-
-                left =
-                    if rightLeft + menuWidth <= rect.left + rect.width then
-                        rightLeft
-
-                    else
-                        max rect.left (tileLeft - menuWidth)
-
-                top =
-                    clamp rect.top (max rect.top (rect.top + rect.height - menuHeight)) tileTop
-            in
-            Just ( left, top )
-
-        Nothing ->
-            Nothing
-
-
-menuButtonStyle : Bool -> List Css.Style
-menuButtonStyle disabled =
-    let
-        base =
-            [ Css.padding (px 4)
-            , Css.border3 (px 1) Css.solid (Css.rgb 90 100 120)
-            , Css.fontFamily Css.monospace
-            , Css.marginBottom (px (toFloat menuGap))
-            ]
-    in
-    if disabled then
-        base
-            ++ [ Css.backgroundColor (Css.rgb 28 36 54)
-               , Css.color (Css.rgb 110 122 140)
-               , Css.cursor Css.notAllowed
-               ]
-
-    else
-        base
-            ++ [ Css.backgroundColor (Css.rgb 40 52 76)
-               , Css.color (Css.rgb 215 227 244)
-               , Css.cursor Css.pointer
-               ]
 
 
 menuButtons : Model -> List { label : String, msg : Msg, disabled : Bool }
@@ -1025,72 +1104,6 @@ menuButtons model =
       }
     ]
 
-
-viewMenu : Model -> Coord -> Html Msg
-viewMenu model coord =
-    case menuPosition model coord of
-        Just ( left, top ) ->
-            div
-                [ StyledAttr.css
-                    [ Css.position Css.absolute
-                    , Css.left (px (toFloat left))
-                    , Css.top (px (toFloat top))
-                    , Css.width (px (toFloat menuWidth))
-                    , Css.padding (px 4)
-                    , Css.backgroundColor (Css.rgb 18 24 38)
-                    , Css.border3 (px 1) Css.solid (Css.rgb 127 216 255)
-                    , Css.borderRadius (px 4)
-                    , Css.pointerEvents Css.auto
-                    , Css.displayFlex
-                    , Css.flexDirection Css.column
-                    , Css.boxSizing Css.borderBox
-                    ]
-                ]
-                (List.map viewMenuButton (menuButtons model))
-
-        Nothing ->
-            text ""
-
-
-viewMenuButton : { label : String, msg : Msg, disabled : Bool } -> Html Msg
-viewMenuButton option =
-    button
-        [ onClick option.msg
-        , StyledAttr.disabled option.disabled
-        , StyledAttr.css (menuButtonStyle option.disabled)
-        ]
-        [ text option.label ]
-
-
-view : Model -> Html Msg
-view model =
-    div [ StyledAttr.css [ Css.displayFlex, Css.flexDirection Css.column, Css.padding (px 8), Css.fontFamily Css.monospace ] ]
-        [ div [ StyledAttr.css [ Css.marginBottom (px 8) ] ] (List.map (viewActionButton model) allActions)
-        , div [ StyledAttr.css [ Css.marginBottom (px 8) ] ]
-            [ button [ onClick RemoveAction ] [ text "Undo" ]
-            , button [ onClick Submit ] [ text "Submit" ]
-            ]
-        , div [ StyledAttr.css [ Css.marginBottom (px 4) ] ]
-            [ text (String.fromInt model.fuel ++ " fuel / " ++ String.fromInt model.oxygen ++ " oxygen") ]
-        , div [ StyledAttr.css [ Css.marginBottom (px 4) ] ]
-            [ text ("Queue: " ++ String.join " -> " (List.map actionLabel model.queue)) ]
-        , div [ StyledAttr.css [ Css.marginBottom (px 4) ] ] [ text (String.fromInt model.turn ++ " turns") ]
-        , case model.status of
-            Playing ->
-                text ""
-
-            Won ->
-                text "Docked. You win."
-
-            Lost ->
-                text "Out of resources. Game over."
-        , case model.menu of
-            Just coord ->
-                viewMenu model coord
-
-            Nothing ->
-                text ""
-        ]
 
 allActions : List Action
 allActions =
@@ -1116,33 +1129,24 @@ actionLabel action =
             "Scan"
 
 
-viewActionButton : Model -> Action -> Html Msg
-viewActionButton model action =
-    button
-        [ onClick (AddAction action)
-        , StyledAttr.disabled (model.status /= Playing || List.length model.queue >= maxActions)
-        ]
-        [ text (actionLabel action) ]
-
-
-viewportCmd : Cmd Msg
-viewportCmd =
-    Task.perform
-        (\vp -> Resize (round vp.viewport.width) (round vp.viewport.height))
-        Browser.Dom.getViewport
-
-
 main : Program () Model Msg
 main =
-    Browser.element
+    Platform.worker
         { init =
             \_ ->
                 let
                     model =
                         init initialSeed
                 in
-                ( model, Cmd.batch [ drawCmd model, viewportCmd ] )
+                ( model, drawCmd model )
         , update = update
-        , subscriptions = \_ -> Sub.batch [ Browser.Events.onResize Resize, tileHover HoverTile, tileTap TapTile, canvasRect GotCanvasRect ]
-        , view = \m -> Html.toUnstyled (view m)
+        , subscriptions =
+            \_ ->
+                Sub.batch
+                    [ viewportSize (\vp -> Resize vp.width vp.height)
+                    , tileHover HoverTile
+                    , tileTap TapTile
+                    , hudAction HudAction
+                    , menuAction MenuAction
+                    ]
         }

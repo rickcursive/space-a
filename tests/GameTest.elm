@@ -16,6 +16,8 @@ suite =
         , tickTests
         , pocTests
         , navigationTests
+        , layoutTests
+        , hudTests
         ]
 
 
@@ -883,6 +885,191 @@ navigationTests =
                     , \_ -> Expect.equal True (othersEnabled full)
                     ]
                     ()
+        ]
+
+
+layoutTests : Test
+layoutTests =
+    let
+        base =
+            init 42
+
+        wide =
+            { base | viewport = { width = 1920, height = 1080 } }
+
+        tall =
+            { base | viewport = { width = 800, height = 1000 } }
+
+        phone =
+            { base | viewport = { width = 390, height = 844 } }
+    in
+    describe "canvas layout"
+        [ test "logical size follows the window at the fixed pixel scale" <|
+            \_ ->
+                Expect.equal ( ( 426, 240 ), ( 640, 360 ) )
+                    ( ( logicalWidth base.viewport, logicalHeight base.viewport )
+                    , ( logicalWidth wide.viewport, logicalHeight wide.viewport )
+                    )
+        , test "grid size grows with the window" <|
+            \_ ->
+                Expect.equal ( ( 26, 12 ), ( 40, 19 ) )
+                    ( gridSize base.viewport, gridSize wide.viewport )
+        , test "grid size subtracts the HUD height" <|
+            \_ ->
+                Expect.equal ( 17, 17 )
+                    ( Tuple.second (gridSize tall.viewport)
+                    , (logicalHeight tall.viewport - hudHeight tall.viewport) // tileSize
+                    )
+        , test "grid size is at least one tile" <|
+            \_ ->
+                Expect.equal ( 1, 1 ) (gridSize { width = 0, height = 0 })
+        , test "viewport and world coordinates round-trip at the edges" <|
+            \_ ->
+                let
+                    ( cols, rows ) =
+                        gridSize base.viewport
+
+                    corners =
+                        [ { col = 0, row = 0 }
+                        , { col = cols - 1, row = 0 }
+                        , { col = 0, row = rows - 1 }
+                        , { col = cols - 1, row = rows - 1 }
+                        ]
+                in
+                Expect.equal True
+                    (List.all (\p -> worldToViewport base (viewportToWorld base p) == p) corners)
+        , test "ship tile maps to the world-area centre" <|
+            \_ ->
+                let
+                    ( cols, rows ) =
+                        gridSize base.viewport
+                in
+                Expect.equal ( cols // 2, rows // 2 )
+                    ( (worldToViewport base base.ship).col, (worldToViewport base base.ship).row )
+        , test "backing store is whole tiles plus the HUD bar" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+
+                    ( cols, rows ) =
+                        gridSize base.viewport
+                in
+                Expect.equal ( cols * tileSize, rows * tileSize + hudHeight base.viewport, pixelScale base.viewport )
+                    ( view.width, view.height, view.scale )
+        , test "narrow viewports use a coarser scale and a taller HUD" <|
+            \_ ->
+                let
+                    view =
+                        drawView phone
+
+                    ( cols, rows ) =
+                        gridSize phone.viewport
+                in
+                Expect.equal ( ( 2, 88 ), ( cols * tileSize, rows * tileSize + 88 ) )
+                    ( ( view.scale, view.hudHeight ), ( view.width, view.height ) )
+        ]
+
+
+hudTests : Test
+hudTests =
+    let
+        base =
+            init 42
+
+        full =
+            { base | queue = List.repeat maxActions North }
+
+        openMenu =
+            { base | interactive = True, queue = [ East, East ], menu = Just { x = 2, y = 0 } }
+
+        step msg m =
+            update msg m |> Tuple.first
+    in
+    describe "HUD and menu payload"
+        [ test "HUD shows current resources and turn" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+                in
+                Expect.equal ( startFuel, startOxygen, ( 0, "" ) )
+                    ( view.hud.fuel, view.hud.oxygen, ( view.hud.turn, view.hud.status ) )
+        , test "HUD shows end status" <|
+            \_ ->
+                Expect.equal ( "DOCKED", "GAME OVER" )
+                    ( (drawView { base | status = Won }).hud.status
+                    , (drawView { base | status = Lost }).hud.status
+                    )
+        , test "action buttons are disabled when the queue is full" <|
+            \_ ->
+                Expect.equal ( True, False )
+                    ( List.all .enabled (drawView base).hud.actions
+                    , List.all .enabled (drawView full).hud.actions
+                    )
+        , test "action buttons and submit are disabled after the game ends" <|
+            \_ ->
+                let
+                    view =
+                        drawView { base | status = Lost, queue = [ North ] }
+                in
+                Expect.equal ( False, False, False )
+                    ( List.all .enabled view.hud.actions, view.hud.undoEnabled, view.hud.submitEnabled )
+        , test "undo is disabled on an empty queue" <|
+            \_ ->
+                Expect.equal ( False, True )
+                    ( (drawView base).hud.undoEnabled
+                    , (drawView { base | queue = [ North ] }).hud.undoEnabled
+                    )        , test "HUD queue carries action labels" <|
+            \_ ->
+                Expect.equal [ "N", "E", "Scan" ]
+                    (drawView { base | queue = [ North, East, Scan ] }).hud.queue
+        , test "menu payload anchors at the viewport tile and lists options" <|
+            \_ ->
+                let
+                    menu =
+                        (drawView openMenu).menu
+
+                    options m =
+                        Maybe.map (\v -> List.map (\o -> ( o.label, o.enabled )) v.options) m
+                in
+                Expect.equal
+                    ( Just ( worldToViewport openMenu { x = 2, y = 0 } )
+                    , Just [ ( "Scan", True ), ( "Undo", True ), ( "Submit", True ) ]
+                    , Just [ ( "Scan", False ), ( "Undo", True ), ( "Submit", True ) ]
+                    )
+                    ( Maybe.map .anchor menu
+                    , options menu
+                    , options (drawView { openMenu | queue = List.repeat maxActions North, menu = Just { x = 0, y = -maxActions } }).menu
+                    )
+        , test "menu payload is absent outside interactive mode" <|
+            \_ ->
+                Expect.equal Nothing (drawView { openMenu | interactive = False }).menu
+        , test "HUD action labels route to the existing messages" <|
+            \_ ->
+                let
+                    after label m =
+                        step (HudAction label) m
+                in
+                Expect.equal ( ( [ North ], [ East ] ), ( [], 1 ) )
+                    ( ( (after "N" base).queue
+                      , (after "E" base).queue
+                      )
+                    , ( (after "Undo" { base | queue = [ North ] }).queue
+                      , (after "Submit" base).turn
+                      )
+                    )
+        , test "menu action labels route to the existing messages" <|
+            \_ ->
+                Expect.equal ( [ East, East, Scan ], [ East ], 1 )
+                    ( (step (MenuAction "Scan") openMenu).queue
+                    , (step (MenuAction "Undo") openMenu).queue
+                    , (step (MenuAction "Submit") openMenu).turn
+                    )
+        , test "unknown action labels are ignored" <|
+            \_ ->
+                Expect.equal ( base, openMenu )
+                    ( step (HudAction "Bogus") base, step (MenuAction "Bogus") openMenu )
         ]
 
 

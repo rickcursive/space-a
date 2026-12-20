@@ -10,22 +10,365 @@
     station: "#c8d4e8",
   };
 
-  var app = Elm.Main.init({ node: document.getElementById("app") });
+  var hudColors = {
+    bg: "#0b1220",
+    border: "#2a3a55",
+    text: "#d7e3f4",
+    muted: "#6e7a8c",
+    button: "#28344c",
+    buttonBorder: "#5a6478",
+    buttonDisabled: "#1c2436",
+    buttonDisabledText: "#465062",
+    gaugeFill: "#7fd8ff",
+    gaugeEmpty: "#1c2436",
+    gaugeBorder: "#2a3a55",
+    fuelFill: "#e0a030",
+    oxygenFill: "#3fb6d8",
+    menuBg: "#121826",
+    menuBorder: "#7fd8ff",
+    statusWon: "#7fffb0",
+    statusLost: "#ff7f7f",
+  };
+
+  // 5x7 bitmap font, uppercase letters, digits and space.
+  var font = {
+    A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+    B: ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+    C: [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+    D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+    E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+    F: ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+    G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."],
+    H: ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+    I: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"],
+    J: ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+    K: ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+    L: ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+    M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+    N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
+    O: [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+    P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+    Q: [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
+    R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+    S: [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+    T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+    U: ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+    V: ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+    W: ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"],
+    X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+    Y: ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
+    Z: ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+    "0": [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+    "1": ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+    "2": [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+    "3": ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
+    "4": ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+    "5": ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+    "6": [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
+    "7": ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+    "8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+    "9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+    " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
+  };
+
+  var CHAR_W = 5;
+  var CHAR_H = 7;
+  var CHAR_STEP = 6;
+
+  function textWidth(text) {
+    return text.length === 0 ? 0 : text.length * CHAR_STEP - 1;
+  }
+
+  function drawText(text, x, y, color) {
+    ctx.fillStyle = color;
+    var upper = text.toUpperCase();
+    for (var i = 0; i < upper.length; i++) {
+      var glyph = font[upper[i]];
+      if (!glyph) {
+        continue;
+      }
+      var gx = x + i * CHAR_STEP;
+      for (var row = 0; row < CHAR_H; row++) {
+        var line = glyph[row];
+        for (var col = 0; col < CHAR_W; col++) {
+          if (line[col] === "#") {
+            ctx.fillRect(gx + col, y + row, 1, 1);
+          }
+        }
+      }
+    }
+  }
+
+  function drawButton(btn, colors) {
+    ctx.fillStyle = btn.enabled ? colors.bg : colors.bgDisabled;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.fillStyle = btn.enabled ? colors.border : colors.borderDisabled;
+    ctx.fillRect(btn.x, btn.y, btn.w, 1);
+    ctx.fillRect(btn.x, btn.y + btn.h - 1, btn.w, 1);
+    ctx.fillRect(btn.x, btn.y, 1, btn.h);
+    ctx.fillRect(btn.x + btn.w - 1, btn.y, 1, btn.h);
+    var tx = btn.x + Math.floor((btn.w - textWidth(btn.label)) / 2);
+    var ty = btn.y + Math.floor((btn.h - CHAR_H) / 2);
+    drawText(btn.label, tx, ty, btn.enabled ? colors.text : colors.textDisabled);
+  }
+
+  function buttonColors() {
+    return {
+      bg: hudColors.button,
+      bgDisabled: hudColors.buttonDisabled,
+      border: hudColors.buttonBorder,
+      borderDisabled: hudColors.gaugeBorder,
+      text: hudColors.text,
+      textDisabled: hudColors.buttonDisabledText,
+    };
+  }
+
+  function menuColors() {
+    return {
+      bg: "#1a2740",
+      bgDisabled: hudColors.buttonDisabled,
+      border: hudColors.menuBorder,
+      borderDisabled: hudColors.gaugeBorder,
+      text: hudColors.text,
+      textDisabled: hudColors.buttonDisabledText,
+    };
+  }
+
+  function drawGauge(x, y, value, fillColor, cells) {
+    var cellW = 4;
+    var cellH = 6;
+    var gap = 1;
+    var filled = Math.max(0, Math.min(cells, value));
+    for (var i = 0; i < cells; i++) {
+      var cx = x + i * (cellW + gap);
+      ctx.fillStyle = i < filled ? fillColor : hudColors.gaugeEmpty;
+      ctx.fillRect(cx, y, cellW, cellH);
+      ctx.fillStyle = hudColors.gaugeBorder;
+      ctx.fillRect(cx, y, cellW, 1);
+      ctx.fillRect(cx, y + cellH - 1, cellW, 1);
+      ctx.fillRect(cx, y, 1, cellH);
+      ctx.fillRect(cx + cellW - 1, y, 1, cellH);
+    }
+  }
+
+  // Shared layout: used by drawing and pointer hit-testing.
+  function hudLayout(view) {
+    var hudH = view.hudHeight;
+    var barY = view.height - hudH;
+    var tall = hudH >= 64;
+    var actions = view.hud.actions || [];
+    var pad = 4;
+    var gap = 2;
+    var cells = view.width < 240 ? 6 : 10;
+    var gaugeW = cells * 5 - 1;
+    var bh = tall ? 24 : 12;
+    var rowGap = 2;
+    var minW = tall ? 24 : 0;
+
+    // Top row: fuel gauge, oxygen gauge, turn counter (relative to block left).
+    var topW = 0;
+    var fuelLabel = 0;
+    topW += textWidth("FUEL") + 4;
+    var fuelGauge = topW;
+    topW += gaugeW + 4;
+    var fuelValue = topW;
+    topW += textWidth(String(view.hud.fuel)) + 8;
+    var o2Label = topW;
+    topW += textWidth("O2") + 4;
+    var o2Gauge = topW;
+    topW += gaugeW + 4;
+    var o2Value = topW;
+    topW += textWidth(String(view.hud.oxygen)) + 8;
+    var turnLabel = topW;
+    topW += textWidth("TURN") + 4;
+    var turnValue = topW;
+    topW += textWidth(String(view.hud.turn));
+
+    // Button rows: action buttons then undo/submit, wrapping when narrow.
+    var all = actions.map(function (a) {
+      return { label: a.label, enabled: a.enabled, extraGap: false };
+    });
+    all.push({ label: "Undo", enabled: view.hud.undoEnabled, extraGap: true });
+    all.push({ label: "Submit", enabled: view.hud.submitEnabled, extraGap: false });
+
+    var avail = Math.max(1, view.width - pad * 2);
+    var rows = [[]];
+    var rowW = 0;
+    var buttons = [];
+    var firstRowY = barY + (tall ? 14 : 16);
+    for (var i = 0; i < all.length; i++) {
+      var bw = Math.max(minW, textWidth(all[i].label) + 6);
+      var need = (rows[rows.length - 1].length > 0 ? gap : 0) + (all[i].extraGap ? 2 : 0) + bw;
+      if (rows[rows.length - 1].length > 0 && rowW + need > avail) {
+        rows.push([]);
+        rowW = 0;
+      }
+      if (rows[rows.length - 1].length > 0) {
+        rowW += gap + (all[i].extraGap ? 2 : 0);
+      }
+      buttons.push({
+        label: all[i].label,
+        enabled: all[i].enabled,
+        row: rows.length - 1,
+        x: rowW,
+        w: bw,
+        h: bh,
+      });
+      rows[rows.length - 1].push(buttons[buttons.length - 1]);
+      rowW += bw;
+    }
+    var buttonsW = 0;
+    for (var r = 0; r < rows.length; r++) {
+      buttonsW = Math.max(buttonsW, rows[r][rows[r].length - 1].x + rows[r][rows[r].length - 1].w);
+    }
+    for (var k = 0; k < buttons.length; k++) {
+      buttons[k].y = firstRowY + buttons[k].row * (bh + rowGap);
+    }
+
+    // Slot row: queue slots then status text (relative to block left).
+    var slotStart = textWidth("Q") + 4;
+    var slotW = tall ? 14 : 12;
+    var slotH = tall ? 12 : 10;
+    var slotGap = 2;
+    var slotsW = slotStart + view.hud.maxActions * (slotW + slotGap) - slotGap;
+    var statusX = slotsW + 8;
+    var statusW = textWidth(view.hud.status || "");
+    var slotsRowW = statusW > 0 ? statusX + statusW : slotsW;
+
+    var blockW = Math.max(topW, buttonsW, slotsRowW);
+    var left = Math.max(pad, Math.floor((view.width - blockW) / 2));
+    var slotY = firstRowY + rows.length * (bh + rowGap) - rowGap + 3;
+
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].x += left;
+    }
+    return {
+      barY: barY,
+      hudH: hudH,
+      left: left,
+      buttons: buttons,
+      topY: barY + 4,
+      cells: cells,
+      fuelLabelX: left + fuelLabel,
+      fuelGaugeX: left + fuelGauge,
+      fuelValueX: left + fuelValue,
+      o2LabelX: left + o2Label,
+      o2GaugeX: left + o2Gauge,
+      o2ValueX: left + o2Value,
+      turnLabelX: left + turnLabel,
+      turnValueX: left + turnValue,
+      slotLabelX: left,
+      slotStart: left + slotStart,
+      slotW: slotW,
+      slotH: slotH,
+      slotGap: slotGap,
+      slotY: slotY,
+      statusX: left + statusX,
+    };
+  }
+
+  function menuLayout(view, layout) {
+    if (!view.menu) {
+      return null;
+    }
+    var opts = view.menu.options || [];
+    var tall = view.hudHeight >= 64;
+    var pad = tall ? 4 : 3;
+    var gap = tall ? 4 : 2;
+    var bh = tall ? 24 : 12;
+    var minW = tall ? 24 : 0;
+    var widest = 0;
+    for (var i = 0; i < opts.length; i++) {
+      widest = Math.max(widest, textWidth(opts[i].label) + 6);
+    }
+    widest = Math.max(widest, minW);
+    var w = widest + pad * 2;
+    var h = opts.length * bh + Math.max(0, opts.length - 1) * gap + pad * 2;
+    var tileSize = view.tileSize;
+    var tileX = view.menu.anchor.col * tileSize;
+    var tileY = view.menu.anchor.row * tileSize;
+    var worldW = view.width;
+    var worldH = layout.barY;
+    var x = tileX + tileSize;
+    if (x + w > worldW) {
+      x = tileX - w;
+    }
+    x = Math.max(0, Math.min(worldW - w, x));
+    var y = Math.max(0, Math.min(worldH - h, tileY));
+    var buttons = [];
+    for (var j = 0; j < opts.length; j++) {
+      buttons.push({
+        label: opts[j].label,
+        enabled: opts[j].enabled,
+        x: x + pad,
+        y: y + pad + j * (bh + gap),
+        w: widest,
+        h: bh,
+      });
+    }
+    return { x: x, y: y, w: w, h: h, buttons: buttons };
+  }
+
+  var app = Elm.Main.init();
+  if (!document.body.contains(canvas)) {
+    document.body.appendChild(canvas);
+  }
+
+  function sendViewport() {
+    app.ports.viewportSize.send({
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+  }
+
+  window.addEventListener("resize", sendViewport);
+  sendViewport();
 
   var lastView = null;
+  var lastHud = null;
+  var lastMenu = null;
 
-  function tileAt(clientX, clientY) {
+  function inside(rect, x, y) {
+    return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
+  }
+
+  function hitButton(buttons, x, y) {
+    for (var i = 0; i < buttons.length; i++) {
+      if (inside(buttons[i], x, y)) {
+        return buttons[i];
+      }
+    }
+    return null;
+  }
+
+  function pointerLogical(e) {
     if (!lastView) {
       return null;
     }
     var rect = canvas.getBoundingClientRect();
+    var sx = rect.width / lastView.width;
+    var sy = rect.height / lastView.height;
+    if (sx === 0 || sy === 0) {
+      return null;
+    }
+    return {
+      x: Math.floor((e.clientX - rect.left) / sx),
+      y: Math.floor((e.clientY - rect.top) / sy),
+    };
+  }
+
+  function tileAtLogical(pos) {
+    if (!lastView || !lastHud) {
+      return null;
+    }
+    if (pos.y >= lastHud.barY) {
+      return null;
+    }
     var s = lastView.tileSize;
-    var x = (clientX - rect.left) / lastView.scale;
-    var y = (clientY - rect.top) / lastView.scale;
     var cols = Math.floor(lastView.width / s);
-    var rows = Math.floor(lastView.height / s);
-    var col = Math.floor(x / s);
-    var row = Math.floor(y / s);
+    var rows = Math.floor(lastHud.barY / s);
+    var col = Math.floor(pos.x / s);
+    var row = Math.floor(pos.y / s);
     if (col < 0 || row < 0 || col >= cols || row >= rows) {
       return null;
     }
@@ -36,7 +379,20 @@
     if (e.pointerType !== "mouse") {
       return;
     }
-    app.ports.tileHover.send(tileAt(e.clientX, e.clientY));
+    var pos = pointerLogical(e);
+    if (!pos) {
+      app.ports.tileHover.send(null);
+      return;
+    }
+    if (lastMenu && inside(lastMenu, pos.x, pos.y)) {
+      app.ports.tileHover.send(null);
+      return;
+    }
+    if (lastHud && pos.y >= lastHud.barY) {
+      app.ports.tileHover.send(null);
+      return;
+    }
+    app.ports.tileHover.send(tileAtLogical(pos));
   });
 
   canvas.addEventListener("pointerleave", function () {
@@ -44,37 +400,31 @@
   });
 
   canvas.addEventListener("click", function (e) {
-    var pos = tileAt(e.clientX, e.clientY);
-    if (pos) {
-      app.ports.tileTap.send(pos);
-    }
-  });
-
-  var lastRect = null;
-
-  function sendCanvasRect() {
-    var rect = canvas.getBoundingClientRect();
-    var next = {
-      left: Math.round(rect.left),
-      top: Math.round(rect.top),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height),
-    };
-    if (
-      lastRect &&
-      lastRect.left === next.left &&
-      lastRect.top === next.top &&
-      lastRect.width === next.width &&
-      lastRect.height === next.height
-    ) {
+    var pos = pointerLogical(e);
+    if (!pos || !lastHud) {
       return;
     }
-    lastRect = next;
-    app.ports.canvasRect.send(next);
-  }
-
-  window.addEventListener("resize", sendCanvasRect);
-  window.addEventListener("scroll", sendCanvasRect);
+    if (lastMenu && inside(lastMenu, pos.x, pos.y)) {
+      var option = hitButton(lastMenu.buttons, pos.x, pos.y);
+      if (option && option.enabled) {
+        app.ports.menuAction.send(option.label);
+      }
+      app.ports.tileHover.send(null);
+      return;
+    }
+    if (pos.y >= lastHud.barY) {
+      var btn = hitButton(lastHud.buttons, pos.x, pos.y);
+      if (btn && btn.enabled) {
+        app.ports.hudAction.send(btn.label);
+      }
+      app.ports.tileHover.send(null);
+      return;
+    }
+    var tile = tileAtLogical(pos);
+    if (tile) {
+      app.ports.tileTap.send(tile);
+    }
+  });
 
   app.ports.draw.subscribe(function (view) {
     lastView = view;
@@ -82,18 +432,22 @@
     canvas.height = view.height;
     canvas.style.width = view.width * view.scale + "px";
     canvas.style.height = view.height * view.scale + "px";
-    sendCanvasRect();
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#05060a";
     ctx.fillRect(0, 0, view.width, view.height);
 
     var s = view.tileSize;
+    var worldH = view.height - view.hudHeight;
+
     view.tiles.forEach(function (t) {
       if (t.vis === "unseen") {
         return;
       }
       var x = t.col * s;
       var y = t.row * s;
+      if (y + s > worldH) {
+        return;
+      }
       ctx.fillStyle = palette[t.kind] || palette.empty;
       ctx.fillRect(x, y, s - 1, s - 1);
     });
@@ -139,12 +493,80 @@
 
     // ship at the viewport centre
     var cols = Math.floor(view.width / s);
-    var rows = Math.floor(view.height / s);
+    var rows = Math.floor(worldH / s);
     var sx = Math.floor(cols / 2) * s + 4;
     var sy = Math.floor(rows / 2) * s + 4;
     ctx.fillStyle = "#f4f8ff";
     ctx.fillRect(sx, sy, 8, 8);
     ctx.fillStyle = "#7fd8ff";
     ctx.fillRect(sx + 3, sy + 1, 2, 2);
+
+    // HUD bar
+    var layout = hudLayout(view);
+    lastHud = layout;
+    ctx.fillStyle = hudColors.bg;
+    ctx.fillRect(0, layout.barY, view.width, layout.hudH);
+    ctx.fillStyle = hudColors.border;
+    ctx.fillRect(0, layout.barY, view.width, 1);
+
+    var topY = layout.topY;
+    drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
+    drawGauge(layout.fuelGaugeX, topY, view.hud.fuel, hudColors.fuelFill, layout.cells);
+    drawText(String(view.hud.fuel), layout.fuelValueX, topY, hudColors.text);
+
+    drawText("O2", layout.o2LabelX, topY, hudColors.text);
+    drawGauge(layout.o2GaugeX, topY, view.hud.oxygen, hudColors.oxygenFill, layout.cells);
+    drawText(String(view.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
+
+    drawText("TURN", layout.turnLabelX, topY, hudColors.text);
+    drawText(String(view.hud.turn), layout.turnValueX, topY, hudColors.text);
+
+    for (var i = 0; i < layout.buttons.length; i++) {
+      drawButton(layout.buttons[i], buttonColors());
+    }
+
+    drawText("Q", layout.slotLabelX, layout.slotY + 1, hudColors.text);
+    for (var j = 0; j < view.hud.maxActions; j++) {
+      var slotX = layout.slotStart + j * (layout.slotW + layout.slotGap);
+      ctx.fillStyle = hudColors.gaugeEmpty;
+      ctx.fillRect(slotX, layout.slotY, layout.slotW, layout.slotH);
+      ctx.fillStyle = hudColors.gaugeBorder;
+      ctx.fillRect(slotX, layout.slotY, layout.slotW, 1);
+      ctx.fillRect(slotX, layout.slotY + layout.slotH - 1, layout.slotW, 1);
+      ctx.fillRect(slotX, layout.slotY, 1, layout.slotH);
+      ctx.fillRect(slotX + layout.slotW - 1, layout.slotY, 1, layout.slotH);
+      var label = view.hud.queue[j];
+      if (label) {
+        var lw = textWidth(label);
+        drawText(
+          label,
+          slotX + Math.floor((layout.slotW - lw) / 2),
+          layout.slotY + 1,
+          hudColors.text
+        );
+      }
+    }
+
+    if (view.hud.status) {
+      var statusColor =
+        view.hud.status === "DOCKED" ? hudColors.statusWon : hudColors.statusLost;
+      drawText(view.hud.status, layout.statusX, layout.slotY + 1, statusColor);
+    }
+
+    // Tile action menu
+    var menu = menuLayout(view, layout);
+    lastMenu = menu;
+    if (menu) {
+      ctx.fillStyle = hudColors.menuBg;
+      ctx.fillRect(menu.x, menu.y, menu.w, menu.h);
+      ctx.fillStyle = hudColors.menuBorder;
+      ctx.fillRect(menu.x, menu.y, menu.w, 1);
+      ctx.fillRect(menu.x, menu.y + menu.h - 1, menu.w, 1);
+      ctx.fillRect(menu.x, menu.y, 1, menu.h);
+      ctx.fillRect(menu.x + menu.w - 1, menu.y, 1, menu.h);
+      for (var k = 0; k < menu.buttons.length; k++) {
+        drawButton(menu.buttons[k], menuColors());
+      }
+    }
   });
 })();
