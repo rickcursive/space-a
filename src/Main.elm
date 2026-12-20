@@ -84,6 +84,8 @@ type alias DrawView =
     , camFracY : Float
     , shipX : Float
     , shipY : Float
+    , shipHeading : String
+    , thrusting : Bool
     , cue : Maybe CueView
     , executing : Bool
     , animating : Bool
@@ -160,6 +162,13 @@ type Action
     | Scan
 
 
+type Dir
+    = DN
+    | DE
+    | DS
+    | DW
+
+
 type Status
     = Playing
     | Won
@@ -231,6 +240,7 @@ tileAt seed c =
 type alias Model =
     { seed : Seed
     , ship : Coord
+    , heading : Dir
     , fuel : Int
     , oxygen : Int
     , queue : List Action
@@ -278,6 +288,7 @@ init : Seed -> Model
 init seed =
     { seed = seed
     , ship = startCoord
+    , heading = DE
     , fuel = startFuel
     , oxygen = startOxygen
     , queue = []
@@ -363,6 +374,9 @@ moveWithEvents d model =
         target =
             add model.ship d
 
+        heading =
+            Maybe.withDefault model.heading (dirOf d)
+
         tile =
             if Set.member (key target) model.collected then
                 Empty
@@ -371,11 +385,11 @@ moveWithEvents d model =
                 tileAt model.seed target
 
         moved =
-            { model | ship = target, known = Set.insert (key target) model.known }
+            { model | ship = target, heading = heading, known = Set.insert (key target) model.known }
     in
     case tile of
         Debris ->
-            ( { model | known = Set.insert (key target) model.known }, [ Bumped target ] )
+            ( { model | heading = heading, known = Set.insert (key target) model.known }, [ Bumped target ] )
 
         Salvage Fuel ->
             ( { moved | fuel = model.fuel + salvageAmount, collected = Set.insert (key target) model.collected }
@@ -394,6 +408,40 @@ moveWithEvents d model =
 step : Action -> Model -> Model
 step action model =
     Tuple.first (stepWithEvents action model)
+
+
+dirOf : Coord -> Maybe Dir
+dirOf d =
+    if d == { x = 1, y = 0 } then
+        Just DE
+
+    else if d == { x = -1, y = 0 } then
+        Just DW
+
+    else if d == { x = 0, y = 1 } then
+        Just DS
+
+    else if d == { x = 0, y = -1 } then
+        Just DN
+
+    else
+        Nothing
+
+
+headingName : Dir -> String
+headingName dir =
+    case dir of
+        DN ->
+            "N"
+
+        DE ->
+            "E"
+
+        DS ->
+            "S"
+
+        DW ->
+            "W"
 
 
 addAction : Action -> Model -> Model
@@ -1779,6 +1827,22 @@ drawView model =
         , camFracY = camY - toFloat (round camY)
         , shipX = shipScreenX
         , shipY = shipScreenY
+        , shipHeading = headingName model.heading
+        , thrusting =
+            case execInfo of
+                Just exec ->
+                    case exec.phase of
+                        Just (MovePhase _ _) ->
+                            True
+
+                        Just (BumpPhase _) ->
+                            True
+
+                        _ ->
+                            False
+
+                Nothing ->
+                    False
         , cue = cue
         , executing = executing model
         , animating = executing model || model.pan /= Nothing

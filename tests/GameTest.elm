@@ -20,6 +20,7 @@ suite =
         , hudTests
         , cameraTests
         , executionTests
+        , shipTests
         ]
 
 
@@ -1633,6 +1634,83 @@ executionTests =
                 in
                 Expect.equal ( Nothing, Nothing, False )
                     ( view.cue, view.target, view.executing )
+        ]
+
+
+shipTests : Test
+shipTests =
+    let
+        base =
+            init 37
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+    in
+    describe "ship heading and thrusters"
+        [ test "ship starts facing East" <|
+            \_ ->
+                Expect.equal DE (init 42).heading
+        , test "moving updates the heading to the move direction" <|
+            \_ ->
+                let
+                    ( east, _ ) =
+                        stepWithEvents East base
+
+                    ( north, _ ) =
+                        stepWithEvents North east
+
+                    ( west, _ ) =
+                        stepWithEvents West north
+                in
+                Expect.equal ( DE, DN, DW ) ( east.heading, north.heading, west.heading )
+        , test "bumping faces the blocked tile" <|
+            \_ ->
+                let
+                    ( bumped, _ ) =
+                        stepWithEvents North { base | ship = { x = 0, y = -4 } }
+                in
+                Expect.equal DN bumped.heading
+        , test "scan keeps the heading" <|
+            \_ ->
+                let
+                    ( scanned, _ ) =
+                        stepWithEvents Scan { base | heading = DS }
+                in
+                Expect.equal DS scanned.heading
+        , test "drawView reports the heading and idle thrusters at rest" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+                in
+                Expect.equal ( "E", False ) ( view.shipHeading, view.thrusting )
+        , test "thrusters are on during a move and a bump" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg Submit { base | queue = [ East ] }
+
+                    moving =
+                        drawView (stepFrame 16 started)
+
+                    bumpStarted =
+                        stepMsg Submit { base | ship = { x = 0, y = -4 }, queue = [ North ] }
+
+                    bumping =
+                        drawView (runUntil (\m -> cueKind m == Just "bump") bumpStarted)
+                in
+                Expect.equal ( ( "E", True ), ( "N", True ) )
+                    ( ( moving.shipHeading, moving.thrusting ), ( bumping.shipHeading, bumping.thrusting ) )
+        , test "thrusters are off during a scan" <|
+            \_ ->
+                let
+                    scanCue =
+                        runUntil (\m -> cueKind m == Just "scan") (stepMsg Submit { base | queue = [ Scan ] })
+
+                    view =
+                        drawView scanCue
+                in
+                Expect.equal False view.thrusting
         ]
 
 

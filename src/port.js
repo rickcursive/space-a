@@ -124,6 +124,110 @@
     "................",
   ];
 
+  var shipMaskN = [
+    "................",
+    ".......oo.......",
+    "......ollo......",
+    "......olmo......",
+    ".....olcclo.....",
+    ".....olcclo.....",
+    ".....olcclo.....",
+    "....oolmmdoo....",
+    "...olllmmmddo...",
+    "..olllmrrrmmdo..",
+    "..olllmrrrmmdo..",
+    "..olllmmmmmmdo..",
+    "...oolmmddddo...",
+    ".....oooooo.....",
+    "................",
+    "................",
+  ];
+
+  var shipColors = {
+    o: "#0e141f",
+    l: "#e8eef7",
+    m: "#9fb0c8",
+    d: "#5b6a82",
+    c: "#7fd8ff",
+    r: "#e05555",
+  };
+
+  var flameFramesN = [
+    [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      ".......bb.......",
+      "........a.......",
+    ],
+    [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "......bbbb......",
+      ".......aa.......",
+    ],
+  ];
+
+  var flameColors = {
+    a: "#ffd27a",
+    b: "#f08a24",
+  };
+
+  function rotateMask(mask) {
+    var n = mask.length;
+    var out = [];
+    for (var r = 0; r < n; r++) {
+      var line = "";
+      for (var c = 0; c < n; c++) {
+        line += mask[n - 1 - c][r];
+      }
+      out.push(line);
+    }
+    return out;
+  }
+
+  function rotatedSet(mask) {
+    var e = rotateMask(mask);
+    var s = rotateMask(e);
+    var w = rotateMask(s);
+    return { N: mask, E: e, S: s, W: w };
+  }
+
+  var shipMasks = rotatedSet(shipMaskN);
+  var flameMasks = {
+    N: flameFramesN,
+    E: flameFramesN.map(rotateMask),
+    S: flameFramesN.map(function (f) {
+      return rotateMask(rotateMask(f));
+    }),
+    W: flameFramesN.map(function (f) {
+      return rotateMask(rotateMask(rotateMask(f)));
+    }),
+  };
+
   var arrowMasks = {
     E: [
       "..#....",
@@ -756,12 +860,14 @@
     }
 
     // ship (camera-relative, fractional tile position)
-    var sx = Math.floor(view.shipX) + 4;
-    var sy = Math.floor(view.shipY) + 4;
-    ctx.fillStyle = "#f4f8ff";
-    ctx.fillRect(sx, sy, 8, 8);
-    ctx.fillStyle = "#7fd8ff";
-    ctx.fillRect(sx + 3, sy + 1, 2, 2);
+    var sx = Math.floor(view.shipX);
+    var sy = Math.floor(view.shipY);
+    var heading = shipMasks[view.shipHeading] ? view.shipHeading : "N";
+    if (view.thrusting) {
+      var flick = Math.floor(Date.now() / 80) % 2;
+      drawMask(flameMasks[heading][flick], flameColors, sx, sy);
+    }
+    drawMask(shipMasks[heading], shipColors, sx, sy);
 
     // HUD bar
     var layout = hudLayout(view);
