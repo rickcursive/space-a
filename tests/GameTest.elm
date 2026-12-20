@@ -1534,6 +1534,30 @@ executionTests =
                 in
                 Expect.equal ( False, True, Just "salvage" )
                     ( salvageView.hud.fuelFlash, salvageView.hud.oxygenFlash, Maybe.map .kind salvageView.cue )
+        , test "salvage cue carries the collected resource" <|
+            \_ ->
+                let
+                    -- seed 37: (0,1) -> (0,2) is oxygen salvage
+                    start =
+                        { base | ship = { x = 0, y = 1 }, queue = [ South ] }
+
+                    oxygenCue =
+                        runUntil (\m -> cueKind m == Just "salvage") (submitted start)
+                            |> drawView
+                            |> .cue
+                            |> Maybe.map .resource
+
+                    fuelStart =
+                        firstTile 37 (\t -> t == Salvage Fuel)
+
+                    fuelCue =
+                        runUntil (\m -> cueKind m == Just "salvage")
+                            (submitted { base | ship = { x = fuelStart.x - 1, y = fuelStart.y }, queue = [ East ] })
+                            |> drawView
+                            |> .cue
+                            |> Maybe.map .resource
+                in
+                Expect.equal ( Just "oxygen", Just "fuel" ) ( oxygenCue, fuelCue )
         , test "tick flashes both gauges" <|
             \_ ->
                 let

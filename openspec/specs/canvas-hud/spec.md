@@ -131,7 +131,7 @@ During a turn's execution, a move action SHALL animate the ship smoothly from it
 - **THEN** the ship is drawn at the destination tile before the next action's phase begins
 
 ### Requirement: Execution feedback cues
-While a turn executes, the canvas SHALL show a visible cue for each outcome: a blocked move nudges the ship toward the debris and springs it back while the debris tile is revealed and flashes; a scan expands a ring over the eight neighbouring tiles; a salvage pickup shows a floating "+2" and flashes the affected HUD gauge; the world tick flashes both gauges as fuel and oxygen drop. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
+While a turn executes, the canvas SHALL show a visible cue for each outcome: a blocked move nudges the ship toward the debris and springs it back while the debris tile is revealed and flashes; a scan expands a ring over the eight neighbouring tiles; a salvage pickup shows a rising, fading ghost of the collected resource sprite, a floating "+2" in the resource's colour, and flashes the affected HUD gauge; the world tick flashes both gauges as fuel and oxygen drop. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
 
 #### Scenario: Blocked move shows a bump cue
 - **WHEN** a queued move targets a debris tile
@@ -143,7 +143,7 @@ While a turn executes, the canvas SHALL show a visible cue for each outcome: a b
 
 #### Scenario: Salvage shows a pickup cue
 - **WHEN** a move enters a salvage tile
-- **THEN** a floating "+2" appears at the pickup and the matching HUD gauge flashes
+- **THEN** a ghost of that resource's sprite rises and fades on the pickup tile, a floating "+2" appears in the resource's colour (green for fuel, cyan for oxygen), and the matching HUD gauge flashes
 
 #### Scenario: Tick flashes the gauges
 - **WHEN** the world tick phase runs
@@ -206,7 +206,11 @@ Fuel and oxygen salvage tiles SHALL each be drawn as a pixel-art sprite with a n
 
 #### Scenario: Fuel reads as a canister
 - **WHEN** a fuel salvage tile is revealed on the canvas
-- **THEN** it is drawn as a canister in amber tones on a dark tile base, distinct from a flat fill, from debris, from oxygen and from a path highlight
+- **THEN** it is drawn as a canister in dark green tones on a dark tile base, distinct from a flat fill, from debris, from oxygen and from a path highlight
+
+#### Scenario: Fuel gauge matches the canister colour
+- **WHEN** the HUD draws the fuel gauge
+- **THEN** its filled cells use the same green family as the fuel canister sprite, while the oxygen gauge keeps its cyan
 
 ### Requirement: Path preview is drawn as arrows
 While interactive mode is on, the committed queue path SHALL be drawn as directional arrows on each traversed tile over a faint tile tint, using a bright solid colour, and the hovered extension path SHALL be drawn as directional arrows in a dimmer style. Each arrow SHALL point in the direction the ship moves to enter that tile. Path arrows SHALL NOT use a flat filled square that can be confused with a debris tile. Overlays SHALL stay positioned relative to the camera tile.
@@ -228,7 +232,7 @@ The ship SHALL be drawn as a pixel-art rocket sprite with a notched silhouette, 
 
 #### Scenario: Ship is drawn as a rocket
 - **WHEN** the game is drawn in any state
-- **THEN** the ship is a pixel-art rocket with hull shading, a canopy and an outline, distinct from the flat tile fills and from the path arrows
+- **THEN** the ship is a pixel-art rocket with a red hull, hull shading, a canopy and an outline, distinct from the flat tile fills and from the path arrows
 
 #### Scenario: Ship starts facing East
 - **WHEN** a new game is drawn before any move
@@ -255,11 +259,11 @@ The station tile SHALL be drawn as a pixel-art wheel/ring station sprite (ring, 
 
 #### Scenario: Station is drawn as a ring station
 - **WHEN** the station tile is revealed on the canvas
-- **THEN** it is drawn on a dark tile base as a ring with a central hub and spokes in cool blue-grey tones with a 1px outline, and its silhouette does not fill the whole tile square
+- **THEN** it is drawn on a dark tile base as a ring with a central hub and spokes in yellow tones with a 1px outline, and its silhouette does not fill the whole tile square
 
 #### Scenario: Docked ship stays readable over the station
 - **WHEN** the ship is drawn on the station tile after docking
-- **THEN** the station sprite and the ship sprite remain distinguishable, with the ring visible around the rocket
+- **THEN** the station sprite and the ship sprite remain distinguishable, with the yellow ring visible around the red rocket
 
 #### Scenario: Station is not confused with a path overlay
 - **WHEN** a path arrow or target outline is drawn over or beside the station tile

@@ -98,10 +98,10 @@
   ];
 
   var fuelColors = {
-    o: "#3d2408",
-    l: "#ffd27a",
-    m: "#e0a030",
-    d: "#a86a18",
+    o: "#0f2a1c",
+    l: "#7fc48f",
+    m: "#3f8f5a",
+    d: "#255c3c",
   };
 
   var fuelMask = [
@@ -124,10 +124,10 @@
   ];
 
   var stationColors = {
-    o: "#1a2130",
-    l: "#dce6f5",
-    m: "#a8b4d0",
-    d: "#6f7f9c",
+    o: "#3a2c10",
+    l: "#ffe9a0",
+    m: "#e6c04a",
+    d: "#a9862c",
   };
 
   var stationMask = [
@@ -170,11 +170,11 @@
 
   var shipColors = {
     o: "#0e141f",
-    l: "#e8eef7",
-    m: "#9fb0c8",
-    d: "#5b6a82",
+    l: "#ff9a8a",
+    m: "#e0504a",
+    d: "#9c2f33",
     c: "#7fd8ff",
-    r: "#e05555",
+    r: "#f4f8ff",
   };
 
   var flameFramesN = [
@@ -357,7 +357,7 @@
     gaugeFill: "#7fd8ff",
     gaugeEmpty: "#1c2436",
     gaugeBorder: "#2a3a55",
-    fuelFill: "#e0a030",
+    fuelFill: "#3f8f5a",
     oxygenFill: "#3fb6d8",
     menuBg: "#121826",
     menuBorder: "#7fd8ff",
@@ -452,13 +452,21 @@
       ctx.strokeStyle = "rgba(127, 216, 255, " + (1 - cue.progress).toFixed(3) + ")";
       ctx.lineWidth = 1;
       ctx.strokeRect(cue.x - r, cue.y - r, s + r * 2, s + r * 2);
-    } else if (cue.kind === "salvage") {
-      // floating +2
-      var rise = Math.floor(cue.progress * 8);
-      var tx = Math.floor(cue.x) + 4;
-      var ty = Math.floor(cue.y) - rise;
-      drawText("+2", tx, ty, "#f4f8ff");
     }
+  }
+
+  function drawSalvageCue(cue) {
+    // ghost of the collected resource, rising and fading off the tile
+    var fuel = cue.resource === "fuel";
+    var mask = fuel ? fuelMask : oxygenMask;
+    var colors = fuel ? fuelColors : oxygenColors;
+    var rise = Math.floor(cue.progress * 8);
+    var gx = Math.floor(cue.x);
+    var gy = Math.floor(cue.y) - rise;
+    ctx.globalAlpha = 1 - cue.progress;
+    drawMask(mask, colors, gx, gy);
+    ctx.globalAlpha = 1;
+    drawText("+2", gx + 4, gy, fuel ? "#7fc48f" : "#a6ecff");
   }
 
   function drawButton(btn, colors) {
@@ -901,6 +909,11 @@
       drawMask(flameMasks[heading][flick], flameColors, sx, sy);
     }
     drawMask(shipMasks[heading], shipColors, sx, sy);
+
+    // salvage pickup ghost above the ship
+    if (view.cue && view.cue.kind === "salvage") {
+      drawSalvageCue(view.cue);
+    }
 
     // HUD bar
     var layout = hudLayout(view);

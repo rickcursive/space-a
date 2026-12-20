@@ -94,6 +94,7 @@ type alias DrawView =
 
 type alias CueView =
     { kind : String
+    , resource : String
     , progress : Float
     , x : Float
     , y : Float
@@ -576,7 +577,7 @@ scanDuration =
 
 salvageDuration : Float
 salvageDuration =
-    200
+    300
 
 
 tickDuration : Float
@@ -1435,6 +1436,16 @@ gridSize viewport =
     )
 
 
+resourceName : Resource -> String
+resourceName resource =
+    case resource of
+        Fuel ->
+            "fuel"
+
+        Oxygen ->
+            "oxygen"
+
+
 kindName : Tile -> String
 kindName tile =
     case tile of
@@ -1590,6 +1601,7 @@ drawView model =
                                 in
                                 Just
                                     { kind = "bump"
+                                    , resource = ""
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
@@ -1598,18 +1610,20 @@ drawView model =
                             Just ScanPhase ->
                                 Just
                                     { kind = "scan"
+                                    , resource = ""
                                     , progress = phaseProgressValue
                                     , x = shipScreenX
                                     , y = shipScreenY
                                     }
 
-                            Just (SalvagePhase _ target) ->
+                            Just (SalvagePhase resource target) ->
                                 let
                                     ( px, py ) =
                                         tileScreen target
                                 in
                                 Just
                                     { kind = "salvage"
+                                    , resource = resourceName resource
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
@@ -1618,6 +1632,7 @@ drawView model =
                             Just TickPhase ->
                                 Just
                                     { kind = "tick"
+                                    , resource = ""
                                     , progress = phaseProgressValue
                                     , x = 0
                                     , y = 0
