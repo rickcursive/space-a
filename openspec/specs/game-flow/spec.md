@@ -1,0 +1,89 @@
+# game-flow Specification
+
+## Purpose
+
+Defines the run lifecycle on the canvas: the title screen and its menu, the how-to-play panel, starting a run with a fresh random seed, and the end-of-run result screen that loops back into a new run or the title.
+
+## Requirements
+
+### Requirement: Title screen on load
+On page load the game SHALL show a title screen instead of the world. The title screen SHALL display the game title `SPACE-A` and offer a `START` button and a `HOW TO PLAY` button. No world tile, ship, HUD or tile menu SHALL be interactive while the title screen is shown.
+
+#### Scenario: Load shows the title screen
+- **WHEN** the page loads
+- **THEN** the canvas shows the title screen with the `SPACE-A` title, `START` and `HOW TO PLAY` buttons, and no game run is in progress
+
+#### Scenario: Game input is ignored on the title screen
+- **WHEN** the title screen is shown and the player taps or hovers over the world area or presses a HUD action
+- **THEN** no action is queued, no tile is hovered or tapped, and the game state does not change
+
+#### Scenario: Window resize keeps the title screen
+- **WHEN** the window is resized while the title screen is shown
+- **THEN** the title screen is redrawn at the new logical size and its buttons remain hit-testable
+
+### Requirement: Start begins a run with a fresh random seed
+Activating `START` on the title screen SHALL begin a new run on a fresh world seed drawn at random from the browser, leaving the title screen for the playing screen. Each new run (first start, play again) SHALL draw a new seed so maps differ between runs. World generation SHALL remain a pure function of the seed.
+
+#### Scenario: Start begins playing
+- **WHEN** the player activates `START` on the title screen
+- **THEN** the game enters the playing screen with the ship at the start tile, the starting fuel and oxygen, turn 0, an empty queue, and status playing
+
+#### Scenario: Start draws a fresh seed
+- **WHEN** a run is started
+- **THEN** the run uses a seed obtained from the browser's random source rather than a fixed constant
+
+#### Scenario: Consecutive runs may differ
+- **WHEN** the player starts a run, finishes it, and plays again
+- **THEN** the second run is generated from a newly drawn seed, so its map may differ from the first
+
+#### Scenario: Same seed reproduces the same world
+- **WHEN** two runs are initialised with the same seed
+- **THEN** both generate identical tile content at every coordinate
+
+### Requirement: How-to-play panel
+Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (dock at the station before fuel or oxygen runs out) and the basic controls (queue up to four actions, tap tiles to navigate, submit the turn). The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
+
+#### Scenario: How to play opens the panel
+- **WHEN** the player activates `HOW TO PLAY` on the title screen
+- **THEN** a help panel is drawn on the canvas with the goal and controls, and the game is still not in a run
+
+#### Scenario: Back returns to the title
+- **WHEN** the help panel is shown and the player activates `BACK`
+- **THEN** the title screen is shown again and no run has started
+
+### Requirement: Result screen when a run ends
+When a run's turn resolution ends in `Won` or `Lost`, the game SHALL enter the result screen. The frozen world SHALL remain drawn behind a dim overlay and a centered panel SHALL show the outcome (`DOCKED` or `GAME OVER`) and the turns taken, with `PLAY AGAIN` and `TITLE` buttons. Game input SHALL be ignored while the result screen is shown, except for those two buttons.
+
+#### Scenario: Win shows the DOCKED result
+- **WHEN** a turn resolves with the ship docked at the station
+- **THEN** the result screen is shown with `DOCKED`, the turns taken, and `PLAY AGAIN` and `TITLE` buttons
+
+#### Scenario: Loss shows the GAME OVER result
+- **WHEN** a turn resolves with fuel or oxygen at zero away from the station
+- **THEN** the result screen is shown with `GAME OVER`, the turns taken, and `PLAY AGAIN` and `TITLE` buttons
+
+#### Scenario: World input is ignored on the result screen
+- **WHEN** the result screen is shown and the player taps or hovers a world tile or presses a HUD action
+- **THEN** the run state does not change
+
+#### Scenario: Result appears after the turn finishes resolving
+- **WHEN** the final turn's execution animation is still playing
+- **THEN** the result screen is not shown until the turn finishes resolving
+
+### Requirement: Play again starts a new run
+Activating `PLAY AGAIN` on the result screen SHALL start a new run with a freshly drawn random seed, as if `START` had been pressed: starting resources, turn 0, empty queue, and status playing.
+
+#### Scenario: Play again resets the run
+- **WHEN** the player activates `PLAY AGAIN` on the result screen
+- **THEN** a new run begins on the playing screen with starting fuel and oxygen, turn 0, an empty queue, no known tiles beyond the start and station, and status playing
+
+#### Scenario: Play again uses a new seed
+- **WHEN** the player activates `PLAY AGAIN`
+- **THEN** the new run uses a newly drawn seed rather than the finished run's seed
+
+### Requirement: Title returns from the result screen
+Activating `TITLE` on the result screen SHALL return to the title screen, ending the run.
+
+#### Scenario: Title returns to the start menu
+- **WHEN** the player activates `TITLE` on the result screen
+- **THEN** the title screen with `START` and `HOW TO PLAY` is shown and no run is in progress

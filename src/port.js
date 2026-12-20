@@ -404,6 +404,7 @@
     "8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
     "9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
     " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
+    "-": [".....", ".....", ".....", "#####", ".....", ".....", "....."],
   };
 
   var CHAR_W = 5;
@@ -637,6 +638,103 @@
     };
   }
 
+  function screenLayout(view) {
+    var s = view.screen;
+    if (!s) {
+      return null;
+    }
+    var tall = view.hudHeight >= 64;
+    var pad = tall ? 4 : 3;
+    var gap = tall ? 4 : 2;
+    var bh = tall ? 24 : 12;
+    var minW = tall ? 24 : 0;
+    var opts = s.buttons || [];
+    var lines = s.lines || [];
+    var titleW = textWidth(s.title || "");
+    var lineW = 0;
+    for (var i = 0; i < lines.length; i++) {
+      lineW = Math.max(lineW, textWidth(lines[i]));
+    }
+    var widest = 0;
+    for (var j = 0; j < opts.length; j++) {
+      widest = Math.max(widest, textWidth(opts[j].label) + 6);
+    }
+    widest = Math.max(widest, minW);
+    var lineH = CHAR_H + 2;
+    var innerW = Math.max(titleW, lineW, widest);
+    var contentH = CHAR_H + 6 + lines.length * lineH;
+    if (opts.length > 0) {
+      contentH += gap + opts.length * (bh + gap);
+    }
+    var w = innerW + pad * 2;
+    var h = contentH + pad * 2;
+    var x = Math.max(0, Math.floor((view.width - w) / 2));
+    var y = Math.max(0, Math.floor((view.height - h) / 2));
+    var buttons = [];
+    var by = y + pad + CHAR_H + 6 + lines.length * lineH;
+    if (opts.length > 0) {
+      by += gap;
+    }
+    for (var k = 0; k < opts.length; k++) {
+      buttons.push({
+        label: opts[k].label,
+        enabled: opts[k].enabled,
+        x: x + pad + Math.floor((innerW - widest) / 2),
+        y: by + k * (bh + gap),
+        w: widest,
+        h: bh,
+      });
+    }
+    return {
+      x: x,
+      y: y,
+      w: w,
+      h: h,
+      titleX: x + pad + Math.floor((innerW - titleW) / 2),
+      titleY: y + pad,
+      lineX: x + pad + Math.floor((innerW - lineW) / 2),
+      lineY: y + pad + CHAR_H + 6,
+      lineH: lineH,
+      buttons: buttons,
+    };
+  }
+
+  function drawScreen(view) {
+    var s = view.screen;
+    var layout = screenLayout(view);
+    if (!s || !layout) {
+      return;
+    }
+    if (s.kind === "result") {
+      ctx.fillStyle = "rgba(5, 6, 10, 0.72)";
+      ctx.fillRect(0, 0, view.width, view.height);
+    } else {
+      ctx.fillStyle = "#05060a";
+      ctx.fillRect(0, 0, view.width, view.height);
+    }
+    ctx.fillStyle = hudColors.menuBg;
+    ctx.fillRect(layout.x, layout.y, layout.w, layout.h);
+    ctx.fillStyle = hudColors.menuBorder;
+    ctx.fillRect(layout.x, layout.y, layout.w, 1);
+    ctx.fillRect(layout.x, layout.y + layout.h - 1, layout.w, 1);
+    ctx.fillRect(layout.x, layout.y, 1, layout.h);
+    ctx.fillRect(layout.x + layout.w - 1, layout.y, 1, layout.h);
+    var titleColor =
+      s.kind === "result"
+        ? s.title === "DOCKED"
+          ? hudColors.statusWon
+          : hudColors.statusLost
+        : hudColors.menuBorder;
+    drawText(s.title || "", layout.titleX, layout.titleY, titleColor);
+    var lines = s.lines || [];
+    for (var i = 0; i < lines.length; i++) {
+      drawText(lines[i], layout.lineX, layout.lineY + i * layout.lineH, hudColors.text);
+    }
+    for (var k = 0; k < layout.buttons.length; k++) {
+      drawButton(layout.buttons[k], buttonColors());
+    }
+  }
+
   function menuLayout(view, layout) {
     if (!view.menu) {
       return null;
@@ -707,6 +805,7 @@
   var lastView = null;
   var lastHud = null;
   var lastMenu = null;
+  var lastScreen = null;
 
   function inside(rect, x, y) {
     return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
@@ -759,6 +858,10 @@
     if (e.pointerType !== "mouse") {
       return;
     }
+    if (lastScreen) {
+      app.ports.tileHover.send(null);
+      return;
+    }
     var pos = pointerLogical(e);
     if (!pos) {
       app.ports.tileHover.send(null);
@@ -781,7 +884,18 @@
 
   canvas.addEventListener("click", function (e) {
     var pos = pointerLogical(e);
-    if (!pos || !lastHud) {
+    if (!pos) {
+      return;
+    }
+    if (lastScreen) {
+      var screenBtn = hitButton(lastScreen.buttons, pos.x, pos.y);
+      if (screenBtn && screenBtn.enabled) {
+        app.ports.screenAction.send(screenBtn.label);
+      }
+      app.ports.tileHover.send(null);
+      return;
+    }
+    if (!lastHud) {
       return;
     }
     if (lastMenu && inside(lastMenu, pos.x, pos.y)) {
@@ -806,6 +920,10 @@
     }
   });
 
+  app.ports.requestSeed.subscribe(function () {
+    app.ports.seedReceived.send(Math.floor(Math.random() * 2147483647));
+  });
+
   app.ports.draw.subscribe(function (view) {
     lastView = view;
     needFrames = !!view.animating;
@@ -819,6 +937,16 @@
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#05060a";
     ctx.fillRect(0, 0, view.width, view.height);
+
+    var screenKind = view.screen ? view.screen.kind : "";
+    if (screenKind === "title" || screenKind === "help") {
+      lastHud = null;
+      lastMenu = null;
+      lastScreen = screenLayout(view);
+      drawScreen(view);
+      return;
+    }
+    lastScreen = screenKind === "result" ? screenLayout(view) : null;
 
     var s = view.tileSize;
     var worldH = view.height - view.hudHeight;
@@ -982,6 +1110,10 @@
       for (var k = 0; k < menu.buttons.length; k++) {
         drawButton(menu.buttons[k], menuColors());
       }
+    }
+
+    if (lastScreen) {
+      drawScreen(view);
     }
   });
 })();

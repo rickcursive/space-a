@@ -21,6 +21,7 @@ suite =
         , cameraTests
         , executionTests
         , shipTests
+        , gameFlowTests
         ]
 
 
@@ -1735,6 +1736,205 @@ shipTests =
                         drawView scanCue
                 in
                 Expect.equal False view.thrusting
+        ]
+
+
+gameFlowTests : Test
+gameFlowTests =
+    let
+        base =
+            init 42
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || x.pan /= Nothing then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        winRun =
+            { base | queue = [ East, East, East ] }
+
+        loseRun =
+            { base | fuel = 1, queue = [ East ] }
+    in
+    describe "game flow"
+        [ test "init stays on the playing screen and initialModel starts on the title" <|
+            \_ ->
+                Expect.equal ( ScreenPlaying, ScreenTitle ) ( base.screen, initialModel.screen )
+        , test "the title screen draws the SPACE-A title and its buttons" <|
+            \_ ->
+                let
+                    screen =
+                        (drawView initialModel).screen
+                in
+                Expect.equal
+                    ( Just ( "title", "SPACE-A", [ "Start", "How to play" ] ) )
+                    (Maybe.map (\s -> ( s.kind, s.title, List.map .label s.buttons )) screen)
+        , test "Start requests a fresh seed without starting the run yet" <|
+            \_ ->
+                let
+                    ( next, cmd ) =
+                        update (ScreenAction "Start") initialModel
+                in
+                Expect.equal ( ScreenTitle, True ) ( next.screen, cmd /= Cmd.none )
+        , test "SeedReceived starts a run with the given seed" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg (SeedReceived 7) initialModel
+                in
+                Expect.equal ( ScreenPlaying, 7 ) ( started.screen, started.seed )
+        , test "a started run begins fresh" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg (SeedReceived 7) initialModel
+                in
+                Expect.equal ( startCoord, ( startFuel, startOxygen, 0 ) )
+                    ( started.ship, ( started.fuel, started.oxygen, started.turn ) )
+        , test "How to play opens the help panel and Back returns to the title" <|
+            \_ ->
+                let
+                    help =
+                        stepMsg (ScreenAction "How to play") initialModel
+
+                    back =
+                        stepMsg (ScreenAction "Back") help
+                in
+                Expect.equal ( ScreenHelp, ScreenTitle ) ( help.screen, back.screen )
+        , test "the help panel draws its text and Back button" <|
+            \_ ->
+                let
+                    screen =
+                        (drawView (stepMsg (ScreenAction "How to play") initialModel)).screen
+                in
+                Expect.equal
+                    ( Just ( "help", [ "Back" ], True ) )
+                    (Maybe.map (\s -> ( s.kind, List.map .label s.buttons, List.length s.lines > 0 )) screen)
+        , test "game input is ignored on the title screen" <|
+            \_ ->
+                let
+                    vp =
+                        worldToViewport initialModel startCoord
+
+                    after =
+                        [ stepMsg (AddAction East) initialModel
+                        , stepMsg Submit initialModel
+                        , stepMsg (HudAction "N") initialModel
+                        , stepMsg (TapTile vp) initialModel
+                        , stepMsg (HoverTile (Just vp)) initialModel
+                        ]
+                in
+                Expect.equal True (List.all (\m -> m.queue == [] && m.screen == ScreenTitle && m.hovered == Nothing) after)
+        , test "game input is ignored on the help screen" <|
+            \_ ->
+                let
+                    help =
+                        stepMsg (ScreenAction "How to play") initialModel
+                in
+                Expect.equal ( [], ScreenHelp )
+                    ( (stepMsg (AddAction East) help).queue, (stepMsg Submit help).screen )
+        , test "winning shows the result screen only after execution finishes" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg Submit winRun
+
+                    during =
+                        stepFrame 16 started
+
+                    done =
+                        runUntilExecEnd started
+
+                    screen =
+                        (drawView done).screen
+                in
+                Expect.equal
+                    ( ScreenPlaying, ScreenResult )
+                    ( during.screen, done.screen )
+        , test "the result screen shows the outcome and turns" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit winRun)
+
+                    screen =
+                        (drawView done).screen
+                in
+                Expect.equal
+                    ( Won, Just ( "result", "DOCKED" ) )
+                    ( done.status, Maybe.map (\s -> ( s.kind, s.title )) screen )
+        , test "the result screen shows the turns taken and both buttons" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit winRun)
+
+                    screen =
+                        (drawView done).screen
+                in
+                Expect.equal
+                    ( Just "TURNS TAKEN 1", Just [ "Play again", "Title" ] )
+                    ( Maybe.andThen (List.head << .lines) screen
+                    , Maybe.map (List.map .label << .buttons) screen
+                    )
+        , test "losing shows GAME OVER on the result screen" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit loseRun)
+                in
+                Expect.equal ( ScreenResult, Lost, Just "GAME OVER" )
+                    ( done.screen, done.status, Maybe.map .title (drawView done).screen )
+        , test "Play again requests a new seed" <|
+            \_ ->
+                let
+                    finished =
+                        runUntilExecEnd (stepMsg Submit winRun)
+
+                    ( waiting, cmd ) =
+                        update (ScreenAction "Play again") finished
+                in
+                Expect.equal ( ScreenResult, True ) ( waiting.screen, cmd /= Cmd.none )
+        , test "the run after Play again resets with the new seed" <|
+            \_ ->
+                let
+                    finished =
+                        runUntilExecEnd (stepMsg Submit winRun)
+
+                    waiting =
+                        stepMsg (ScreenAction "Play again") finished
+
+                    restarted =
+                        stepMsg (SeedReceived 7) waiting
+                in
+                Expect.equal ( ScreenPlaying, 7, ( startFuel, startOxygen, 0 ) )
+                    ( restarted.screen, restarted.seed, ( restarted.fuel, restarted.oxygen, restarted.turn ) )
+        , test "Title returns from the result screen" <|
+            \_ ->
+                let
+                    finished =
+                        runUntilExecEnd (stepMsg Submit loseRun)
+
+                    titled =
+                        stepMsg (ScreenAction "Title") finished
+                in
+                Expect.equal ( ScreenTitle, Just "title" ) ( titled.screen, Maybe.map .kind (drawView titled).screen )
+        , test "the playing screen has no screen payload and keeps the HUD" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+                in
+                Expect.equal ( Nothing, "", startFuel ) ( view.screen, view.hud.status, view.hud.fuel )
         ]
 
 

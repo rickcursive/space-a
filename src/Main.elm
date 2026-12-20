@@ -29,6 +29,15 @@ port viewportSize : (Viewport -> msg) -> Sub msg
 port frame : (Float -> msg) -> Sub msg
 
 
+port screenAction : (String -> msg) -> Sub msg
+
+
+port requestSeed : () -> Cmd msg
+
+
+port seedReceived : (Int -> msg) -> Sub msg
+
+
 type alias TilePos =
     { col : Int
     , row : Int
@@ -64,6 +73,15 @@ type alias MenuView =
     }
 
 
+type alias ScreenView =
+    { kind : String
+    , title : String
+    , lines : List String
+    , turns : Int
+    , buttons : List ButtonView
+    }
+
+
 type alias DrawView =
     { width : Int
     , height : Int
@@ -74,6 +92,7 @@ type alias DrawView =
     , hudHeight : Int
     , hud : HudView
     , menu : Maybe MenuView
+    , screen : Maybe ScreenView
     , tiles : List TileView
     , interactive : Bool
     , borders : List BorderView
@@ -176,6 +195,13 @@ type Status
     | Lost
 
 
+type Screen
+    = ScreenTitle
+    | ScreenHelp
+    | ScreenPlaying
+    | ScreenResult
+
+
 startCoord : Coord
 startCoord =
     { x = 0, y = 0 }
@@ -249,6 +275,7 @@ type alias Model =
     , collected : Set ( Int, Int )
     , turn : Int
     , status : Status
+    , screen : Screen
     , viewport : Viewport
     , interactive : Bool
     , hovered : Maybe Coord
@@ -297,6 +324,7 @@ init seed =
     , collected = Set.empty
     , turn = 0
     , status = Playing
+    , screen = ScreenPlaying
     , viewport = { width = 1280, height = 720 }
     , interactive = False
     , hovered = Nothing
@@ -305,6 +333,28 @@ init seed =
     , pan = Nothing
     , exec = Nothing
     , prevFrame = 0
+    }
+
+
+initialModel : Model
+initialModel =
+    let
+        base =
+            init initialSeed
+    in
+    { base | screen = ScreenTitle }
+
+
+startRun : Seed -> Model -> Model
+startRun seed model =
+    let
+        fresh =
+            init seed
+    in
+    { fresh
+        | screen = ScreenPlaying
+        , viewport = model.viewport
+        , prevFrame = model.prevFrame
     }
 
 
@@ -864,7 +914,20 @@ finishPhase model =
                 Nothing ->
                     case exec.phase of
                         Just TickPhase ->
-                            { model | exec = Nothing }
+                            let
+                                cleared =
+                                    { model | exec = Nothing }
+                            in
+                            if model.status /= Playing then
+                                { cleared
+                                    | screen = ScreenResult
+                                    , interactive = False
+                                    , hovered = Nothing
+                                    , menu = Nothing
+                                }
+
+                            else
+                                cleared
 
                         _ ->
                             { model | exec = Just { exec | phase = Nothing, elapsed = 0 } }
@@ -1254,30 +1317,78 @@ type Msg
     | MenuUndo
     | HudAction String
     | MenuAction String
+    | ScreenAction String
+    | SeedReceived Int
     | Frame Float
+
+
+updateScreen : String -> Model -> ( Model, Cmd Msg )
+updateScreen label model =
+    case label of
+        "Start" ->
+            ( model, requestSeed () )
+
+        "Play again" ->
+            ( model, requestSeed () )
+
+        "How to play" ->
+            ( { model | screen = ScreenHelp }, Cmd.none )
+
+        "Back" ->
+            ( { model | screen = ScreenTitle }, Cmd.none )
+
+        "Title" ->
+            ( { model | screen = ScreenTitle }, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    case msg of
+        ScreenAction label ->
+            let
+                ( next, cmd ) =
+                    updateScreen label model
+            in
+            ( next, Cmd.batch [ cmd, drawCmd next ] )
+
+        SeedReceived seed ->
+            let
+                next =
+                    startRun seed model
+            in
+            ( next, drawCmd next )
+
+        _ ->
+            updateGame msg model
+
+
+updateGame : Msg -> Model -> ( Model, Cmd Msg )
+updateGame msg model =
     let
+        playing =
+            model.screen == ScreenPlaying
+
         next =
             case msg of
                 AddAction a ->
-                    if executing model then
+                    if not playing || executing model then
                         model
 
                     else
                         addAction a model
 
                 RemoveAction ->
-                    if executing model then
+                    if not playing || executing model then
                         model
 
                     else
                         undoAction model
 
                 Submit ->
-                    if executing model then
+                    if not playing || executing model then
                         model
 
                     else
@@ -1290,13 +1401,21 @@ update msg model =
                     { model | viewport = { width = w, height = h } }
 
                 HoverTile maybePos ->
-                    hoverTile maybePos model
+                    if playing then
+                        hoverTile maybePos model
+
+                    else
+                        model
 
                 TapTile pos ->
-                    tapTile pos model
+                    if playing then
+                        tapTile pos model
+
+                    else
+                        model
 
                 MenuScan ->
-                    if executing model then
+                    if not playing || executing model then
                         model
 
                     else
@@ -1311,29 +1430,43 @@ update msg model =
                             { scanned | menu = Nothing }
 
                 MenuUndo ->
-                    if executing model then
+                    if not playing || executing model then
                         model
 
                     else
                         undoAction model
 
                 HudAction label ->
-                    case hudMessage label of
-                        Just m ->
-                            update m model
-                                |> Tuple.first
+                    if not playing then
+                        model
 
-                        Nothing ->
-                            model
+                    else
+                        case hudMessage label of
+                            Just m ->
+                                updateGame m model
+                                    |> Tuple.first
+
+                            Nothing ->
+                                model
 
                 MenuAction label ->
-                    case menuMessage label of
-                        Just m ->
-                            update m model
-                                |> Tuple.first
+                    if not playing then
+                        model
 
-                        Nothing ->
-                            model
+                    else
+                        case menuMessage label of
+                            Just m ->
+                                updateGame m model
+                                    |> Tuple.first
+
+                            Nothing ->
+                                model
+
+                ScreenAction _ ->
+                    model
+
+                SeedReceived _ ->
+                    model
     in
     if isIdleFrame msg next model then
         ( next, Cmd.none )
@@ -1799,6 +1932,53 @@ drawView model =
 
                 else
                     Nothing
+
+            screen =
+                case model.screen of
+                    ScreenTitle ->
+                        Just
+                            { kind = "title"
+                            , title = "SPACE-A"
+                            , lines = []
+                            , turns = 0
+                            , buttons =
+                                [ { label = "Start", enabled = True }
+                                , { label = "How to play", enabled = True }
+                                ]
+                            }
+
+                    ScreenHelp ->
+                        Just
+                            { kind = "help"
+                            , title = "HOW TO PLAY"
+                            , lines =
+                                [ "DOCK AT THE STATION"
+                                , "BEFORE FUEL OR OXYGEN"
+                                , "RUNS OUT."
+                                , ""
+                                , "QUEUE UP TO 4 ACTIONS"
+                                , "PER TURN, THEN SUBMIT."
+                                , "TAP TILES TO NAVIGATE"
+                                , "OR USE THE HUD BUTTONS."
+                                ]
+                            , turns = 0
+                            , buttons = [ { label = "Back", enabled = True } ]
+                            }
+
+                    ScreenResult ->
+                        Just
+                            { kind = "result"
+                            , title = statusLabel
+                            , lines = [ "TURNS TAKEN " ++ String.fromInt model.turn ]
+                            , turns = model.turn
+                            , buttons =
+                                [ { label = "Play again", enabled = True }
+                                , { label = "Title", enabled = True }
+                                ]
+                            }
+
+                    ScreenPlaying ->
+                        Nothing
         in
         { width = cols * tileSize
         , height = rows * tileSize + hudHeight model.viewport
@@ -1809,6 +1989,7 @@ drawView model =
         , hudHeight = hudHeight model.viewport
         , hud = hud
         , menu = menu
+        , screen = screen
         , tiles =
             List.concatMap
                 (\row -> List.map (\col -> tileViewAt model cols rows col row) (List.range 0 (cols - 1)))
@@ -1924,7 +2105,7 @@ main =
             \_ ->
                 let
                     model =
-                        init initialSeed
+                        initialModel
                 in
                 ( model, drawCmd model )
         , update = update
@@ -1936,6 +2117,8 @@ main =
                     , tileTap TapTile
                     , hudAction HudAction
                     , menuAction MenuAction
+                    , screenAction ScreenAction
+                    , seedReceived SeedReceived
                     , frame Frame
                     ]
         }
