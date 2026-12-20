@@ -127,7 +127,7 @@ An open tile action menu SHALL close when the player chooses an option, taps any
 - **THEN** the menu closes
 
 ### Requirement: Tile action menu Scan option
-Choosing `Scan` in the tile action menu SHALL append one `Scan` action to the queue and close the menu. The option SHALL be disabled while the queue already holds N actions.
+Choosing `Scan` in the tile action menu SHALL append one `Scan` action to the queue and close the menu. The option SHALL be disabled while the queue already holds N actions, and any disabled option in the menu SHALL be rendered with a visibly disabled style (muted colors, not-allowed cursor) so it is distinguishable from enabled options.
 
 #### Scenario: Choosing Scan appends a scan and closes the menu
 - **WHEN** the tile action menu is open, the queue has fewer than N actions, and the player chooses `Scan`
@@ -136,6 +136,10 @@ Choosing `Scan` in the tile action menu SHALL append one `Scan` action to the qu
 #### Scenario: Scan is unavailable when the queue is full
 - **WHEN** the tile action menu is open and the queue already holds N actions
 - **THEN** the `Scan` option is disabled and choosing it does not change the queue
+
+#### Scenario: Disabled Scan looks disabled
+- **WHEN** the tile action menu is open and the queue already holds N actions
+- **THEN** the `Scan` option is shown with the disabled style, visually distinct from the enabled `Undo` and `Submit` options
 
 ### Requirement: Tile action menu Undo option
 Choosing `Undo` in the tile action menu SHALL remove the last queued action and keep the menu open, moving it to the new queue end when the remaining queue is non-empty and its end differs from the ship tile. The menu SHALL close when the queue becomes empty or when the new queue end is the ship tile.

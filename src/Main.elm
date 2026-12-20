@@ -984,15 +984,45 @@ menuPosition model coord =
             Nothing
 
 
-menuButtonStyle : List Css.Style
-menuButtonStyle =
-    [ Css.padding (px 4)
-    , Css.backgroundColor (Css.rgb 40 52 76)
-    , Css.color (Css.rgb 215 227 244)
-    , Css.border3 (px 1) Css.solid (Css.rgb 90 100 120)
-    , Css.fontFamily Css.monospace
-    , Css.cursor Css.pointer
-    , Css.marginBottom (px (toFloat menuGap))
+menuButtonStyle : Bool -> List Css.Style
+menuButtonStyle disabled =
+    let
+        base =
+            [ Css.padding (px 4)
+            , Css.border3 (px 1) Css.solid (Css.rgb 90 100 120)
+            , Css.fontFamily Css.monospace
+            , Css.marginBottom (px (toFloat menuGap))
+            ]
+    in
+    if disabled then
+        base
+            ++ [ Css.backgroundColor (Css.rgb 28 36 54)
+               , Css.color (Css.rgb 110 122 140)
+               , Css.cursor Css.notAllowed
+               ]
+
+    else
+        base
+            ++ [ Css.backgroundColor (Css.rgb 40 52 76)
+               , Css.color (Css.rgb 215 227 244)
+               , Css.cursor Css.pointer
+               ]
+
+
+menuButtons : Model -> List { label : String, msg : Msg, disabled : Bool }
+menuButtons model =
+    [ { label = "Scan"
+      , msg = MenuScan
+      , disabled = List.length model.queue >= maxActions
+      }
+    , { label = "Undo"
+      , msg = MenuUndo
+      , disabled = False
+      }
+    , { label = "Submit"
+      , msg = Submit
+      , disabled = False
+      }
     ]
 
 
@@ -1016,26 +1046,20 @@ viewMenu model coord =
                     , Css.boxSizing Css.borderBox
                     ]
                 ]
-                [ button
-                    [ onClick MenuScan
-                    , StyledAttr.disabled (List.length model.queue >= maxActions)
-                    , StyledAttr.css menuButtonStyle
-                    ]
-                    [ text "Scan" ]
-                , button
-                    [ onClick MenuUndo
-                    , StyledAttr.css menuButtonStyle
-                    ]
-                    [ text "Undo" ]
-                , button
-                    [ onClick Submit
-                    , StyledAttr.css menuButtonStyle
-                    ]
-                    [ text "Submit" ]
-                ]
+                (List.map viewMenuButton (menuButtons model))
 
         Nothing ->
             text ""
+
+
+viewMenuButton : { label : String, msg : Msg, disabled : Bool } -> Html Msg
+viewMenuButton option =
+    button
+        [ onClick option.msg
+        , StyledAttr.disabled option.disabled
+        , StyledAttr.css (menuButtonStyle option.disabled)
+        ]
+        [ text option.label ]
 
 
 view : Model -> Html Msg

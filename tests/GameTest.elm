@@ -853,6 +853,36 @@ navigationTests =
                 in
                 Expect.equal ( { x = 2, y = 0 }, 1, ( False, Nothing ) )
                     ( next.ship, next.turn, ( next.interactive, next.menu ) )
+        , test "Scan is disabled in the menu only when the queue is full" <|
+            \_ ->
+                let
+                    open =
+                        { base | interactive = True, queue = [ East ], menu = Just { x = 1, y = 0 } }
+
+                    full =
+                        { open | queue = List.repeat maxActions North, menu = Just { x = 0, y = -maxActions } }
+
+                    scanDisabled m =
+                        List.filterMap
+                            (\o ->
+                                if o.label == "Scan" then
+                                    Just o.disabled
+
+                                else
+                                    Nothing
+                            )
+                            (menuButtons m)
+
+                    othersEnabled m =
+                        List.all (\o -> o.label == "Scan" || not o.disabled) (menuButtons m)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ False ] (scanDisabled open)
+                    , \_ -> Expect.equal [ True ] (scanDisabled full)
+                    , \_ -> Expect.equal True (othersEnabled open)
+                    , \_ -> Expect.equal True (othersEnabled full)
+                    ]
+                    ()
         ]
 
 
