@@ -22,11 +22,11 @@ On page load the game SHALL show a title screen instead of the world. The title 
 - **THEN** the title screen is redrawn at the new logical size and its buttons remain hit-testable
 
 ### Requirement: Start begins a run with a fresh random seed
-Activating `START` on the title screen SHALL begin a new run on a fresh world seed drawn at random from the browser, leaving the title screen for the playing screen. Each new run (first start, play again) SHALL draw a new seed so maps differ between runs. World generation SHALL remain a pure function of the seed.
+Activating `START` on the title screen SHALL begin a new run on a fresh world seed drawn at random from the browser, leaving the title screen for the playing screen. Each new run (first start, play again) SHALL draw a new seed so maps differ between runs. World generation SHALL remain a pure function of the seed. The new run SHALL open with the starting dialogue active before the HUD controls become usable.
 
 #### Scenario: Start begins playing
 - **WHEN** the player activates `START` on the title screen
-- **THEN** the game enters the playing screen with the ship at the start tile, the starting fuel and oxygen, turn 0, an empty queue, and status playing
+- **THEN** the game enters the playing screen with the ship at the start tile, the starting fuel and oxygen, turn 0, an empty queue, status playing, and the starting dialogue active
 
 #### Scenario: Start draws a fresh seed
 - **WHEN** a run is started
@@ -71,11 +71,11 @@ When a run's turn resolution ends in `Won` or `Lost`, the game SHALL enter the r
 - **THEN** the result screen is not shown until the turn finishes resolving
 
 ### Requirement: Play again starts a new run
-Activating `PLAY AGAIN` on the result screen SHALL start a new run with a freshly drawn random seed, as if `START` had been pressed: starting resources, turn 0, empty queue, and status playing.
+Activating `PLAY AGAIN` on the result screen SHALL start a new run with a freshly drawn random seed, as if `START` had been pressed: starting resources, turn 0, empty queue, and status playing, with the starting dialogue active again before the HUD controls become usable.
 
 #### Scenario: Play again resets the run
 - **WHEN** the player activates `PLAY AGAIN` on the result screen
-- **THEN** a new run begins on the playing screen with starting fuel and oxygen, turn 0, an empty queue, no known tiles beyond the start and station, and status playing
+- **THEN** a new run begins on the playing screen with starting fuel and oxygen, turn 0, an empty queue, no known tiles beyond the start and station, status playing, and the starting dialogue active
 
 #### Scenario: Play again uses a new seed
 - **WHEN** the player activates `PLAY AGAIN`

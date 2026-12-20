@@ -405,6 +405,12 @@
     "9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
     " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
     "-": [".....", ".....", ".....", "#####", ".....", ".....", "....."],
+    ".": [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
+    ",": [".....", ".....", ".....", ".....", ".##..", ".##..", "..#.."],
+    "!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
+    "?": [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."],
+    ":": [".....", ".##..", ".##..", ".....", ".##..", ".##..", "....."],
+    "'": ["..#..", "..#..", ".....", ".....", ".....", ".....", "....."],
   };
 
   var CHAR_W = 5;
@@ -432,6 +438,50 @@
           }
         }
       }
+    }
+  }
+
+  function wrapText(text, maxChars) {
+    var rows = [];
+    var rest = text.toUpperCase();
+    while (rest.length > maxChars) {
+      var cut = rest.lastIndexOf(" ", maxChars);
+      if (cut <= 0) {
+        cut = maxChars;
+      }
+      rows.push(rest.slice(0, cut));
+      rest = rest.slice(cut).replace(/^ /, "");
+    }
+    rows.push(rest);
+    return rows;
+  }
+
+  function drawPrompt(x, y, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, 5, 1);
+    ctx.fillRect(x + 1, y + 1, 3, 1);
+    ctx.fillRect(x + 2, y + 2, 1, 1);
+  }
+
+  function drawDialogueBox(view, layout) {
+    var d = view.dialogue;
+    var pad = 4;
+    var maxChars = Math.max(1, Math.floor((view.width - pad * 2 + 1) / CHAR_STEP));
+    var revealed = (d.text || "").toUpperCase().slice(0, d.revealed);
+    var rows = wrapText(revealed, maxChars);
+    var lineH = CHAR_H + 2;
+    var top = layout.barY + Math.max(4, Math.floor((layout.hudH - rows.length * lineH) / 2));
+    for (var i = 0; i < rows.length; i++) {
+      var rx = Math.floor((view.width - textWidth(rows[i])) / 2);
+      drawText(rows[i], Math.max(pad, rx), top + i * lineH, hudColors.text);
+    }
+    if (d.complete && d.promptOn) {
+      var last = rows[rows.length - 1] || "";
+      var px = Math.floor((view.width + textWidth(last)) / 2) + 4;
+      if (px + 5 > view.width - pad) {
+        px = view.width - pad - 5;
+      }
+      drawPrompt(px, top + (rows.length - 1) * lineH + 2, hudColors.menuBorder);
     }
   }
 
@@ -858,7 +908,7 @@
     if (e.pointerType !== "mouse") {
       return;
     }
-    if (lastScreen) {
+    if (lastScreen || (lastView && lastView.dialogue)) {
       app.ports.tileHover.send(null);
       return;
     }
@@ -885,6 +935,11 @@
   canvas.addEventListener("click", function (e) {
     var pos = pointerLogical(e);
     if (!pos) {
+      return;
+    }
+    if (!lastScreen && lastView && lastView.dialogue) {
+      app.ports.dialogueTap.send("tap");
+      app.ports.tileHover.send(null);
       return;
     }
     if (lastScreen) {
@@ -930,10 +985,16 @@
     if (needFrames && rafId === null) {
       rafId = requestAnimationFrame(frameTick);
     }
-    canvas.width = view.width;
-    canvas.height = view.height;
-    canvas.style.width = view.width * view.scale + "px";
-    canvas.style.height = view.height * view.scale + "px";
+    var cssW = view.width * view.scale + "px";
+    var cssH = view.height * view.scale + "px";
+    if (canvas.width !== view.width || canvas.height !== view.height) {
+      canvas.width = view.width;
+      canvas.height = view.height;
+    }
+    if (canvas.style.width !== cssW || canvas.style.height !== cssH) {
+      canvas.style.width = cssW;
+      canvas.style.height = cssH;
+    }
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#05060a";
     ctx.fillRect(0, 0, view.width, view.height);
@@ -1050,6 +1111,15 @@
     ctx.fillRect(0, layout.barY, view.width, layout.hudH);
     ctx.fillStyle = hudColors.border;
     ctx.fillRect(0, layout.barY, view.width, 1);
+
+    if (view.dialogue) {
+      lastMenu = null;
+      drawDialogueBox(view, layout);
+      if (lastScreen) {
+        drawScreen(view);
+      }
+      return;
+    }
 
     var topY = layout.topY;
     drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);

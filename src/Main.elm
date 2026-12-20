@@ -32,6 +32,9 @@ port frame : (Float -> msg) -> Sub msg
 port screenAction : (String -> msg) -> Sub msg
 
 
+port dialogueTap : (String -> msg) -> Sub msg
+
+
 port requestSeed : () -> Cmd msg
 
 
@@ -82,6 +85,16 @@ type alias ScreenView =
     }
 
 
+type alias DialogueView =
+    { text : String
+    , revealed : Int
+    , complete : Bool
+    , promptOn : Bool
+    , line : Int
+    , total : Int
+    }
+
+
 type alias DrawView =
     { width : Int
     , height : Int
@@ -91,6 +104,7 @@ type alias DrawView =
     , scale : Int
     , hudHeight : Int
     , hud : HudView
+    , dialogue : Maybe DialogueView
     , menu : Maybe MenuView
     , screen : Maybe ScreenView
     , tiles : List TileView
@@ -264,6 +278,13 @@ tileAt seed c =
 -- MODEL
 
 
+type alias Dialogue =
+    { lines : List String
+    , line : Int
+    , elapsed : Float
+    }
+
+
 type alias Model =
     { seed : Seed
     , ship : Coord
@@ -279,6 +300,7 @@ type alias Model =
     , viewport : Viewport
     , interactive : Bool
     , hovered : Maybe Coord
+    , dialogue : Maybe Dialogue
     , menu : Maybe Coord
     , camera : Coord
     , pan : Maybe Pan
@@ -312,6 +334,79 @@ initialSeed =
     42
 
 
+dialogueCharMs : Float
+dialogueCharMs =
+    40
+
+
+initialDialogue : Dialogue
+initialDialogue =
+    { lines =
+        [ "YOU HEAR A LOUD, REGULAR NOISE."
+        , "IT GETS LOUDER AS YOUR EYES OPEN."
+        , "A BIG RED LIGHT FLASHES."
+        , "YOU FIND YOURSELF IN SPACE."
+        , "A STRANGE SIGNAL CALLS FROM THE COMMAND SCREEN."
+        , "STATION CONTROL TO SPACE-A."
+        , "USE THE COCKPIT COMMANDS TO REACH THE STATION."
+        , "YOUR TANKS WON'T LAST FOREVER."
+        , "WE LOST SOME SUPPLIES OUT THERE."
+        , "IF YOU FIND ANY, USE THEM."
+        , "SEE YOU SOON, SPACE-A."
+        ]
+    , line = 0
+    , elapsed = 0
+    }
+
+
+currentLine : Dialogue -> String
+currentLine dialogue =
+    Maybe.withDefault "" (List.head (List.drop dialogue.line dialogue.lines))
+
+
+revealedCount : Dialogue -> Int
+revealedCount dialogue =
+    min (String.length (currentLine dialogue)) (floor (dialogue.elapsed / dialogueCharMs))
+
+
+dialogueComplete : Dialogue -> Bool
+dialogueComplete dialogue =
+    revealedCount dialogue >= String.length (currentLine dialogue)
+
+
+dialogueRevealing : Model -> Bool
+dialogueRevealing model =
+    case model.dialogue of
+        Just dialogue ->
+            not (dialogueComplete dialogue)
+
+        Nothing ->
+            False
+
+
+advanceDialogue : Model -> Model
+advanceDialogue model =
+    case model.dialogue of
+        Just dialogue ->
+            if not (dialogueComplete dialogue) then
+                { model
+                    | dialogue =
+                        Just
+                            { dialogue
+                                | elapsed = toFloat (String.length (currentLine dialogue)) * dialogueCharMs
+                            }
+                }
+
+            else if dialogue.line + 1 < List.length dialogue.lines then
+                { model | dialogue = Just { dialogue | line = dialogue.line + 1, elapsed = 0 } }
+
+            else
+                { model | dialogue = Nothing }
+
+        Nothing ->
+            model
+
+
 init : Seed -> Model
 init seed =
     { seed = seed
@@ -328,6 +423,7 @@ init seed =
     , viewport = { width = 1280, height = 720 }
     , interactive = False
     , hovered = Nothing
+    , dialogue = Nothing
     , menu = Nothing
     , camera = startCoord
     , pan = Nothing
@@ -353,6 +449,7 @@ startRun seed model =
     in
     { fresh
         | screen = ScreenPlaying
+        , dialogue = Just initialDialogue
         , viewport = model.viewport
         , prevFrame = model.prevFrame
     }
@@ -760,7 +857,18 @@ stepFrame t model =
                     model
     in
     { panning | prevFrame = t }
+        |> advanceDialogueTime dt
         |> advanceExec dt
+
+
+advanceDialogueTime : Float -> Model -> Model
+advanceDialogueTime dt model =
+    case model.dialogue of
+        Just dialogue ->
+            { model | dialogue = Just { dialogue | elapsed = dialogue.elapsed + dt } }
+
+        Nothing ->
+            model
 
 
 advanceExec : Float -> Model -> Model
@@ -1329,6 +1437,7 @@ type Msg
     | HudAction String
     | MenuAction String
     | ScreenAction String
+    | DialogueTap
     | SeedReceived Int
     | Frame Float
 
@@ -1380,7 +1489,7 @@ updateGame : Msg -> Model -> ( Model, Cmd Msg )
 updateGame msg model =
     let
         playing =
-            model.screen == ScreenPlaying
+            model.screen == ScreenPlaying && model.dialogue == Nothing
 
         next =
             case msg of
@@ -1469,6 +1578,13 @@ updateGame msg model =
                             Nothing ->
                                 model
 
+                DialogueTap ->
+                    if model.screen == ScreenPlaying then
+                        advanceDialogue model
+
+                    else
+                        model
+
                 ScreenAction _ ->
                     model
 
@@ -1486,10 +1602,29 @@ isIdleFrame : Msg -> Model -> Model -> Bool
 isIdleFrame msg next before =
     case msg of
         Frame _ ->
-            next.exec == Nothing && next.pan == Nothing && before.exec == Nothing && before.pan == Nothing
+            if next.exec /= Nothing || next.pan /= Nothing || before.exec /= Nothing || before.pan /= Nothing then
+                False
+
+            else
+                case ( before.dialogue, next.dialogue ) of
+                    ( Nothing, Nothing ) ->
+                        True
+
+                    ( Just _, Just _ ) ->
+                        dialogueVisual next == dialogueVisual before
+
+                    _ ->
+                        False
 
         _ ->
             False
+
+
+dialogueVisual : Model -> Maybe ( Int, Bool, Bool )
+dialogueVisual model =
+    Maybe.map
+        (\d -> ( revealedCount d, dialogueComplete d, modBy 800 (floor d.elapsed) < 400 ))
+        model.dialogue
 
 
 hudMessage : String -> Maybe Msg
@@ -1927,8 +2062,21 @@ drawView model =
                 , flashProgress = phaseProgressValue
                 }
 
+            dialogue =
+                Maybe.map
+                    (\d ->
+                        { text = currentLine d
+                        , revealed = revealedCount d
+                        , complete = dialogueComplete d
+                        , promptOn = modBy 800 (floor d.elapsed) < 400
+                        , line = d.line
+                        , total = List.length d.lines
+                        }
+                    )
+                    model.dialogue
+
             menu =
-                if model.interactive then
+                if model.interactive && model.dialogue == Nothing then
                     Maybe.map
                         (\anchor ->
                             { anchor = worldToViewport model anchor
@@ -1995,6 +2143,7 @@ drawView model =
         , scale = pixelScale model.viewport
         , hudHeight = hudHeight model.viewport
         , hud = hud
+        , dialogue = dialogue
         , menu = menu
         , screen = screen
         , tiles =
@@ -2048,7 +2197,7 @@ drawView model =
                     False
         , cue = cue
         , executing = executing model
-        , animating = executing model || model.pan /= Nothing
+        , animating = executing model || model.pan /= Nothing || model.dialogue /= Nothing
         }
 
 
@@ -2125,6 +2274,7 @@ main =
                     , hudAction HudAction
                     , menuAction MenuAction
                     , screenAction ScreenAction
+                    , dialogueTap (\_ -> DialogueTap)
                     , seedReceived SeedReceived
                     , frame Frame
                     ]

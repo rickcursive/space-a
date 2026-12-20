@@ -22,6 +22,7 @@ suite =
         , executionTests
         , shipTests
         , gameFlowTests
+        , dialogueTests
         ]
 
 
@@ -1984,6 +1985,234 @@ gameFlowTests =
                         drawView base
                 in
                 Expect.equal ( Nothing, "", startFuel ) ( view.screen, view.hud.status, view.hud.fuel )
+        ]
+
+
+dialogueTests : Test
+dialogueTests =
+    let
+        base =
+            init 42
+
+        started =
+            startRun 7 initialModel
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        revealFrames count model =
+            let
+                go n m =
+                    if n <= 0 then
+                        m
+
+                    else
+                        go (n - 1) (stepFrame (m.prevFrame + 16) m)
+            in
+            go count model
+
+        firstLine =
+            currentLine initialDialogue
+
+        tapUntilClosed model =
+            let
+                go n m =
+                    if n <= 0 || m.dialogue == Nothing then
+                        m
+
+                    else
+                        go (n - 1) (stepMsg DialogueTap m)
+            in
+            go 40 model
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || x.pan /= Nothing then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        winRun =
+            { base | queue = [ East, East, East ] }
+    in
+    describe "starting dialogue"
+        [ test "dialogue lines stay in-world and state the goal" <|
+            \_ ->
+                let
+                    joined =
+                        String.join " " initialDialogue.lines
+                in
+                Expect.equal ( True, ( ( True, True ), ( True, True ) ) )
+                    ( List.all (\line -> String.length line <= 60) initialDialogue.lines
+                    , ( ( String.contains "STATION" joined, String.contains "SUPPLIES" joined )
+                      , ( String.contains "SPACE-A." joined
+                        , not (String.contains "QUEUE" joined) && not (String.contains "SUBMIT" joined)
+                        )
+                      )
+                    )
+        , test "the dialogue opens with the prologue before the station radio" <|
+            \_ ->
+                let
+                    firstFive =
+                        String.join " " (List.take 5 initialDialogue.lines)
+                in
+                Expect.equal ( True, True, True )
+                    ( String.contains "NOISE" firstFive
+                    , String.contains "IN SPACE" firstFive
+                    , String.contains "STATION CONTROL" (Maybe.withDefault "" (List.head (List.drop 5 initialDialogue.lines)))
+                    )
+        , test "startRun opens the dialogue while init stays dialogue-free" <|
+            \_ ->
+                Expect.equal ( True, False ) ( started.dialogue /= Nothing, base.dialogue /= Nothing )
+        , test "revealed characters grow with elapsed frames and clamp at line length" <|
+            \_ ->
+                let
+                    early =
+                        revealFrames 5 started
+
+                    late =
+                        revealFrames 80 started
+
+                    n0 =
+                        Maybe.map revealedCount started.dialogue
+
+                    nEarly =
+                        Maybe.map revealedCount early.dialogue
+
+                    nLate =
+                        Maybe.map revealedCount late.dialogue
+                in
+                Expect.equal
+                    ( True, True, Just (String.length firstLine) )
+                    ( nEarly /= Nothing && nEarly /= n0
+                    , nLate == Just (String.length firstLine)
+                    , nLate
+                    )
+        , test "reveal timing is deterministic for the same elapsed time" <|
+            \_ ->
+                let
+                    a =
+                        revealFrames 5 started
+
+                    b =
+                        revealFrames 5 started
+                in
+                Expect.equal (Maybe.map revealedCount a.dialogue) (Maybe.map revealedCount b.dialogue)
+        , test "a tap during reveal completes the line and stays on it" <|
+            \_ ->
+                let
+                    early =
+                        revealFrames 5 started
+
+                    tapped =
+                        stepMsg DialogueTap early
+
+                    d =
+                        Maybe.withDefault initialDialogue tapped.dialogue
+                in
+                Expect.equal ( True, 0, True )
+                    ( dialogueComplete d, d.line, revealedCount d == String.length firstLine )
+        , test "a tap on a complete line advances to the next line" <|
+            \_ ->
+                let
+                    complete =
+                        revealFrames 80 started
+
+                    advanced =
+                        stepMsg DialogueTap complete
+
+                    d =
+                        Maybe.withDefault initialDialogue advanced.dialogue
+                in
+                Expect.equal ( 1, 0 ) ( d.line, revealedCount d )
+        , test "the final tap closes the dialogue" <|
+            \_ ->
+                Expect.equal Nothing (tapUntilClosed (revealFrames 60 started)).dialogue
+        , test "HUD, tile and submit input are ignored during the dialogue" <|
+            \_ ->
+                let
+                    vp =
+                        worldToViewport started startCoord
+
+                    after =
+                        [ stepMsg (AddAction East) started
+                        , stepMsg Submit started
+                        , stepMsg (HudAction "N") started
+                        , stepMsg (TapTile vp) started
+                        , stepMsg (HoverTile (Just vp)) started
+                        ]
+                in
+                Expect.equal True
+                    (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.turn == 0) after)
+        , test "input works again after the dialogue ends" <|
+            \_ ->
+                let
+                    open =
+                        tapUntilClosed (revealFrames 60 started)
+
+                    queued =
+                        stepMsg (HudAction "N") open
+                in
+                Expect.equal ( Nothing, [ North ] ) ( open.dialogue, queued.queue )
+        , test "drawView reports the dialogue and keeps animating while active" <|
+            \_ ->
+                let
+                    view =
+                        drawView started
+                in
+                Expect.equal ( True, True, True )
+                    ( view.dialogue /= Nothing, view.animating, view.menu == Nothing )
+        , test "drawView reports revealed count and completion" <|
+            \_ ->
+                let
+                    early =
+                        (drawView (revealFrames 5 started)).dialogue
+
+                    late =
+                        (drawView (revealFrames 80 started)).dialogue
+                in
+                Expect.equal ( True, True )
+                    ( Maybe.map .revealed early /= Just 0
+                    , Maybe.map .complete late == Just True
+                    )
+        , test "frames redraw only when the dialogue visibly changes" <|
+            \_ ->
+                let
+                    complete =
+                        revealFrames 80 started
+
+                    ( _, cmd ) =
+                        update (Frame (complete.prevFrame + 16)) complete
+
+                    nearBlink =
+                        { complete | dialogue = Just { initialDialogue | elapsed = 390 } }
+
+                    ( _, blinkCmd ) =
+                        update (Frame (nearBlink.prevFrame + 16)) nearBlink
+                in
+                Expect.equal ( True, True )
+                    ( cmd == Cmd.none, blinkCmd /= Cmd.none )
+        , test "START and PLAY AGAIN open the dialogue and the title has none" <|
+            \_ ->
+                let
+                    startedFromTitle =
+                        stepMsg (SeedReceived 7) initialModel
+
+                    finished =
+                        runUntilExecEnd (stepMsg Submit winRun)
+
+                    replay =
+                        stepMsg (SeedReceived 9) (stepMsg (ScreenAction "Play again") finished)
+                in
+                Expect.equal ( Nothing, True, ( True, True ) )
+                    ( (drawView initialModel).dialogue
+                    , startedFromTitle.dialogue /= Nothing
+                    , ( replay.dialogue /= Nothing, replay.dialogue /= finished.dialogue )
+                    )
         ]
 
 

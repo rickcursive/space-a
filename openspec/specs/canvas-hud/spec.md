@@ -56,7 +56,7 @@ The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD b
 - **THEN** the camera tile does not change and the world tiles stay put while the ship moves across them
 
 ### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the turn counter, the game status, the queued actions with remaining action slots, and the action buttons (North, East, South, West, Scan) plus Undo and Submit. Text SHALL be rendered with a pixel bitmap font. In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall buttons, wrapping to a second row when needed) so they are usable as touch targets.
+A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the turn counter, the game status, the queued actions with remaining action slots, and the action buttons (North, East, South, West, Scan) plus Undo and Submit. Text SHALL be rendered with a pixel bitmap font. In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall buttons, wrapping to a second row when needed) so they are usable as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box: the revealed text of the current line, room for a second line, and a blinking prompt when the line is complete, in the same pixel font and bar height, with the normal HUD controls hidden until the dialogue ends.
 
 #### Scenario: HUD shows current game state
 - **WHEN** the game state changes (resource change, queued action, turn resolved, status change)
@@ -69,6 +69,18 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 #### Scenario: Narrow layout uses larger touch controls
 - **WHEN** the window width is below 720 px
 - **THEN** the HUD bar is 88 logical px tall and its buttons are 24 logical px tall, wrapping onto another row if they do not fit the width
+
+#### Scenario: Dialogue replaces the HUD controls
+- **WHEN** the starting dialogue is active
+- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, turn, queue and action buttons
+
+#### Scenario: Dialogue text fits the bar
+- **WHEN** the dialogue is drawn in the wide or the narrow HUD bar
+- **THEN** the dialogue lines and prompt are drawn inside the HUD bar with the pixel bitmap font, including the punctuation glyphs used by the dialogue text
+
+#### Scenario: HUD controls return after the dialogue
+- **WHEN** the starting dialogue ends
+- **THEN** the HUD bar draws the normal fuel, oxygen, turn, queue and action buttons again
 
 ### Requirement: HUD controls act on the game state
 Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (add action, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. Action buttons SHALL be disabled while the queue is full or the game is not playing. A HUD control that changes the queue SHALL enable interactive mode and SHALL NOT open the tile action menu.
@@ -90,7 +102,7 @@ Tapping or clicking a HUD control SHALL send the same semantic action to the gam
 - **THEN** interactive mode becomes enabled and the committed path arrows, reachable radius and hover preview are shown for that queue
 
 ### Requirement: Canvas hit-testing routes pointer input
-Pointer events on the canvas SHALL be routed by screen region: over a HUD or menu control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen (title, help, result) is shown, pointer input SHALL only reach that screen's controls as defined by the menu screen hit-testing requirement.
+Pointer events on the canvas SHALL be routed by screen region: over a HUD or menu control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen (title, help, result) is shown, pointer input SHALL only reach that screen's controls as defined by the menu screen hit-testing requirement. While the starting dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control, menu or world tile.
 
 #### Scenario: Pointer over the HUD does not tap a tile
 - **WHEN** the player clicks on the HUD bar outside any control
@@ -107,6 +119,10 @@ Pointer events on the canvas SHALL be routed by screen region: over a HUD or men
 #### Scenario: Menu screens take all pointer input
 - **WHEN** the title, help or result screen is shown and the player clicks or moves over the canvas
 - **THEN** only that screen's buttons respond and the world, HUD and tile menu receive no input
+
+#### Scenario: Dialogue takes all pointer clicks
+- **WHEN** the starting dialogue is active and the player clicks anywhere on the canvas, over the world or the HUD bar
+- **THEN** the click is handled as a dialogue advance and no HUD action, tile tap or tile hover is generated
 
 ### Requirement: Menu screens are drawn on the canvas
 The title screen, the how-to-play panel and the end-of-run result screen SHALL be drawn on the same canvas in the same pixel-art style and bitmap font as the HUD, with their buttons drawn as canvas buttons. No DOM controls SHALL be added for these screens, and they SHALL adapt to the logical buffer size on window resize.
