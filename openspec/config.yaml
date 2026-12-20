@@ -31,3 +31,7 @@ skillsScope: project
 #     archive:
 #       guidance:
 #         - Summarize the archive outcome before finishing
+operations:
+  archive:
+    guidance:
+      - "Keep code, the synced main specs, and the archived change together in a single Conventional Commit (e.g. feat(game): ...), unless the user asks for separate commits."
