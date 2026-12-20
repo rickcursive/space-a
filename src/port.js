@@ -4,11 +4,149 @@
 
   var palette = {
     empty: "#1b2233",
-    debris: "#5a6478",
+    debris: "#0e141f",
     fuel: "#e0a030",
     oxygen: "#3fb6d8",
     station: "#c8d4e8",
   };
+
+  var rockColors = {
+    o: "#1a2130",
+    l: "#9aa6bd",
+    m: "#68738a",
+    d: "#3d475c",
+  };
+
+  var rockMasks = [
+    [
+      "................",
+      "................",
+      ".....oooooo.....",
+      "...oollmmmoo....",
+      "..ollllmmmmmo...",
+      ".olllmmmmmmddo..",
+      ".olmmmmmmdddo...",
+      "..ommmmmmdddoo..",
+      "..ommmmmddddo...",
+      "...ommmmdddo....",
+      "...ommmddddoo...",
+      "....omdddddo....",
+      "....omddddo.....",
+      ".....oddoo......",
+      "......oo........",
+      "................",
+    ],
+    [
+      "................",
+      "......oooo......",
+      "....oollmmoo....",
+      "...ollllmmmoo...",
+      "..olllmmmmmmdo..",
+      "..olmmmmmmmdddo.",
+      ".olmmmmmmdddddo.",
+      ".ommmmmmdddddo..",
+      "..ommmmmddddo...",
+      "..ommmmdddddo...",
+      "...ommmddddo....",
+      "...ommddddoo....",
+      "....omdddoo.....",
+      ".....oddoo......",
+      "......oo........",
+      "................",
+    ],
+    [
+      "................",
+      "................",
+      "....oooo........",
+      "...ollmmoo......",
+      "..olllmmmoo.....",
+      "..olllmmmmdo....",
+      ".olllmmmmmmddo..",
+      ".olmmmmmmmmddo..",
+      "..ommmmmmddddoo.",
+      "..ommmmmdddddo..",
+      "...ommmddddoo...",
+      "...ommdddddo....",
+      "....omddddo.....",
+      ".....oddoo......",
+      "......oo........",
+      "................",
+    ],
+  ];
+
+  var arrowMasks = {
+    E: [
+      "..#....",
+      "..##...",
+      "..###..",
+      "#######",
+      "..###..",
+      "..##...",
+      "..#....",
+    ],
+    W: [
+      "....#..",
+      "...##..",
+      "..###..",
+      "#######",
+      "..###..",
+      "...##..",
+      "....#..",
+    ],
+    N: [
+      "...#...",
+      "..###..",
+      ".#####.",
+      "#######",
+      "..###..",
+      "..###..",
+      "..###..",
+    ],
+    S: [
+      "..###..",
+      "..###..",
+      "..###..",
+      "#######",
+      ".#####.",
+      "..###..",
+      "...#...",
+    ],
+  };
+
+  function drawMask(mask, colors, x, y) {
+    for (var row = 0; row < mask.length; row++) {
+      var line = mask[row];
+      for (var col = 0; col < line.length; col++) {
+        var color = colors[line[col]];
+        if (color) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x + col, y + row, 1, 1);
+        }
+      }
+    }
+  }
+
+  function drawRock(x, y, variant) {
+    ctx.fillStyle = palette.debris;
+    ctx.fillRect(x, y, 15, 15);
+    drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
+  }
+
+  function drawArrow(x, y, dir, color) {
+    ctx.fillStyle = color;
+    var mask = arrowMasks[dir];
+    if (!mask) {
+      return;
+    }
+    for (var row = 0; row < mask.length; row++) {
+      var line = mask[row];
+      for (var col = 0; col < line.length; col++) {
+        if (line[col] === "#") {
+          ctx.fillRect(x + 4 + col, y + 4 + row, 1, 1);
+        }
+      }
+    }
+  }
 
   var hudColors = {
     bg: "#0b1220",
@@ -491,8 +629,12 @@
       if (y + s > worldH) {
         return;
       }
-      ctx.fillStyle = palette[t.kind] || palette.empty;
-      ctx.fillRect(x, y, s - 1, s - 1);
+      if (t.kind === "debris") {
+        drawRock(x, y, t.variant || 0);
+      } else {
+        ctx.fillStyle = palette[t.kind] || palette.empty;
+        ctx.fillRect(x, y, s - 1, s - 1);
+      }
     });
 
     // overlays
@@ -512,14 +654,22 @@
         }
       });
 
-      ctx.fillStyle = "rgba(200, 212, 232, 0.22)";
+      ctx.fillStyle = "rgba(200, 212, 232, 0.10)";
       view.queuePath.forEach(function (p) {
         ctx.fillRect(p.col * s + ox, p.row * s + oy, s - 1, s - 1);
       });
 
-      ctx.fillStyle = "rgba(127, 216, 255, 0.32)";
+      ctx.fillStyle = "rgba(127, 216, 255, 0.08)";
       view.hoverPath.forEach(function (p) {
         ctx.fillRect(p.col * s + ox, p.row * s + oy, s - 1, s - 1);
+      });
+
+      view.queuePath.forEach(function (p) {
+        drawArrow(p.col * s + ox, p.row * s + oy, p.dir, "#f4f8ff");
+      });
+
+      view.hoverPath.forEach(function (p) {
+        drawArrow(p.col * s + ox, p.row * s + oy, p.dir, "rgba(127, 216, 255, 0.7)");
       });
 
       if (view.target) {

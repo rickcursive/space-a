@@ -441,7 +441,24 @@ navigationTests =
                         }
                 in
                 Expect.equal Nothing (pathActions on right)
-        , test "appending respects the action limit" <|
+        , test "appended moves that do not fill the queue resolve on submit" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ South, East ] }
+
+                    target =
+                        { x = 2, y = 1 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    submitted =
+                        submit committed
+                in
+                Expect.equal ( { x = 2, y = 1 }, 1, Playing )
+                    ( submitted.ship, submitted.turn, submitted.status )
+        , test "filling the queue through a committed path auto-submits" <|
             \_ ->
                 let
                     -- [South, East] ends at (1,1) with 2 slots left; (3,1) is 2 moves away
@@ -453,26 +470,55 @@ navigationTests =
 
                     afterTap =
                         tapAt (tapAt on target) target
+
+                    finished =
+                        runExecution afterTap
                 in
-                Expect.equal ( maxActions, 2, Just target )
-                    ( List.length afterTap.queue, List.length afterTap.queue - 2, afterTap.hovered )
-        , test "appended moves resolve on submit" <|
+                Expect.all
+                    [ \m -> Expect.equal ( True, False, Nothing ) ( executing m, m.interactive, m.menu )
+                    , \_ -> Expect.equal ( { x = 3, y = 1 }, 1 ) ( finished.ship, finished.turn )
+                    ]
+                    afterTap
+        , test "a partial committed path still opens the menu" <|
             \_ ->
                 let
                     on =
                         { base | interactive = True, queue = [ South, East ] }
 
                     target =
-                        { x = 3, y = 1 }
+                        { x = 2, y = 1 }
 
-                    committed =
+                    afterTap =
                         tapAt (tapAt on target) target
-
-                    submitted =
-                        submit committed
                 in
-                Expect.equal ( { x = 3, y = 1 }, 1, Playing )
-                    ( submitted.ship, submitted.turn, submitted.status )
+                Expect.equal ( False, Just target, 3 )
+                    ( executing afterTap, afterTap.menu, List.length afterTap.queue )
+        , test "Scan filling the queue auto-submits" <|
+            \_ ->
+                let
+                    opened =
+                        { base
+                            | interactive = True
+                            , queue = [ East, East, East ]
+                            , hovered = Just { x = 3, y = 0 }
+                            , menu = Just { x = 3, y = 0 }
+                        }
+
+                    ( next, _ ) =
+                        update MenuScan opened
+                in
+                Expect.equal ( True, False, Nothing )
+                    ( executing next, next.interactive, next.menu )
+        , test "HUD actions filling the queue do not auto-submit" <|
+            \_ ->
+                let
+                    filled =
+                        List.foldl (\_ m -> update (AddAction North) m |> Tuple.first)
+                            (init 37)
+                            (List.repeat maxActions ())
+                in
+                Expect.equal ( False, maxActions )
+                    ( executing filled, List.length filled.queue )
         , test "undo removes one appended step" <|
             \_ ->
                 let
@@ -517,7 +563,11 @@ navigationTests =
                 in
                 Expect.equal
                     ( [ East, East ], True )
-                    ( afterTap.queue, List.member (worldToViewport afterTap target) preview.queuePath )
+                    ( afterTap.queue
+                    , List.any
+                        (\a -> { col = a.col, row = a.row } == worldToViewport afterTap target)
+                        preview.queuePath
+                    )
         , test "reachable area is shown as an outline only" <|
             \_ ->
                 let
@@ -565,6 +615,54 @@ navigationTests =
                     , hasBorder { x = 1, y = 0 } "left"
                     , hasBorder { x = 0, y = -maxActions } "top"
                     )
+        , test "committed path arrows carry their move direction" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    preview =
+                        drawView committed
+                in
+                Expect.equal [ "E", "E" ] (List.map .dir preview.queuePath)
+        , test "hover arrows point from the queue end and seam directions match" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East ], hovered = Just { x = 1, y = 1 } }
+
+                    preview =
+                        drawView on
+                in
+                Expect.equal ( [ "E" ], [ "S" ] )
+                    ( List.map .dir preview.queuePath, List.map .dir preview.hoverPath )
+        , test "rock variant is stable when the camera shifts" <|
+            \_ ->
+                let
+                    variantAt model worldCoord =
+                        List.filterMap
+                            (\t ->
+                                if { col = t.col, row = t.row } == worldToViewport model worldCoord then
+                                    Just t.variant
+
+                                else
+                                    Nothing
+                            )
+                            (drawView model).tiles
+
+                    shifted =
+                        { base | camera = { x = 2, y = -1 } }
+
+                    coord =
+                        { x = 0, y = 0 }
+                in
+                Expect.equal (variantAt base coord) (variantAt shifted coord)
         , test "path preview fills tiles without an outline" <|
             \_ ->
                 let
@@ -599,7 +697,9 @@ navigationTests =
                 in
                 Expect.equal ( 2, True )
                     ( List.length preview.hoverPath
-                    , List.member targetVp preview.hoverPath
+                    , List.any
+                        (\a -> { col = a.col, row = a.row } == targetVp)
+                        preview.hoverPath
                     )
         , test "hovering beyond the radius shows only a target marker" <|
             \_ ->

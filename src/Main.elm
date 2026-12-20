@@ -77,8 +77,8 @@ type alias DrawView =
     , tiles : List TileView
     , interactive : Bool
     , borders : List BorderView
-    , queuePath : List TilePos
-    , hoverPath : List TilePos
+    , queuePath : List ArrowView
+    , hoverPath : List ArrowView
     , target : Maybe TilePos
     , camFracX : Float
     , camFracY : Float
@@ -116,6 +116,14 @@ type alias TileView =
     , row : Int
     , kind : String
     , vis : String
+    , variant : Int
+    }
+
+
+type alias ArrowView =
+    { col : Int
+    , row : Int
+    , dir : String
     }
 
 
@@ -1164,7 +1172,13 @@ tapTile pos model =
                         anchor =
                             queueOrigin committed
                     in
-                    if committed.queue /= model.queue && anchor /= committed.ship then
+                    if committed.queue == model.queue then
+                        committed
+
+                    else if List.length committed.queue >= maxActions then
+                        beginExecution committed
+
+                    else if anchor /= committed.ship then
                         { committed | menu = Just anchor }
 
                     else
@@ -1241,7 +1255,11 @@ update msg model =
                             scanned =
                                 addAction Scan model
                         in
-                        { scanned | menu = Nothing }
+                        if scanned.queue /= model.queue && List.length scanned.queue >= maxActions then
+                            beginExecution scanned
+
+                        else
+                            { scanned | menu = Nothing }
 
                 MenuUndo ->
                     if executing model then
@@ -1418,7 +1436,13 @@ tileViewAt model cols rows col row =
     , row = row
     , kind = kindName tile
     , vis = visName (visibility model c)
+    , variant = rockVariant c
     }
+
+
+rockVariant : Coord -> Int
+rockVariant c =
+    modBy 3 (c.x * 7 + c.y * 13)
 
 
 reachableBorders : Model -> List BorderView
@@ -1629,6 +1653,44 @@ drawView model =
             queueCells =
                 queuePositions model
 
+            dirName action =
+                case action of
+                    North ->
+                        "N"
+
+                    East ->
+                        "E"
+
+                    South ->
+                        "S"
+
+                    West ->
+                        "W"
+
+                    Scan ->
+                        ""
+
+            arrowsFrom origin coords =
+                let
+                    go from remaining acc =
+                        case remaining of
+                            [] ->
+                                List.reverse acc
+
+                            c :: rest ->
+                                case movesBetween from c of
+                                    Just a ->
+                                        let
+                                            vp =
+                                                worldToViewport model c
+                                        in
+                                        go c rest ({ col = vp.col, row = vp.row, dir = dirName a } :: acc)
+
+                                    Nothing ->
+                                        go from rest acc
+                in
+                go origin coords []
+
             playing =
                 model.status == Playing
 
@@ -1697,13 +1759,13 @@ drawView model =
                 []
         , queuePath =
             if model.interactive then
-                List.map (worldToViewport model) queueCells
+                arrowsFrom model.ship queueCells
 
             else
                 []
         , hoverPath =
             if model.interactive then
-                List.map (worldToViewport model) hoveredPath
+                arrowsFrom (queueOrigin model) hoveredPath
 
             else
                 []
