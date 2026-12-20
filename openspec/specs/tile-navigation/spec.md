@@ -25,6 +25,25 @@ Tapping the ship's tile on the canvas SHALL enable interactive navigation mode, 
 - **WHEN** a submitted turn is executing and the player taps the ship's tile or any other tile
 - **THEN** interactive mode, hover and menu state do not change
 
+### Requirement: HUD queue edits enable interactive mode
+Tapping a bottom HUD action button (North, East, South, West, Scan) or HUD Undo SHALL enable interactive navigation mode whenever the action actually changes the queue, so the committed path preview, reachable radius and hover preview appear for the queue built from the HUD. An action rejected because the queue is full SHALL leave interactive mode unchanged.
+
+#### Scenario: HUD action button enables interactive mode
+- **WHEN** interactive mode is off, the queue has free slots, and the player taps an HUD action button
+- **THEN** the action is appended to the queue and interactive mode becomes enabled
+
+#### Scenario: HUD Undo enables interactive mode
+- **WHEN** interactive mode is off, the queue is non-empty, and the player taps HUD Undo
+- **THEN** the last action is removed and interactive mode becomes enabled
+
+#### Scenario: Rejected HUD action leaves interactive mode off
+- **WHEN** interactive mode is off and the player taps an HUD action button while the queue is full
+- **THEN** the queue and interactive mode are unchanged
+
+#### Scenario: HUD edit does not open the tile action menu
+- **WHEN** interactive mode is off and the player queues an action from the bottom HUD
+- **THEN** interactive mode becomes enabled and no tile action menu opens
+
 ### Requirement: Reachable radius highlight
 While interactive mode is on, every tile reachable from the end of the current queue by at most N moves SHALL be highlighted, where N is the number of action slots remaining in the turn's limit. Reachability considers only cardinal moves (north, east, south, west); `Scan` does not change position.
 
@@ -190,22 +209,3 @@ Choosing `Submit` in the tile action menu SHALL submit the turn according to the
 #### Scenario: Choosing Submit submits the turn
 - **WHEN** the tile action menu is open and the player chooses `Submit`
 - **THEN** the turn resolves according to the turn rules and the menu closes
-
-### Requirement: Interactive auto-submit on full queue
-While interactive mode is on, queueing the last remaining action (through a committed path or the `Scan` menu option) SHALL submit the turn automatically instead of opening the tile action menu. Auto-submit SHALL NOT trigger when the queue is filled from the HUD action buttons, and SHALL NOT trigger when the action is rejected because the queue is already full.
-
-#### Scenario: Committing a path that fills the queue submits
-- **WHEN** interactive mode is on, the player commits a path whose moves bring the queue to N actions
-- **THEN** the turn submits automatically, interactive mode and the menu close, and the queued actions resolve
-
-#### Scenario: Scan filling the queue submits
-- **WHEN** interactive mode is on, the tile action menu is open, and choosing `Scan` brings the queue to N actions
-- **THEN** the turn submits automatically and the menu closes
-
-#### Scenario: HUD actions do not auto-submit
-- **WHEN** the player fills the queue to N actions using the HUD action buttons
-- **THEN** the turn is not submitted automatically
-
-#### Scenario: Rejected action does not auto-submit
-- **WHEN** the queue already holds N actions and the player chooses `Scan` in the menu
-- **THEN** the queue is unchanged and the turn is not submitted

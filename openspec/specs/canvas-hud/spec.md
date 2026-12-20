@@ -71,7 +71,7 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 - **THEN** the HUD bar is 88 logical px tall and its buttons are 24 logical px tall, wrapping onto another row if they do not fit the width
 
 ### Requirement: HUD controls act on the game state
-Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (add action, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. Action buttons SHALL be disabled while the queue is full or the game is not playing.
+Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (add action, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. Action buttons SHALL be disabled while the queue is full or the game is not playing. A HUD control that changes the queue SHALL enable interactive mode and SHALL NOT open the tile action menu.
 
 #### Scenario: Tapping an action button queues the action
 - **WHEN** the player taps the North button in the HUD while the queue has free slots and the game is playing
@@ -84,6 +84,10 @@ Tapping or clicking a HUD control SHALL send the same semantic action to the gam
 #### Scenario: Undo and Submit work from the HUD
 - **WHEN** the player taps Undo or Submit in the HUD
 - **THEN** the last queued action is removed or the turn is resolved, respectively
+
+#### Scenario: HUD queue edit shows the interactive preview
+- **WHEN** the player taps an action button or Undo in the HUD and the queue changes
+- **THEN** interactive mode becomes enabled and the committed path arrows, reachable radius and hover preview are shown for that queue
 
 ### Requirement: Canvas hit-testing routes pointer input
 Pointer events on the canvas SHALL be routed by screen region: over a HUD or menu control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen (title, help, result) is shown, pointer input SHALL only reach that screen's controls as defined by the menu screen hit-testing requirement.

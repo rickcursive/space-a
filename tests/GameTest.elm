@@ -460,7 +460,7 @@ navigationTests =
                 in
                 Expect.equal ( { x = 2, y = 1 }, 1, Playing )
                     ( submitted.ship, submitted.turn, submitted.status )
-        , test "filling the queue through a committed path auto-submits" <|
+        , test "committing a path that fills the queue does not auto-submit" <|
             \_ ->
                 let
                     -- [South, East] ends at (1,1) with 2 slots left; (3,1) is 2 moves away
@@ -472,13 +472,13 @@ navigationTests =
 
                     afterTap =
                         tapAt (tapAt on target) target
-
-                    finished =
-                        runExecution afterTap
                 in
                 Expect.all
-                    [ \m -> Expect.equal ( True, False, Nothing ) ( executing m, m.interactive, m.menu )
-                    , \_ -> Expect.equal ( { x = 3, y = 1 }, 1 ) ( finished.ship, finished.turn )
+                    [ \m -> Expect.equal ( False, maxActions ) ( executing m, List.length m.queue )
+                    , \m -> Expect.equal (Just target) m.menu
+                    , \m ->
+                        Expect.equal True
+                            (List.any (\o -> o.label == "Scan" && o.disabled) (menuButtons m))
                     ]
                     afterTap
         , test "a partial committed path still opens the menu" <|
@@ -495,7 +495,7 @@ navigationTests =
                 in
                 Expect.equal ( False, Just target, 3 )
                     ( executing afterTap, afterTap.menu, List.length afterTap.queue )
-        , test "Scan filling the queue auto-submits" <|
+        , test "MenuScan filling the queue does not auto-submit" <|
             \_ ->
                 let
                     opened =
@@ -509,18 +509,67 @@ navigationTests =
                     ( next, _ ) =
                         update MenuScan opened
                 in
-                Expect.equal ( True, False, Nothing )
-                    ( executing next, next.interactive, next.menu )
-        , test "HUD actions filling the queue do not auto-submit" <|
+                Expect.equal ( False, maxActions, Nothing )
+                    ( executing next, List.length next.queue, next.menu )
+        , test "Submit from the HUD and from the tile menu both start execution" <|
             \_ ->
                 let
-                    filled =
-                        List.foldl (\_ m -> update (AddAction North) m |> Tuple.first)
-                            (init 37)
-                            (List.repeat maxActions ())
+                    queued =
+                        { base | queue = [ East ] }
+
+                    fromHud =
+                        update (HudAction "Submit") queued |> Tuple.first
+
+                    fromMenu =
+                        update Submit queued |> Tuple.first
                 in
-                Expect.equal ( False, maxActions )
-                    ( executing filled, List.length filled.queue )
+                Expect.equal ( True, True )
+                    ( executing fromHud, executing fromMenu )
+        , test "queueAction enables interactive mode only when the queue changes" <|
+            \_ ->
+                let
+                    added =
+                        queueAction East base
+
+                    full =
+                        { base | queue = List.repeat maxActions North }
+
+                    rejected =
+                        queueAction East full
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( [ East ], True ) ( added.queue, added.interactive )
+                    , \_ -> Expect.equal ( full.queue, False ) ( rejected.queue, rejected.interactive )
+                    ]
+                    ()
+        , test "HUD action button enables interactive mode" <|
+            \_ ->
+                let
+                    next =
+                        update (HudAction "N") base |> Tuple.first
+                in
+                Expect.equal ( [ North ], True ) ( next.queue, next.interactive )
+        , test "HUD Undo enables interactive mode" <|
+            \_ ->
+                let
+                    next =
+                        update (HudAction "Undo") { base | queue = [ North, East ] } |> Tuple.first
+                in
+                Expect.equal ( [ North ], True ) ( next.queue, next.interactive )
+        , test "HUD queue edit shows the interactive preview and no menu" <|
+            \_ ->
+                let
+                    next =
+                        update (HudAction "E") base |> Tuple.first
+
+                    view =
+                        drawView next
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( True, True ) ( next.interactive, not (List.isEmpty view.borders) )
+                    , \_ -> Expect.equal ( True, Nothing ) ( not (List.isEmpty view.queuePath), next.menu )
+                    ]
+                    ()
         , test "undo removes one appended step" <|
             \_ ->
                 let

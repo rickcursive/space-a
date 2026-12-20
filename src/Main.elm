@@ -504,6 +504,20 @@ addAction action model =
         model
 
 
+queueAction : Action -> Model -> Model
+queueAction action model =
+    markQueueChanged model (addAction action model)
+
+
+markQueueChanged : Model -> Model -> Model
+markQueueChanged before after =
+    if after.queue /= before.queue then
+        { after | interactive = True }
+
+    else
+        after
+
+
 removeAction : Model -> Model
 removeAction model =
     { model | queue = List.take (List.length model.queue - 1) model.queue }
@@ -1279,16 +1293,13 @@ tapTile pos model =
                 Just actions ->
                     let
                         committed =
-                            List.foldl addAction model actions
+                            List.foldl queueAction model actions
 
                         anchor =
                             queueOrigin committed
                     in
                     if committed.queue == model.queue then
                         committed
-
-                    else if List.length committed.queue >= maxActions then
-                        beginExecution committed
 
                     else if anchor /= committed.ship then
                         { committed | menu = Just anchor }
@@ -1378,14 +1389,14 @@ updateGame msg model =
                         model
 
                     else
-                        addAction a model
+                        queueAction a model
 
                 RemoveAction ->
                     if not playing || executing model then
                         model
 
                     else
-                        undoAction model
+                        markQueueChanged model (undoAction model)
 
                 Submit ->
                     if not playing || executing model then
@@ -1421,13 +1432,9 @@ updateGame msg model =
                     else
                         let
                             scanned =
-                                addAction Scan model
+                                queueAction Scan model
                         in
-                        if scanned.queue /= model.queue && List.length scanned.queue >= maxActions then
-                            beginExecution scanned
-
-                        else
-                            { scanned | menu = Nothing }
+                        { scanned | menu = Nothing }
 
                 MenuUndo ->
                     if not playing || executing model then
