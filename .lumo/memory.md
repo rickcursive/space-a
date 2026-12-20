@@ -9,3 +9,4 @@ Notes Lumo Code keeps across sessions. Edit freely.
 - spacea Elm app: single src/Main.elm (ports+rules+HUD via elm-css), renderer src/port.js (Canvas 2D), tests in tests/GameTest.elm. Commands: `devenv test` runs elm-test-rs; `devenv shell --no-tui -- build` = elm make src/Main.elm --output=elm.js; `devenv shell --no-tui -- dev` = elm-live on :8000.
 - `.lumo/` (Lumo Code project memory) is tracked and may be committed, but always in its own separate commit — never mixed with code or docs changes.
 - After openspec-archive-change, commit code + synced main specs + archived change as one Conventional Commit (feat(...): ...) without waiting to be asked; archive guidance in openspec/config.yaml is advisory only.
+- Only run automated tests (devenv test / devenv shell --no-tui -- build); never verify manually with curl/grep against dev server or browser checks — user does manual browser checks themselves.
