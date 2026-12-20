@@ -5,7 +5,6 @@
   var palette = {
     empty: "#1b2233",
     debris: "#0e141f",
-    station: "#c8d4e8",
   };
 
   var rockColors = {
@@ -121,6 +120,32 @@
     "...ollllmmmdo...",
     "...oooooooooo...",
     "................",
+    "................",
+  ];
+
+  var stationColors = {
+    o: "#1a2130",
+    l: "#dce6f5",
+    m: "#a8b4d0",
+    d: "#6f7f9c",
+  };
+
+  var stationMask = [
+    "................",
+    "......oooo......",
+    "....olllmmmo....",
+    "...ollllmmmdo...",
+    "..ollo.mm.oddo..",
+    "..olo..mm..odo..",
+    ".olo..oooo..odo.",
+    ".olommolmommodo.",
+    ".olommomdommodo.",
+    ".olo..oooo..odo.",
+    "..olo..mm..odo..",
+    "..ollo.mm.oddo..",
+    "...ollllmmmdo...",
+    "....olllmmmo....",
+    "......oooo......",
     "................",
   ];
 
@@ -296,6 +321,12 @@
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
     drawMask(fuelMask, fuelColors, x, y);
+  }
+
+  function drawStation(x, y) {
+    ctx.fillStyle = palette.debris;
+    ctx.fillRect(x, y, 15, 15);
+    drawMask(stationMask, stationColors, x, y);
   }
 
   function drawArrow(x, y, dir, color) {
@@ -801,6 +832,8 @@
         drawOxygen(x, y);
       } else if (t.kind === "fuel") {
         drawFuel(x, y);
+      } else if (t.kind === "station") {
+        drawStation(x, y);
       } else {
         ctx.fillStyle = palette[t.kind] || palette.empty;
         ctx.fillRect(x, y, s - 1, s - 1);
