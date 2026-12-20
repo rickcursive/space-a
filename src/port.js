@@ -5,8 +5,6 @@
   var palette = {
     empty: "#1b2233",
     debris: "#0e141f",
-    fuel: "#e0a030",
-    oxygen: "#3fb6d8",
     station: "#c8d4e8",
   };
 
@@ -74,6 +72,58 @@
     ],
   ];
 
+  var oxygenColors = {
+    o: "#0d3140",
+    l: "#a6ecff",
+    m: "#3fb6d8",
+    d: "#24748d",
+  };
+
+  var oxygenMask = [
+    "................",
+    "...........oo...",
+    "..........ollo..",
+    ".........ollmmo.",
+    ".........olmmdo.",
+    "...oooo...omdo..",
+    "..ollloo...oo...",
+    ".olllmmdo.......",
+    ".olllmmdo.......",
+    ".olmmmmdo.......",
+    ".ommmmddo..oo...",
+    "..ommddo..ollo..",
+    "...oooo...omdo..",
+    "...........oo...",
+    "................",
+    "................",
+  ];
+
+  var fuelColors = {
+    o: "#3d2408",
+    l: "#ffd27a",
+    m: "#e0a030",
+    d: "#a86a18",
+  };
+
+  var fuelMask = [
+    "................",
+    "......oooo......",
+    "......olmo......",
+    ".....oooooo.....",
+    "...ollllmmmdo...",
+    "...ollllmmmdo...",
+    "...ollllmmmdo...",
+    "...oddddddddo...",
+    "...ollllmmmdo...",
+    "...ollllmmmdo...",
+    "...ollllmmmdo...",
+    "...ollllmmmdo...",
+    "...ollllmmmdo...",
+    "...oooooooooo...",
+    "................",
+    "................",
+  ];
+
   var arrowMasks = {
     E: [
       "..#....",
@@ -130,6 +180,18 @@
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
     drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
+  }
+
+  function drawOxygen(x, y) {
+    ctx.fillStyle = palette.debris;
+    ctx.fillRect(x, y, 15, 15);
+    drawMask(oxygenMask, oxygenColors, x, y);
+  }
+
+  function drawFuel(x, y) {
+    ctx.fillStyle = palette.debris;
+    ctx.fillRect(x, y, 15, 15);
+    drawMask(fuelMask, fuelColors, x, y);
   }
 
   function drawArrow(x, y, dir, color) {
@@ -631,6 +693,10 @@
       }
       if (t.kind === "debris") {
         drawRock(x, y, t.variant || 0);
+      } else if (t.kind === "oxygen") {
+        drawOxygen(x, y);
+      } else if (t.kind === "fuel") {
+        drawFuel(x, y);
       } else {
         ctx.fillStyle = palette[t.kind] || palette.empty;
         ctx.fillRect(x, y, s - 1, s - 1);
