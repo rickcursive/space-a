@@ -1,7 +1,9 @@
 module GameTest exposing (suite)
 
+import Dict
 import Expect
 import Main exposing (..)
+import Set
 import Test exposing (Test, describe, test)
 
 
@@ -13,6 +15,7 @@ suite =
         , turnQueueTests
         , tickTests
         , pocTests
+        , navigationTests
         ]
 
 
@@ -332,6 +335,319 @@ pocTests =
         ]
 
 
+navigationTests : Test
+navigationTests =
+    let
+        -- seed 37: (1,0) is debris with clear cells below/around
+        base =
+            init 37
+
+        tapAt model coord =
+            tapTile (worldToViewport model coord) model
+    in
+    describe "tile navigation"
+        [ test "tapping the ship toggles interactive mode" <|
+            \_ ->
+                let
+                    on =
+                        tapAt base startCoord
+
+                    off =
+                        tapAt on startCoord
+                in
+                Expect.equal ( True, False ) ( on.interactive, off.interactive )
+        , test "first tap previews, second tap appends" <|
+            \_ ->
+                let
+                    on =
+                        tapAt base startCoord
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    once =
+                        tapAt on target
+
+                    twice =
+                        tapAt once target
+                in
+                Expect.equal ( Just target, [], [ East, East ] )
+                    ( once.hovered, once.queue, twice.queue )
+        , test "reachable radius shrinks with queue length" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    full =
+                        { on | queue = List.repeat maxActions North }
+
+                    reachFull =
+                        Dict.keys (reachableCells full)
+
+                    emptyReach =
+                        Dict.keys (reachableCells on)
+                in
+                Expect.equal
+                    ( [ key (queueOrigin full) ], 2 * maxActions * (maxActions + 1) + 1 )
+                    ( reachFull, List.length emptyReach )
+        , test "path detours around known debris" <|
+            \_ ->
+                let
+                    { seed, d, left, right } =
+                        findDetour
+
+                    start =
+                        init seed
+
+                    on =
+                        { start
+                            | ship = left
+                            , interactive = True
+                            , known = Set.fromList [ key left, key d ]
+                        }
+                in
+                Expect.equal (Just 4) (Maybe.map List.length (pathActions on right))
+        , test "unseen tiles are passable" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+                in
+                Expect.equal (Just 2) (Maybe.map List.length (pathActions on target))
+        , test "known debris blocks a destination when no fitting detour exists" <|
+            \_ ->
+                let
+                    -- budget 2: direct path crosses known debris, detour needs 4
+                    { seed, d, left, right } =
+                        findDetour
+
+                    start =
+                        init seed
+
+                    on =
+                        { start
+                            | ship = left
+                            , interactive = True
+                            , queue = [ Scan, Scan ]
+                            , known = Set.fromList [ key left, key d ]
+                        }
+                in
+                Expect.equal Nothing (pathActions on right)
+        , test "appending respects the action limit" <|
+            \_ ->
+                let
+                    -- [South, East] ends at (1,1) with 2 slots left; (3,1) is 2 moves away
+                    on =
+                        { base | interactive = True, queue = [ South, East ] }
+
+                    target =
+                        { x = 3, y = 1 }
+
+                    afterTap =
+                        tapAt (tapAt on target) target
+                in
+                Expect.equal ( maxActions, 2, Just target )
+                    ( List.length afterTap.queue, List.length afterTap.queue - 2, afterTap.hovered )
+        , test "appended moves resolve on submit" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ South, East ] }
+
+                    target =
+                        { x = 3, y = 1 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    submitted =
+                        submit committed
+                in
+                Expect.equal ( { x = 3, y = 1 }, 1, Playing )
+                    ( submitted.ship, submitted.turn, submitted.status )
+        , test "undo removes one appended step" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    afterTap =
+                        tapAt (tapAt on target) target
+
+                    undone =
+                        removeAction afterTap
+                in
+                Expect.equal [ East ] undone.queue
+        , test "submit clears interactive mode" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, hovered = Just { x = 1, y = 0 } }
+
+                    done =
+                        submit on
+                in
+                Expect.equal ( False, Nothing ) ( done.interactive, done.hovered )
+        , test "queue preview does not stop at unseen debris" <|
+            \_ ->
+                let
+                    -- seed 37: (1,0) is debris and starts unseen; (2,0) is empty
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    afterTap =
+                        tapAt (tapAt on target) target
+
+                    preview =
+                        drawView afterTap
+                in
+                Expect.equal
+                    ( [ East, East ], True )
+                    ( afterTap.queue, List.member (worldToViewport afterTap target) preview.queuePath )
+        , test "reachable area is shown as an outline only" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.borders
+                in
+                Expect.equal ( True, False, False )
+                    ( hasBorder { x = 0, y = -maxActions } "top"
+                    , hasBorder { x = 0, y = 0 } "top"
+                    , hasBorder { x = 1, y = 0 } "left"
+                    )
+        , test "outline skips edges next to known debris" <|
+            \_ ->
+                let
+                    -- seed 37: (1,0) is debris; make it known
+                    on =
+                        { base | interactive = True, known = Set.insert ( 1, 0 ) base.known }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.borders
+                in
+                Expect.equal ( False, False, True )
+                    ( hasBorder { x = 0, y = 0 } "right"
+                    , hasBorder { x = 1, y = 0 } "left"
+                    , hasBorder { x = 0, y = -maxActions } "top"
+                    )
+        , test "path preview fills tiles without an outline" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt on target) target
+
+                    preview =
+                        drawView committed
+                in
+                Expect.equal
+                    ( 2, 0 )
+                    ( List.length preview.queuePath
+                    , List.length preview.hoverPath
+                    )
+        , test "hovering a reachable tile previews the extra path" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, hovered = Just { x = 2, y = 0 } }
+
+                    preview =
+                        drawView on
+
+                    targetVp =
+                        worldToViewport on { x = 2, y = 0 }
+                in
+                Expect.equal ( 2, True )
+                    ( List.length preview.hoverPath
+                    , List.member targetVp preview.hoverPath
+                    )
+        , test "hovering beyond the radius shows only a target marker" <|
+            \_ ->
+                let
+                    on =
+                        { base
+                            | interactive = True
+                            , hovered = Just { x = 2 * maxActions, y = 0 }
+                        }
+
+                    preview =
+                        drawView on
+                in
+                Expect.equal ( 0, Just (worldToViewport on { x = 2 * maxActions, y = 0 }) )
+                    ( List.length preview.hoverPath, preview.target )
+        , test "hover sets and clears the hovered tile only in interactive mode" <|
+            \_ ->
+                let
+                    targetVp =
+                        worldToViewport base { x = 2, y = 0 }
+
+                    off =
+                        { base | interactive = False }
+
+                    on =
+                        { base | interactive = True }
+
+                    hoveredOn =
+                        hoverTile (Just targetVp) on
+
+                    cleared =
+                        hoverTile Nothing hoveredOn
+                in
+                Expect.equal
+                    ( Nothing, Just { x = 2, y = 0 }, Nothing )
+                    ( (hoverTile (Just targetVp) off).hovered
+                    , hoveredOn.hovered
+                    , cleared.hovered
+                    )
+        , test "taps do nothing after the game ends" <|
+            \_ ->
+                let
+                    ended =
+                        { base | status = Won }
+
+                    tapped =
+                        tapAt (tapAt ended startCoord) { x = 2, y = 0 }
+                in
+                Expect.equal ( False, Nothing ) ( tapped.interactive, tapped.hovered )
+        ]
+
+
 firstClear : Seed -> Coord
 firstClear seed =
     let
@@ -379,3 +695,55 @@ firstTile seed matches =
 
         [] ->
             { x = 999, y = 999 }
+
+
+type alias Detour =
+    { seed : Seed, d : Coord, left : Coord, right : Coord }
+
+
+findDetour : Detour
+findDetour =
+    let
+        candidates =
+            List.concatMap
+                (\seed ->
+                    List.concatMap
+                        (\y ->
+                            List.concatMap
+                                (\x ->
+                                    let
+                                        left =
+                                            { x = x, y = y }
+
+                                        d =
+                                            { x = x + 1, y = y }
+
+                                        right =
+                                            { x = x + 2, y = y }
+                                    in
+                                    if
+                                        tileAt seed d == Debris
+                                            && tileAt seed left /= Station
+                                            && tileAt seed left /= Debris
+                                            && tileAt seed right /= Station
+                                            && tileAt seed right /= Debris
+                                            && tileAt seed { x = x + 1, y = y + 1 } == Empty
+                                            && tileAt seed { x = x + 1, y = y - 1 } == Empty
+                                    then
+                                        [ { seed = seed, d = d, left = left, right = right } ]
+
+                                    else
+                                        []
+                                )
+                                (List.range -10 10)
+                        )
+                        (List.range -10 10)
+                )
+                [ 37, 42, 7 ]
+    in
+    case List.head candidates of
+        Just found ->
+            found
+
+        Nothing ->
+            { seed = 37, d = { x = 999, y = 999 }, left = { x = 0, y = 0 }, right = { x = 998, y = 999 } }

@@ -12,7 +12,46 @@
 
   var app = Elm.Main.init({ node: document.getElementById("app") });
 
+  var lastView = null;
+
+  function tileAt(clientX, clientY) {
+    if (!lastView) {
+      return null;
+    }
+    var rect = canvas.getBoundingClientRect();
+    var s = lastView.tileSize;
+    var x = (clientX - rect.left) / lastView.scale;
+    var y = (clientY - rect.top) / lastView.scale;
+    var cols = Math.floor(lastView.width / s);
+    var rows = Math.floor(lastView.height / s);
+    var col = Math.floor(x / s);
+    var row = Math.floor(y / s);
+    if (col < 0 || row < 0 || col >= cols || row >= rows) {
+      return null;
+    }
+    return { col: col, row: row };
+  }
+
+  canvas.addEventListener("pointermove", function (e) {
+    if (e.pointerType !== "mouse") {
+      return;
+    }
+    app.ports.tileHover.send(tileAt(e.clientX, e.clientY));
+  });
+
+  canvas.addEventListener("pointerleave", function () {
+    app.ports.tileHover.send(null);
+  });
+
+  canvas.addEventListener("click", function (e) {
+    var pos = tileAt(e.clientX, e.clientY);
+    if (pos) {
+      app.ports.tileTap.send(pos);
+    }
+  });
+
   app.ports.draw.subscribe(function (view) {
+    lastView = view;
     canvas.width = view.width;
     canvas.height = view.height;
     canvas.style.width = view.width * view.scale + "px";
@@ -31,6 +70,45 @@
       ctx.fillStyle = palette[t.kind] || palette.empty;
       ctx.fillRect(x, y, s - 1, s - 1);
     });
+
+    // overlays
+    if (view.interactive) {
+      ctx.fillStyle = "#7fd8ff";
+      view.borders.forEach(function (b) {
+        var x = b.col * s;
+        var y = b.row * s;
+        if (b.side === "top") {
+          ctx.fillRect(x, y, s, 1);
+        } else if (b.side === "right") {
+          ctx.fillRect(x + s - 1, y, 1, s);
+        } else if (b.side === "bottom") {
+          ctx.fillRect(x, y + s - 1, s, 1);
+        } else if (b.side === "left") {
+          ctx.fillRect(x, y, 1, s);
+        }
+      });
+
+      ctx.fillStyle = "rgba(200, 212, 232, 0.22)";
+      view.queuePath.forEach(function (p) {
+        ctx.fillRect(p.col * s, p.row * s, s - 1, s - 1);
+      });
+
+      ctx.fillStyle = "rgba(127, 216, 255, 0.32)";
+      view.hoverPath.forEach(function (p) {
+        ctx.fillRect(p.col * s, p.row * s, s - 1, s - 1);
+      });
+
+      if (view.target) {
+        ctx.strokeStyle = "#f4f8ff";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(
+          view.target.col * s + 2,
+          view.target.row * s + 2,
+          s - 5,
+          s - 5
+        );
+      }
+    }
 
     // ship at the viewport centre
     var cols = Math.floor(view.width / s);

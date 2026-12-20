@@ -5,6 +5,7 @@ import Browser
 import Browser.Dom
 import Browser.Events
 import Css exposing (px)
+import Dict exposing (Dict)
 import Html.Styled as Html exposing (Html, button, div, text)
 import Html.Styled.Attributes as StyledAttr
 import Html.Styled.Events exposing (onClick)
@@ -18,12 +19,36 @@ import Task
 port draw : DrawView -> Cmd msg
 
 
+port tileHover : (Maybe TilePos -> msg) -> Sub msg
+
+
+port tileTap : (TilePos -> msg) -> Sub msg
+
+
+type alias TilePos =
+    { col : Int
+    , row : Int
+    }
+
+
 type alias DrawView =
     { width : Int
     , height : Int
     , tileSize : Int
     , scale : Int
     , tiles : List TileView
+    , interactive : Bool
+    , borders : List BorderView
+    , queuePath : List TilePos
+    , hoverPath : List TilePos
+    , target : Maybe TilePos
+    }
+
+
+type alias BorderView =
+    { col : Int
+    , row : Int
+    , side : String
     }
 
 
@@ -153,6 +178,8 @@ type alias Model =
     , turn : Int
     , status : Status
     , viewport : Viewport
+    , interactive : Bool
+    , hovered : Maybe Coord
     }
 
 
@@ -193,6 +220,8 @@ init seed =
     , turn = 0
     , status = Playing
     , viewport = { width = 1280, height = 720 }
+    , interactive = False
+    , hovered = Nothing
     }
 
 
@@ -332,7 +361,270 @@ submit model =
             | queue = []
             , turn = ticked.turn + 1
             , status = evaluate ticked
+            , interactive = False
+            , hovered = Nothing
         }
+
+
+-- NAVIGATION
+
+
+cardinalDeltas : List Coord
+cardinalDeltas =
+    [ { x = 0, y = -1 }
+    , { x = 1, y = 0 }
+    , { x = 0, y = 1 }
+    , { x = -1, y = 0 }
+    ]
+
+
+unkey : ( Int, Int ) -> Coord
+unkey pair =
+    { x = Tuple.first pair, y = Tuple.second pair }
+
+
+blocked : Model -> Coord -> Bool
+blocked model c =
+    not (Set.member (key c) model.collected)
+        && Set.member (key c) model.known
+        && tileAt model.seed c == Debris
+
+
+previewMove : Coord -> Model -> Model
+previewMove d model =
+    let
+        target =
+            add model.ship d
+    in
+    if blocked model target then
+        model
+
+    else
+        { model | ship = target }
+
+
+previewStep : Action -> Model -> Model
+previewStep action model =
+    if model.ship == stationCoord then
+        model
+
+    else
+        case action of
+            North ->
+                previewMove { x = 0, y = -1 } model
+
+            East ->
+                previewMove { x = 1, y = 0 } model
+
+            South ->
+                previewMove { x = 0, y = 1 } model
+
+            West ->
+                previewMove { x = -1, y = 0 } model
+
+            Scan ->
+                model
+
+
+queueOrigin : Model -> Coord
+queueOrigin model =
+    (List.foldl previewStep model model.queue).ship
+
+
+queuePositions : Model -> List Coord
+queuePositions model =
+    let
+        collect action ( m, acc ) =
+            let
+                nextModel =
+                    previewStep action m
+            in
+            case acc of
+                last :: _ ->
+                    if last == nextModel.ship then
+                        ( nextModel, acc )
+
+                    else
+                        ( nextModel, nextModel.ship :: acc )
+
+                [] ->
+                    ( nextModel, [ nextModel.ship ] )
+
+        ( _, rev ) =
+            List.foldl collect ( model, [] ) model.queue
+    in
+    List.reverse rev
+
+
+type alias Parents =
+    Dict ( Int, Int ) (Maybe ( Int, Int ))
+
+
+reachableCells : Model -> Parents
+reachableCells model =
+    let
+        budget =
+            max 0 (maxActions - List.length model.queue)
+
+        origin =
+            queueOrigin model
+
+        expand frontier parents =
+            List.foldl
+                (\c ( next, ps ) ->
+                    List.foldl
+                        (\d ( nextAcc, psAcc ) ->
+                            let
+                                n =
+                                    add c d
+                            in
+                            if Dict.member (key n) psAcc || blocked model n then
+                                ( nextAcc, psAcc )
+
+                            else
+                                ( n :: nextAcc, Dict.insert (key n) (Just (key c)) psAcc )
+                        )
+                        ( next, ps )
+                        cardinalDeltas
+                )
+                ( [], parents )
+                frontier
+
+        loop depth frontier parents =
+            if depth >= budget || List.isEmpty frontier then
+                parents
+
+            else
+                let
+                    ( next, ps ) =
+                        expand frontier parents
+                in
+                loop (depth + 1) next ps
+    in
+    loop 0 [ origin ] (Dict.singleton (key origin) Nothing)
+
+
+pathCoords : Coord -> Parents -> Maybe (List Coord)
+pathCoords target parents =
+    let
+        go c acc =
+            case Dict.get (key c) parents of
+                Nothing ->
+                    Nothing
+
+                Just Nothing ->
+                    Just (c :: acc)
+
+                Just (Just p) ->
+                    go (unkey p) (c :: acc)
+    in
+    go target []
+
+
+movesBetween : Coord -> Coord -> Maybe Action
+movesBetween from to =
+    if to == { x = from.x + 1, y = from.y } then
+        Just East
+
+    else if to == { x = from.x - 1, y = from.y } then
+        Just West
+
+    else if to == { x = from.x, y = from.y + 1 } then
+        Just South
+
+    else if to == { x = from.x, y = from.y - 1 } then
+        Just North
+
+    else
+        Nothing
+
+
+pathActions : Model -> Coord -> Maybe (List Action)
+pathActions model target =
+    pathCoords target (reachableCells model)
+        |> Maybe.andThen
+            (\coords ->
+                List.foldl
+                    (\c ( from, acc ) ->
+                        case acc of
+                            Nothing ->
+                                ( c, Nothing )
+
+                            Just actions ->
+                                case movesBetween from c of
+                                    Just a ->
+                                        ( c, Just (actions ++ [ a ]) )
+
+                                    Nothing ->
+                                        ( c, Nothing )
+                    )
+                    ( queueOrigin model, Just [] )
+                    (List.drop 1 coords)
+                    |> Tuple.second
+            )
+
+
+viewportToWorld : Model -> TilePos -> Coord
+viewportToWorld model pos =
+    let
+        ( cols, rows ) =
+            gridSize model.viewport
+    in
+    { x = model.ship.x + pos.col - (cols // 2)
+    , y = model.ship.y + pos.row - (rows // 2)
+    }
+
+
+worldToViewport : Model -> Coord -> TilePos
+worldToViewport model c =
+    let
+        ( cols, rows ) =
+            gridSize model.viewport
+    in
+    { col = c.x - model.ship.x + (cols // 2)
+    , row = c.y - model.ship.y + (rows // 2)
+    }
+
+
+hoverTile : Maybe TilePos -> Model -> Model
+hoverTile maybePos model =
+    if not model.interactive then
+        model
+
+    else
+        case maybePos of
+            Just pos ->
+                { model | hovered = Just (viewportToWorld model pos) }
+
+            Nothing ->
+                { model | hovered = Nothing }
+
+
+tapTile : TilePos -> Model -> Model
+tapTile pos model =
+    let
+        world =
+            viewportToWorld model pos
+    in
+    if model.status /= Playing then
+        model
+
+    else if world == model.ship then
+        { model | interactive = not model.interactive, hovered = Nothing }
+
+    else if not model.interactive then
+        model
+
+    else if model.hovered == Just world then
+        case pathActions model world of
+            Just actions ->
+                List.foldl addAction model actions
+
+            Nothing ->
+                model
+
+    else
+        { model | hovered = Just world }
 
 
 -- VIEW
@@ -343,6 +635,8 @@ type Msg
     | RemoveAction
     | Submit
     | Resize Int Int
+    | HoverTile (Maybe TilePos)
+    | TapTile TilePos
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -361,6 +655,12 @@ update msg model =
 
                 Resize w h ->
                     { model | viewport = { width = w, height = h } }
+
+                HoverTile maybePos ->
+                    hoverTile maybePos model
+
+                TapTile pos ->
+                    tapTile pos model
     in
     ( next, drawCmd next )
 
@@ -431,11 +731,78 @@ tileViewAt model cols rows col row =
     }
 
 
+reachableBorders : Model -> List BorderView
+reachableBorders model =
+    bordersForCells
+        model
+        (blocked model)
+        (Set.fromList (Dict.keys (reachableCells model)))
+
+
+bordersForCells : Model -> (Coord -> Bool) -> Set ( Int, Int ) -> List BorderView
+bordersForCells model skipNeighbour cells =
+    let
+        sides =
+            [ ( { x = 0, y = -1 }, "top" )
+            , ( { x = 1, y = 0 }, "right" )
+            , ( { x = 0, y = 1 }, "bottom" )
+            , ( { x = -1, y = 0 }, "left" )
+            ]
+    in
+    List.concatMap
+        (\pair ->
+            let
+                c =
+                    unkey pair
+
+                vp =
+                    worldToViewport model c
+            in
+            List.filterMap
+                (\( d, side ) ->
+                    let
+                        n =
+                            add c d
+                    in
+                    if Set.member (key n) cells || skipNeighbour n then
+                        Nothing
+
+                    else
+                        Just { col = vp.col, row = vp.row, side = side }
+                )
+                sides
+        )
+        (Set.toList cells)
+
+
 drawView : Model -> DrawView
 drawView model =
     let
         ( cols, rows ) =
             gridSize model.viewport
+
+        parents =
+            reachableCells model
+
+        hoveredPath =
+            if model.interactive then
+                case model.hovered of
+                    Just target ->
+                        case pathCoords target parents of
+                            Just coords ->
+                                List.drop 1 coords
+
+                            Nothing ->
+                                []
+
+                    Nothing ->
+                        []
+
+            else
+                []
+
+        queueCells =
+            queuePositions model
     in
     { width = cols * tileSize
     , height = rows * tileSize
@@ -445,6 +812,31 @@ drawView model =
         List.concatMap
             (\row -> List.map (\col -> tileViewAt model cols rows col row) (List.range 0 (cols - 1)))
             (List.range 0 (rows - 1))
+    , interactive = model.interactive
+    , borders =
+        if model.interactive then
+            reachableBorders model
+
+        else
+            []
+    , queuePath =
+        if model.interactive then
+            List.map (worldToViewport model) queueCells
+
+        else
+            []
+    , hoverPath =
+        if model.interactive then
+            List.map (worldToViewport model) hoveredPath
+
+        else
+            []
+    , target =
+        if model.interactive then
+            Maybe.map (worldToViewport model) model.hovered
+
+        else
+            Nothing
     }
 
 
@@ -528,6 +920,6 @@ main =
                 in
                 ( model, Cmd.batch [ drawCmd model, viewportCmd ] )
         , update = update
-        , subscriptions = \_ -> Browser.Events.onResize Resize
+        , subscriptions = \_ -> Sub.batch [ Browser.Events.onResize Resize, tileHover HoverTile, tileTap TapTile ]
         , view = \m -> Html.toUnstyled (view m)
         }
