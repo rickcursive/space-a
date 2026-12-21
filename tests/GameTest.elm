@@ -174,6 +174,43 @@ worldGridTests =
                             == ( [], 1, 1 )
                 in
                 Expect.equal True (List.all check seeds)
+        , test "model lookup resolves the stocked starting ring" <|
+            \_ ->
+                let
+                    ring =
+                        [ { x = -1, y = -1 }
+                        , { x = 0, y = -1 }
+                        , { x = 1, y = -1 }
+                        , { x = -1, y = 0 }
+                        , { x = 1, y = 0 }
+                        , { x = -1, y = 1 }
+                        , { x = 0, y = 1 }
+                        , { x = 1, y = 1 }
+                        ]
+
+                    check seed =
+                        let
+                            m =
+                                init seed
+
+                            tiles =
+                                List.map (tileAtWithIndex m.corridorIndex m.seed) ring
+
+                            fuel =
+                                List.length (List.filter (\t -> t == Salvage Fuel) tiles)
+
+                            oxygen =
+                                List.length (List.filter (\t -> t == Salvage Oxygen) tiles)
+
+                            empty =
+                                List.length (List.filter (\t -> t == Empty) tiles)
+
+                            passable =
+                                List.all (\t -> not (blocksMovement t)) tiles
+                        in
+                        ( ( fuel, oxygen, empty ), passable ) == ( ( 1, 1, 6 ), True )
+                in
+                Expect.equal True (List.all check [ 0, 7, 37, 42, 1581, 3906, -5 ])
         , test "blocksMovement is the single blocking predicate" <|
             \_ ->
                 Expect.equal ( True, [ False, False, False, False ] )

@@ -254,45 +254,17 @@ hash seed x y =
 
 tileAt : Seed -> Coord -> Tile
 tileAt seed c =
-    if c == stationCoord then
-        Station
-
-    else if c == startCoord then
-        Empty
-
-    else
-        case ringTileAt seed c of
-            Just t ->
-                t
-
-            Nothing ->
-                if not (inCorridorBox c) then
-                    seededTile seed c
-
-                else
-                    tileAtWith (corridor seed) seed c
+    tileAtWith (corridor seed) seed c
 
 
 tileAtWith : List Coord -> Seed -> Coord -> Tile
 tileAtWith path seed c =
-    if c == stationCoord then
-        Station
+    tileAtWithIndex (corridorIndexFrom path) seed c
 
-    else if c == startCoord then
-        Empty
 
-    else
-        case ringTileAt seed c of
-            Just t ->
-                t
-
-            Nothing ->
-                case corridorIndexIn path c of
-                    Just p ->
-                        corridorTile (max 0 (List.length path - 1)) seed c p
-
-                    Nothing ->
-                        seededTile seed c
+corridorIndexFrom : List Coord -> Dict ( Int, Int ) Int
+corridorIndexFrom path =
+    Dict.fromList (List.indexedMap (\i c -> ( key c, i )) path)
 
 
 ringCells : List Coord
@@ -365,12 +337,17 @@ tileAtWithIndex index seed c =
         Empty
 
     else
-        case Dict.get (key c) index of
-            Just p ->
-                corridorTile (max 0 (Dict.size index - 1)) seed c p
+        case ringTileAt seed c of
+            Just t ->
+                t
 
             Nothing ->
-                seededTile seed c
+                case Dict.get (key c) index of
+                    Just p ->
+                        corridorTile (max 0 (Dict.size index - 1)) seed c p
+
+                    Nothing ->
+                        seededTile seed c
 
 
 corridorTile : Int -> Seed -> Coord -> Int -> Tile
@@ -641,28 +618,6 @@ onCorridor seed c =
     inCorridorBox c && List.member c (corridor seed)
 
 
-corridorIndexIn : List Coord -> Coord -> Maybe Int
-corridorIndexIn path c =
-    if not (inCorridorBox c) then
-        Nothing
-
-    else
-        let
-            find i remaining =
-                case remaining of
-                    [] ->
-                        Nothing
-
-                    p :: rest ->
-                        if p == c then
-                            Just i
-
-                        else
-                            find (i + 1) rest
-        in
-        find 0 path
-
-
 corridorLength : Seed -> Int
 corridorLength seed =
     max 0 (List.length (corridor seed) - 1)
@@ -876,7 +831,7 @@ init seed =
     , exec = Nothing
     , prevFrame = 0
     , corridorPath = path
-    , corridorIndex = Dict.fromList (List.indexedMap (\i c -> ( key c, i )) path)
+    , corridorIndex = corridorIndexFrom path
     }
 
 
