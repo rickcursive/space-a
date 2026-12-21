@@ -2822,7 +2822,11 @@ debugTests =
             go m
 
         cheat =
-            { base | queue = cheatQueue }
+            let
+                loopBase =
+                    init 2
+            in
+            { loopBase | queue = cheatQueue }
     in
     describe "debug overlay"
         [ test "init starts with the debug overlay off and startRun keeps it" <|
@@ -2918,7 +2922,7 @@ debugTests =
                     finished =
                         runUntilExecEnd (stepMsg Submit cheat)
                 in
-                Expect.equal ( Just { seed = 42, x = 0, y = 0 } )
+                Expect.equal ( Just { seed = 2, x = 0, y = 0 } )
                     (drawView { finished | debug = True, screen = ScreenResult }).frame.debug
         ]
 
