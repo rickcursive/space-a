@@ -125,6 +125,7 @@ type alias FrameView =
     , queuePath : List ArrowView
     , hoverPath : List ArrowView
     , target : Maybe TilePos
+    , debug : Maybe DebugView
     , shipX : Float
     , shipY : Float
     , shipHeading : String
@@ -132,6 +133,13 @@ type alias FrameView =
     , cue : Maybe CueView
     , executing : Bool
     , animating : Bool
+    }
+
+
+type alias DebugView =
+    { seed : Int
+    , x : Int
+    , y : Int
     }
 
 
@@ -747,12 +755,23 @@ type alias Model =
     , prevFrame : Float
     , corridorPath : List Coord
     , corridorIndex : Dict ( Int, Int ) Int
+    , debug : Bool
     }
 
 
 maxActions : Int
 maxActions =
     4
+
+
+cheatQueue : List Action
+cheatQueue =
+    [ North, South, East, West ]
+
+
+togglesDebug : List Action -> Bool
+togglesDebug queue =
+    queue == cheatQueue
 
 
 startFuel : Int
@@ -877,6 +896,7 @@ init seed =
     , prevFrame = 0
     , corridorPath = path
     , corridorIndex = Dict.fromList (List.indexedMap (\i c -> ( key c, i )) path)
+    , debug = False
     }
 
 
@@ -900,6 +920,7 @@ startRun seed model =
         , dialogue = Just initialDialogue
         , viewport = model.viewport
         , prevFrame = model.prevFrame
+        , debug = model.debug
     }
 
 
@@ -1968,6 +1989,9 @@ updateGame msg model =
                     if not playing || executing model then
                         model
 
+                    else if togglesDebug model.queue then
+                        beginExecution { model | debug = not model.debug }
+
                     else
                         beginExecution model
 
@@ -2592,6 +2616,13 @@ drawView model =
                     ScreenPlaying ->
                         Nothing
 
+            debug =
+                if model.debug && (model.screen == ScreenPlaying || model.screen == ScreenResult) then
+                    Just { seed = model.seed, x = model.ship.x, y = model.ship.y }
+
+                else
+                    Nothing
+
             activeScreen =
                 case model.screen of
                     ScreenTitle ->
@@ -2651,6 +2682,7 @@ drawView model =
 
                     else
                         Nothing
+                , debug = debug
                 , shipX = shipScreenX
                 , shipY = shipScreenY
                 , shipHeading = headingName model.heading

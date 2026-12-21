@@ -23,6 +23,7 @@ suite =
         , shipTests
         , gameFlowTests
         , dialogueTests
+        , debugTests
         ]
 
 
@@ -2760,6 +2761,128 @@ dialogueTests =
                     , startedFromTitle.dialogue /= Nothing
                     , ( replay.dialogue /= Nothing, replay.dialogue /= finished.dialogue )
                     )
+        ]
+
+
+debugTests : Test
+debugTests =
+    let
+        base =
+            init 42
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        cheat =
+            { base | queue = cheatQueue }
+    in
+    describe "debug overlay"
+        [ test "init starts with the debug overlay off and startRun keeps it" <|
+            \_ ->
+                Expect.equal ( False, True )
+                    ( base.debug, (startRun 7 { base | debug = True }).debug )
+        , test "only the exact N,S,E,W queue toggles debug" <|
+            \_ ->
+                Expect.equal ( True, [ False, False, False ] )
+                    ( togglesDebug [ North, South, East, West ]
+                    , List.map togglesDebug
+                        [ [ North, South ]
+                        , [ South, North, East, West ]
+                        , [ North, South, East, West, Scan ]
+                        ]
+                    )
+        , test "Submit on N,S,E,W toggles debug on and the turn resolves normally" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg Submit cheat
+
+                    done =
+                        runUntilExecEnd started
+                in
+                Expect.equal ( True, True, ( startCoord, ( startFuel - 1, startOxygen - 1, 1 ) ) )
+                    ( started.debug, started.exec /= Nothing, ( done.ship, ( done.fuel, done.oxygen, done.turn ) ) )
+        , test "a second matching Submit toggles debug off" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit cheat)
+
+                    again =
+                        stepMsg Submit { done | queue = cheatQueue }
+                in
+                Expect.equal ( True, False ) ( done.debug, again.debug )
+        , test "a non-matching queue leaves debug unchanged" <|
+            \_ ->
+                let
+                    other =
+                        { base | queue = [ North, South, East, Scan ] }
+                in
+                Expect.equal ( False, True )
+                    ( (stepMsg Submit other).debug
+                    , (stepMsg Submit { base | debug = True, queue = [ North, South, East, Scan ] }).debug
+                    )
+        , test "Submit on the cheat queue is ignored outside playing or while executing" <|
+            \_ ->
+                let
+                    title =
+                        { cheat | screen = ScreenTitle }
+
+                    help =
+                        { cheat | screen = ScreenHelp }
+
+                    result =
+                        { cheat | screen = ScreenResult }
+
+                    executing =
+                        { cheat | exec = (stepMsg Submit cheat).exec }
+                in
+                Expect.equal [ False, False, False, False ]
+                    [ (stepMsg Submit title).debug
+                    , (stepMsg Submit help).debug
+                    , (stepMsg Submit result).debug
+                    , (stepMsg Submit executing).debug
+                    ]
+        , test "drawView hides the debug payload when off or on menu screens" <|
+            \_ ->
+                Expect.equal ( Nothing, Nothing, Nothing )
+                    ( (drawView base).frame.debug
+                    , (drawView { base | debug = True, screen = ScreenTitle }).frame.debug
+                    , (drawView { base | debug = True, screen = ScreenHelp }).frame.debug
+                    )
+        , test "drawView shows the seed and ship coordinates when debug is on" <|
+            \_ ->
+                let
+                    view =
+                        (drawView { base | debug = True }).frame.debug
+
+                    moved =
+                        (drawView { base | debug = True, ship = { x = -3, y = 2 } }).frame.debug
+                in
+                Expect.equal
+                    ( Just { seed = 42, x = 0, y = 0 }
+                    , Just { seed = 42, x = -3, y = 2 }
+                    )
+                    ( view, moved )
+        , test "the debug payload is shown on the result screen" <|
+            \_ ->
+                let
+                    finished =
+                        runUntilExecEnd (stepMsg Submit cheat)
+                in
+                Expect.equal ( Just { seed = 42, x = 0, y = 0 } )
+                    (drawView { finished | debug = True, screen = ScreenResult }).frame.debug
         ]
 
 

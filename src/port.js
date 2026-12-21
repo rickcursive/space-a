@@ -749,6 +749,31 @@
     };
   }
 
+  function drawDebugPanel(world, frame) {
+    var d = frame.debug;
+    if (!d) {
+      return;
+    }
+    var pad = 3;
+    var lineH = CHAR_H + 2;
+    var seedLine = "SEED " + d.seed;
+    var coordLine = "X:" + d.x + " Y:" + d.y;
+    var innerW = Math.max(textWidth(seedLine), textWidth(coordLine));
+    var boxW = innerW + pad * 2;
+    var boxH = lineH * 2 + pad * 2;
+    var x = 0;
+    var y = 0;
+    ctx.fillStyle = hudColors.menuBg;
+    ctx.fillRect(x, y, boxW, boxH);
+    ctx.fillStyle = hudColors.menuBorder;
+    ctx.fillRect(x, y, boxW, 1);
+    ctx.fillRect(x, y + boxH - 1, boxW, 1);
+    ctx.fillRect(x, y, 1, boxH);
+    ctx.fillRect(x + boxW - 1, y, 1, boxH);
+    drawText(seedLine, x + pad, y + pad, hudColors.text);
+    drawText(coordLine, x + pad, y + pad + lineH, hudColors.text);
+  }
+
   function drawScreen(world, frame) {
     var s = frame.screen;
     var layout = screenLayout(world, frame);
@@ -1158,6 +1183,7 @@
     if (frame.dialogue) {
       lastMenu = null;
       drawDialogueBox(world, frame, layout);
+      drawDebugPanel(world, frame);
       if (lastScreen) {
         drawScreen(world, frame);
       }
@@ -1224,6 +1250,8 @@
         drawButton(menu.buttons[k], menuColors());
       }
     }
+
+    drawDebugPanel(world, frame);
 
     if (lastScreen) {
       drawScreen(world, frame);
