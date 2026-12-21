@@ -96,25 +96,35 @@ type alias DialogueView =
 
 
 type alias DrawView =
+    { world : WorldView
+    , frame : FrameView
+    }
+
+
+type alias WorldView =
     { width : Int
     , height : Int
-    , logicalWidth : Int
-    , logicalHeight : Int
     , tileSize : Int
+    , camFracX : Float
+    , camFracY : Float
+    , tiles : String
+    }
+
+
+type alias FrameView =
+    { logicalWidth : Int
+    , logicalHeight : Int
     , scale : Int
     , hudHeight : Int
     , hud : HudView
     , dialogue : Maybe DialogueView
     , menu : Maybe MenuView
     , screen : Maybe ScreenView
-    , tiles : List TileView
     , interactive : Bool
     , borders : List BorderView
     , queuePath : List ArrowView
     , hoverPath : List ArrowView
     , target : Maybe TilePos
-    , camFracX : Float
-    , camFracY : Float
     , shipX : Float
     , shipY : Float
     , shipHeading : String
@@ -144,15 +154,6 @@ type alias BorderView =
 type alias Viewport =
     { width : Int
     , height : Int
-    }
-
-
-type alias TileView =
-    { col : Int
-    , row : Int
-    , kind : String
-    , vis : String
-    , variant : Int
     }
 
 
@@ -278,6 +279,23 @@ tileAtWith path seed c =
         case corridorIndexIn path c of
             Just p ->
                 corridorTile (max 0 (List.length path - 1)) seed c p
+
+            Nothing ->
+                seededTile seed c
+
+
+tileAtWithIndex : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+tileAtWithIndex index seed c =
+    if c == stationCoord then
+        Station
+
+    else if c == startCoord then
+        Empty
+
+    else
+        case Dict.get (key c) index of
+            Just p ->
+                corridorTile (max 0 (Dict.size index - 1)) seed c p
 
             Nothing ->
                 seededTile seed c
@@ -655,6 +673,7 @@ type alias Model =
     , exec : Maybe Exec
     , prevFrame : Float
     , corridorPath : List Coord
+    , corridorIndex : Dict ( Int, Int ) Int
     }
 
 
@@ -758,6 +777,10 @@ advanceDialogue model =
 
 init : Seed -> Model
 init seed =
+    let
+        path =
+            corridor seed
+    in
     { seed = seed
     , ship = startCoord
     , heading = DE
@@ -778,7 +801,8 @@ init seed =
     , pan = Nothing
     , exec = Nothing
     , prevFrame = 0
-    , corridorPath = corridor seed
+    , corridorPath = path
+    , corridorIndex = Dict.fromList (List.indexedMap (\i c -> ( key c, i )) path)
     }
 
 
@@ -880,7 +904,7 @@ moveWithEvents d model =
                 Empty
 
             else
-                tileAtWith model.corridorPath model.seed target
+                tileAtWithIndex model.corridorIndex model.seed target
 
         moved =
             { model | ship = target, heading = heading, known = Set.insert (key target) model.known }
@@ -1497,7 +1521,7 @@ blocked : Model -> Coord -> Bool
 blocked model c =
     not (Set.member (key c) model.collected)
         && Set.member (key c) model.known
-        && blocksMovement (tileAtWith model.corridorPath model.seed c)
+        && blocksMovement (tileAtWithIndex model.corridorIndex model.seed c)
 
 
 previewMove : Coord -> Model -> Model
@@ -2072,37 +2096,27 @@ resourceName resource =
             "oxygen"
 
 
-kindName : Tile -> String
-kindName tile =
+tileCode : Tile -> String
+tileCode tile =
     case tile of
         Empty ->
-            "empty"
+            "1"
 
         Debris ->
-            "debris"
+            "2"
 
         Salvage Fuel ->
-            "fuel"
+            "3"
 
         Salvage Oxygen ->
-            "oxygen"
+            "4"
 
         Station ->
-            "station"
+            "5"
 
 
-visName : Visibility -> String
-visName vis =
-    case vis of
-        Unseen ->
-            "unseen"
-
-        Visited ->
-            "visited"
-
-
-tileViewAt : Model -> Int -> Int -> Int -> Int -> TileView
-tileViewAt model cols rows col row =
+tileCodeAt : Model -> Int -> Int -> Int -> Int -> String
+tileCodeAt model cols rows col row =
     let
         ( cx, cy ) =
             cameraFloat model
@@ -2110,19 +2124,25 @@ tileViewAt model cols rows col row =
         c =
             { x = round cx + col - (cols // 2), y = round cy + row - (rows // 2) }
 
-        tile =
-            if Set.member (key c) model.collected then
-                Empty
-
-            else
-                tileAtWith model.corridorPath model.seed c
+        variant =
+            String.fromInt (rockVariant c)
     in
-    { col = col
-    , row = row
-    , kind = kindName tile
-    , vis = visName (visibility model c)
-    , variant = rockVariant c
-    }
+    if not (Set.member (key c) model.known) then
+        "0" ++ variant
+
+    else if Set.member (key c) model.collected then
+        "1" ++ variant
+
+    else
+        tileCode (tileAtWithIndex model.corridorIndex model.seed c) ++ variant
+
+
+tileString : Model -> Int -> Int -> String
+tileString model cols rows =
+    List.concatMap
+        (\row -> List.map (\col -> tileCodeAt model cols rows col row) (List.range 0 (cols - 1)))
+        (List.range 0 (rows - 1))
+    |> String.concat
 
 
 rockVariant : Coord -> Int
@@ -2130,12 +2150,12 @@ rockVariant c =
     modBy 3 (c.x * 7 + c.y * 13)
 
 
-reachableBorders : Model -> List BorderView
-reachableBorders model =
+reachableBorders : Model -> Parents -> List BorderView
+reachableBorders model parents =
     bordersForCells
         model
         (blocked model)
-        (Set.fromList (Dict.keys (reachableCells model)))
+        (Set.fromList (Dict.keys parents))
 
 
 bordersForCells : Model -> (Coord -> Bool) -> Set ( Int, Int ) -> List BorderView
@@ -2320,7 +2340,11 @@ drawView model =
                 flashKind == Just OxygenFlash || flashKind == Just TickFlash
 
             parents =
-                reachableCells model
+                if model.interactive then
+                    reachableCells model
+
+                else
+                    Dict.empty
 
             hoveredPath =
                 if model.interactive then
@@ -2485,71 +2509,90 @@ drawView model =
 
                     ScreenPlaying ->
                         Nothing
-        in
-        { width = cols * tileSize
-        , height = rows * tileSize + hudHeight model.viewport
-        , logicalWidth = logicalWidth model.viewport
-        , logicalHeight = logicalHeight model.viewport
-        , tileSize = tileSize
-        , scale = pixelScale model.viewport
-        , hudHeight = hudHeight model.viewport
-        , hud = hud
-        , dialogue = dialogue
-        , menu = menu
-        , screen = screen
-        , tiles =
-            List.concatMap
-                (\row -> List.map (\col -> tileViewAt model cols rows col row) (List.range 0 (cols - 1)))
-                (List.range 0 (rows - 1))
-        , interactive = model.interactive
-        , borders =
-            if model.interactive then
-                reachableBorders model
 
-            else
-                []
-        , queuePath =
-            if model.interactive then
-                arrowsFrom model.ship queueCells
+            activeScreen =
+                case model.screen of
+                    ScreenTitle ->
+                        True
 
-            else
-                []
-        , hoverPath =
-            if model.interactive then
-                arrowsFrom (queueOrigin model) hoveredPath
+                    ScreenHelp ->
+                        True
 
-            else
-                []
-        , target =
-            if model.interactive then
-                Maybe.map (worldToViewport model) model.hovered
+                    _ ->
+                        False
 
-            else
-                Nothing
-        , camFracX = camX - toFloat (round camX)
-        , camFracY = camY - toFloat (round camY)
-        , shipX = shipScreenX
-        , shipY = shipScreenY
-        , shipHeading = headingName model.heading
-        , thrusting =
-            case execInfo of
-                Just exec ->
-                    case exec.phase of
-                        Just (MovePhase _ _) ->
-                            True
+            world =
+                { width = cols * tileSize
+                , height = rows * tileSize + hudHeight model.viewport
+                , tileSize = tileSize
+                , camFracX = camX - toFloat (round camX)
+                , camFracY = camY - toFloat (round camY)
+                , tiles =
+                    if activeScreen then
+                        ""
 
-                        Just (BumpPhase _) ->
-                            True
+                    else
+                        tileString model cols rows
+                }
 
-                        _ ->
+            frameView =
+                { logicalWidth = logicalWidth model.viewport
+                , logicalHeight = logicalHeight model.viewport
+                , scale = pixelScale model.viewport
+                , hudHeight = hudHeight model.viewport
+                , hud = hud
+                , dialogue = dialogue
+                , menu = menu
+                , screen = screen
+                , interactive = model.interactive
+                , borders =
+                    if model.interactive then
+                        reachableBorders model parents
+
+                    else
+                        []
+                , queuePath =
+                    if model.interactive then
+                        arrowsFrom model.ship queueCells
+
+                    else
+                        []
+                , hoverPath =
+                    if model.interactive then
+                        arrowsFrom (queueOrigin model) hoveredPath
+
+                    else
+                        []
+                , target =
+                    if model.interactive then
+                        Maybe.map (worldToViewport model) model.hovered
+
+                    else
+                        Nothing
+                , shipX = shipScreenX
+                , shipY = shipScreenY
+                , shipHeading = headingName model.heading
+                , thrusting =
+                    case execInfo of
+                        Just exec ->
+                            case exec.phase of
+                                Just (MovePhase _ _) ->
+                                    True
+
+                                Just (BumpPhase _) ->
+                                    True
+
+                                _ ->
+                                    False
+
+                        Nothing ->
                             False
-
-                Nothing ->
-                    False
-        , cue = cue
-        , executing = executing model
-        , animating = executing model || model.pan /= Nothing || model.dialogue /= Nothing
-        }
+                , cue = cue
+                , executing = executing model
+                , animating = executing model || model.pan /= Nothing || model.dialogue /= Nothing
+                }
+        in
+        { world = world, frame = frameView }
 
 
 menuOptionView : { label : String, msg : Msg, disabled : Bool } -> ButtonView

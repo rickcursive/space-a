@@ -463,23 +463,23 @@
     ctx.fillRect(x + 2, y + 2, 1, 1);
   }
 
-  function drawDialogueBox(view, layout) {
-    var d = view.dialogue;
+  function drawDialogueBox(w, f, layout) {
+    var d = f.dialogue;
     var pad = 4;
-    var maxChars = Math.max(1, Math.floor((view.width - pad * 2 + 1) / CHAR_STEP));
+    var maxChars = Math.max(1, Math.floor((w.width - pad * 2 + 1) / CHAR_STEP));
     var revealed = (d.text || "").toUpperCase().slice(0, d.revealed);
     var rows = wrapText(revealed, maxChars);
     var lineH = CHAR_H + 2;
     var top = layout.barY + Math.max(4, Math.floor((layout.hudH - rows.length * lineH) / 2));
     for (var i = 0; i < rows.length; i++) {
-      var rx = Math.floor((view.width - textWidth(rows[i])) / 2);
+      var rx = Math.floor((w.width - textWidth(rows[i])) / 2);
       drawText(rows[i], Math.max(pad, rx), top + i * lineH, hudColors.text);
     }
     if (d.complete && d.promptOn) {
       var last = rows[rows.length - 1] || "";
-      var px = Math.floor((view.width + textWidth(last)) / 2) + 4;
-      if (px + 5 > view.width - pad) {
-        px = view.width - pad - 5;
+      var px = Math.floor((w.width + textWidth(last)) / 2) + 4;
+      if (px + 5 > w.width - pad) {
+        px = w.width - pad - 5;
       }
       drawPrompt(px, top + (rows.length - 1) * lineH + 2, hudColors.menuBorder);
     }
@@ -573,14 +573,14 @@
   }
 
   // Shared layout: used by drawing and pointer hit-testing.
-  function hudLayout(view) {
-    var hudH = view.hudHeight;
-    var barY = view.height - hudH;
+  function hudLayout(w, f) {
+    var hudH = f.hudHeight;
+    var barY = w.height - hudH;
     var tall = hudH >= 64;
-    var actions = view.hud.actions || [];
+    var actions = f.hud.actions || [];
     var pad = 4;
     var gap = 2;
-    var cells = view.width < 240 ? 6 : 10;
+    var cells = w.width < 240 ? 6 : 10;
     var gaugeW = cells * 5 - 1;
     var bh = tall ? 24 : 12;
     var rowGap = 2;
@@ -593,26 +593,26 @@
     var fuelGauge = topW;
     topW += gaugeW + 4;
     var fuelValue = topW;
-    topW += textWidth(String(view.hud.fuel)) + 8;
+    topW += textWidth(String(f.hud.fuel)) + 8;
     var o2Label = topW;
     topW += textWidth("O2") + 4;
     var o2Gauge = topW;
     topW += gaugeW + 4;
     var o2Value = topW;
-    topW += textWidth(String(view.hud.oxygen)) + 8;
+    topW += textWidth(String(f.hud.oxygen)) + 8;
     var turnLabel = topW;
     topW += textWidth("TURN") + 4;
     var turnValue = topW;
-    topW += textWidth(String(view.hud.turn));
+    topW += textWidth(String(f.hud.turn));
 
     // Button rows: action buttons then undo/submit, wrapping when narrow.
     var all = actions.map(function (a) {
       return { label: a.label, enabled: a.enabled, extraGap: false };
     });
-    all.push({ label: "Undo", enabled: view.hud.undoEnabled, extraGap: true });
-    all.push({ label: "Submit", enabled: view.hud.submitEnabled, extraGap: false });
+    all.push({ label: "Undo", enabled: f.hud.undoEnabled, extraGap: true });
+    all.push({ label: "Submit", enabled: f.hud.submitEnabled, extraGap: false });
 
-    var avail = Math.max(1, view.width - pad * 2);
+    var avail = Math.max(1, w.width - pad * 2);
     var rows = [[]];
     var rowW = 0;
     var buttons = [];
@@ -651,13 +651,13 @@
     var slotW = tall ? 14 : 12;
     var slotH = tall ? 12 : 10;
     var slotGap = 2;
-    var slotsW = slotStart + view.hud.maxActions * (slotW + slotGap) - slotGap;
+    var slotsW = slotStart + f.hud.maxActions * (slotW + slotGap) - slotGap;
     var statusX = slotsW + 8;
-    var statusW = textWidth(view.hud.status || "");
+    var statusW = textWidth(f.hud.status || "");
     var slotsRowW = statusW > 0 ? statusX + statusW : slotsW;
 
     var blockW = Math.max(topW, buttonsW, slotsRowW);
-    var left = Math.max(pad, Math.floor((view.width - blockW) / 2));
+    var left = Math.max(pad, Math.floor((w.width - blockW) / 2));
     var slotY = firstRowY + rows.length * (bh + rowGap) - rowGap + 3;
 
     for (var b = 0; b < buttons.length; b++) {
@@ -688,12 +688,12 @@
     };
   }
 
-  function screenLayout(view) {
-    var s = view.screen;
+  function screenLayout(world, frame) {
+    var s = frame.screen;
     if (!s) {
       return null;
     }
-    var tall = view.hudHeight >= 64;
+    var tall = frame.hudHeight >= 64;
     var pad = tall ? 4 : 3;
     var gap = tall ? 4 : 2;
     var bh = tall ? 24 : 12;
@@ -716,10 +716,10 @@
     if (opts.length > 0) {
       contentH += gap + opts.length * (bh + gap);
     }
-    var w = innerW + pad * 2;
-    var h = contentH + pad * 2;
-    var x = Math.max(0, Math.floor((view.width - w) / 2));
-    var y = Math.max(0, Math.floor((view.height - h) / 2));
+    var boxW = innerW + pad * 2;
+    var boxH = contentH + pad * 2;
+    var x = Math.max(0, Math.floor((world.width - boxW) / 2));
+    var y = Math.max(0, Math.floor((world.height - boxH) / 2));
     var buttons = [];
     var by = y + pad + CHAR_H + 6 + lines.length * lineH;
     if (opts.length > 0) {
@@ -738,8 +738,8 @@
     return {
       x: x,
       y: y,
-      w: w,
-      h: h,
+      w: boxW,
+      h: boxH,
       titleX: x + pad + Math.floor((innerW - titleW) / 2),
       titleY: y + pad,
       lineX: x + pad + Math.floor((innerW - lineW) / 2),
@@ -749,18 +749,18 @@
     };
   }
 
-  function drawScreen(view) {
-    var s = view.screen;
-    var layout = screenLayout(view);
+  function drawScreen(world, frame) {
+    var s = frame.screen;
+    var layout = screenLayout(world, frame);
     if (!s || !layout) {
       return;
     }
     if (s.kind === "result") {
       ctx.fillStyle = "rgba(5, 6, 10, 0.72)";
-      ctx.fillRect(0, 0, view.width, view.height);
+      ctx.fillRect(0, 0, world.width, world.height);
     } else {
       ctx.fillStyle = "#05060a";
-      ctx.fillRect(0, 0, view.width, view.height);
+      ctx.fillRect(0, 0, world.width, world.height);
     }
     ctx.fillStyle = hudColors.menuBg;
     ctx.fillRect(layout.x, layout.y, layout.w, layout.h);
@@ -785,12 +785,12 @@
     }
   }
 
-  function menuLayout(view, layout) {
-    if (!view.menu) {
+  function menuLayout(world, frame, layout) {
+    if (!frame.menu) {
       return null;
     }
-    var opts = view.menu.options || [];
-    var tall = view.hudHeight >= 64;
+    var opts = frame.menu.options || [];
+    var tall = frame.hudHeight >= 64;
     var pad = tall ? 4 : 3;
     var gap = tall ? 4 : 2;
     var bh = tall ? 24 : 12;
@@ -800,19 +800,19 @@
       widest = Math.max(widest, textWidth(opts[i].label) + 6);
     }
     widest = Math.max(widest, minW);
-    var w = widest + pad * 2;
-    var h = opts.length * bh + Math.max(0, opts.length - 1) * gap + pad * 2;
-    var tileSize = view.tileSize;
-    var tileX = view.menu.anchor.col * tileSize;
-    var tileY = view.menu.anchor.row * tileSize;
-    var worldW = view.width;
+    var boxW = widest + pad * 2;
+    var boxH = opts.length * bh + Math.max(0, opts.length - 1) * gap + pad * 2;
+    var tileSize = world.tileSize;
+    var tileX = frame.menu.anchor.col * tileSize;
+    var tileY = frame.menu.anchor.row * tileSize;
+    var worldW = world.width;
     var worldH = layout.barY;
     var x = tileX + tileSize;
-    if (x + w > worldW) {
-      x = tileX - w;
+    if (x + boxW > worldW) {
+      x = tileX - boxW;
     }
-    x = Math.max(0, Math.min(worldW - w, x));
-    var y = Math.max(0, Math.min(worldH - h, tileY));
+    x = Math.max(0, Math.min(worldW - boxW, x));
+    var y = Math.max(0, Math.min(worldH - boxH, tileY));
     var buttons = [];
     for (var j = 0; j < opts.length; j++) {
       buttons.push({
@@ -824,7 +824,7 @@
         h: bh,
       });
     }
-    return { x: x, y: y, w: w, h: h, buttons: buttons };
+    return { x: x, y: y, w: boxW, h: boxH, buttons: buttons };
   }
 
   var app = Elm.Main.init();
@@ -852,10 +852,61 @@
   window.addEventListener("resize", sendViewport);
   sendViewport();
 
-  var lastView = null;
+  var lastWorld = null;
+  var lastFrame = null;
   var lastHud = null;
   var lastMenu = null;
   var lastScreen = null;
+
+  var tileLayer = null;
+  var tileLayerCtx = null;
+  var layerKey = null;
+
+  // Tile string codes (two chars per tile, row-major): kind/visibility code
+  // 0 unseen, 1 empty, 2 debris, 3 fuel, 4 oxygen, 5 station; followed by
+  // the rock variant digit (0-2).
+  function renderTileLayer(world, frame) {
+    var s = world.tileSize;
+    var worldH = world.height - frame.hudHeight;
+    var ox = -Math.round(world.camFracX * s);
+    var oy = -Math.round(world.camFracY * s);
+    var cols = Math.floor(world.width / s);
+    var tiles = world.tiles || "";
+    var layerCtx = tileLayerCtx;
+    layerCtx.imageSmoothingEnabled = false;
+    layerCtx.fillStyle = "#05060a";
+    layerCtx.fillRect(0, 0, world.width, world.height);
+    var mainCtx = ctx;
+    ctx = layerCtx;
+    for (var i = 0; i + 1 < tiles.length; i += 2) {
+      var code = tiles[i];
+      if (code === "0") {
+        continue;
+      }
+      var index = i / 2;
+      var col = index % cols;
+      var row = Math.floor(index / cols);
+      var x = col * s + ox;
+      var y = row * s + oy;
+      if (y + s > worldH) {
+        continue;
+      }
+      var variant = (tiles.charCodeAt(i + 1) - 48) % 3;
+      if (code === "2") {
+        drawRock(x, y, variant);
+      } else if (code === "4") {
+        drawOxygen(x, y);
+      } else if (code === "3") {
+        drawFuel(x, y);
+      } else if (code === "5") {
+        drawStation(x, y);
+      } else {
+        ctx.fillStyle = palette.empty;
+        ctx.fillRect(x, y, s - 1, s - 1);
+      }
+    }
+    ctx = mainCtx;
+  }
 
   function inside(rect, x, y) {
     return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
@@ -871,12 +922,12 @@
   }
 
   function pointerLogical(e) {
-    if (!lastView) {
+    if (!lastWorld) {
       return null;
     }
     var rect = canvas.getBoundingClientRect();
-    var sx = rect.width / lastView.width;
-    var sy = rect.height / lastView.height;
+    var sx = rect.width / lastWorld.width;
+    var sy = rect.height / lastWorld.height;
     if (sx === 0 || sy === 0) {
       return null;
     }
@@ -887,14 +938,14 @@
   }
 
   function tileAtLogical(pos) {
-    if (!lastView || !lastHud) {
+    if (!lastWorld || !lastHud) {
       return null;
     }
     if (pos.y >= lastHud.barY) {
       return null;
     }
-    var s = lastView.tileSize;
-    var cols = Math.floor(lastView.width / s);
+    var s = lastWorld.tileSize;
+    var cols = Math.floor(lastWorld.width / s);
     var rows = Math.floor(lastHud.barY / s);
     var col = Math.floor(pos.x / s);
     var row = Math.floor(pos.y / s);
@@ -908,7 +959,7 @@
     if (e.pointerType !== "mouse") {
       return;
     }
-    if (lastScreen || (lastView && lastView.dialogue)) {
+    if (lastScreen || (lastFrame && lastFrame.dialogue)) {
       app.ports.tileHover.send(null);
       return;
     }
@@ -937,7 +988,7 @@
     if (!pos) {
       return;
     }
-    if (!lastScreen && lastView && lastView.dialogue) {
+    if (!lastScreen && lastFrame && lastFrame.dialogue) {
       app.ports.dialogueTap.send("tap");
       app.ports.tileHover.send(null);
       return;
@@ -980,16 +1031,19 @@
   });
 
   app.ports.draw.subscribe(function (view) {
-    lastView = view;
-    needFrames = !!view.animating;
+    var world = view.world;
+    var frame = view.frame;
+    lastWorld = world;
+    lastFrame = frame;
+    needFrames = !!frame.animating;
     if (needFrames && rafId === null) {
       rafId = requestAnimationFrame(frameTick);
     }
-    var cssW = view.width * view.scale + "px";
-    var cssH = view.height * view.scale + "px";
-    if (canvas.width !== view.width || canvas.height !== view.height) {
-      canvas.width = view.width;
-      canvas.height = view.height;
+    var cssW = world.width * frame.scale + "px";
+    var cssH = world.height * frame.scale + "px";
+    if (canvas.width !== world.width || canvas.height !== world.height) {
+      canvas.width = world.width;
+      canvas.height = world.height;
     }
     if (canvas.style.width !== cssW || canvas.style.height !== cssH) {
       canvas.style.width = cssW;
@@ -997,50 +1051,39 @@
     }
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#05060a";
-    ctx.fillRect(0, 0, view.width, view.height);
+    ctx.fillRect(0, 0, world.width, world.height);
 
-    var screenKind = view.screen ? view.screen.kind : "";
+    var screenKind = frame.screen ? frame.screen.kind : "";
     if (screenKind === "title" || screenKind === "help") {
       lastHud = null;
       lastMenu = null;
-      lastScreen = screenLayout(view);
-      drawScreen(view);
+      lastScreen = screenLayout(world, frame);
+      drawScreen(world, frame);
       return;
     }
-    lastScreen = screenKind === "result" ? screenLayout(view) : null;
+    lastScreen = screenKind === "result" ? screenLayout(world, frame) : null;
 
-    var s = view.tileSize;
-    var worldH = view.height - view.hudHeight;
-    var ox = -Math.round(view.camFracX * s);
-    var oy = -Math.round(view.camFracY * s);
+    var s = world.tileSize;
+    var ox = -Math.round(world.camFracX * s);
+    var oy = -Math.round(world.camFracY * s);
 
-    view.tiles.forEach(function (t) {
-      if (t.vis === "unseen") {
-        return;
+    var key = world.width + "x" + world.height + "|" + s + "|" + world.camFracX + "|" + world.camFracY + "|" + world.tiles;
+    if (key !== layerKey) {
+      if (!tileLayer || tileLayer.width !== world.width || tileLayer.height !== world.height) {
+        tileLayer = document.createElement("canvas");
+        tileLayer.width = world.width;
+        tileLayer.height = world.height;
+        tileLayerCtx = tileLayer.getContext("2d");
       }
-      var x = t.col * s + ox;
-      var y = t.row * s + oy;
-      if (y + s > worldH) {
-        return;
-      }
-      if (t.kind === "debris") {
-        drawRock(x, y, t.variant || 0);
-      } else if (t.kind === "oxygen") {
-        drawOxygen(x, y);
-      } else if (t.kind === "fuel") {
-        drawFuel(x, y);
-      } else if (t.kind === "station") {
-        drawStation(x, y);
-      } else {
-        ctx.fillStyle = palette[t.kind] || palette.empty;
-        ctx.fillRect(x, y, s - 1, s - 1);
-      }
-    });
+      layerKey = key;
+      renderTileLayer(world, frame);
+    }
+    ctx.drawImage(tileLayer, 0, 0);
 
     // overlays
-    if (view.interactive) {
+    if (frame.interactive) {
       ctx.fillStyle = "#7fd8ff";
-      view.borders.forEach(function (b) {
+      frame.borders.forEach(function (b) {
         var x = b.col * s + ox;
         var y = b.row * s + oy;
         if (b.side === "top") {
@@ -1055,29 +1098,29 @@
       });
 
       ctx.fillStyle = "rgba(200, 212, 232, 0.10)";
-      view.queuePath.forEach(function (p) {
+      frame.queuePath.forEach(function (p) {
         ctx.fillRect(p.col * s + ox, p.row * s + oy, s - 1, s - 1);
       });
 
       ctx.fillStyle = "rgba(127, 216, 255, 0.08)";
-      view.hoverPath.forEach(function (p) {
+      frame.hoverPath.forEach(function (p) {
         ctx.fillRect(p.col * s + ox, p.row * s + oy, s - 1, s - 1);
       });
 
-      view.queuePath.forEach(function (p) {
+      frame.queuePath.forEach(function (p) {
         drawArrow(p.col * s + ox, p.row * s + oy, p.dir, "#f4f8ff");
       });
 
-      view.hoverPath.forEach(function (p) {
+      frame.hoverPath.forEach(function (p) {
         drawArrow(p.col * s + ox, p.row * s + oy, p.dir, "rgba(127, 216, 255, 0.7)");
       });
 
-      if (view.target) {
+      if (frame.target) {
         ctx.strokeStyle = "#f4f8ff";
         ctx.lineWidth = 2;
         ctx.strokeRect(
-          view.target.col * s + ox + 2,
-          view.target.row * s + oy + 2,
+          frame.target.col * s + ox + 2,
+          frame.target.row * s + oy + 2,
           s - 5,
           s - 5
         );
@@ -1085,62 +1128,62 @@
     }
 
     // execution cues
-    if (view.cue) {
-      drawCue(view.cue, s);
+    if (frame.cue) {
+      drawCue(frame.cue, s);
     }
 
     // ship (camera-relative, fractional tile position)
-    var sx = Math.floor(view.shipX);
-    var sy = Math.floor(view.shipY);
-    var heading = shipMasks[view.shipHeading] ? view.shipHeading : "N";
-    if (view.thrusting) {
+    var sx = Math.floor(frame.shipX);
+    var sy = Math.floor(frame.shipY);
+    var heading = shipMasks[frame.shipHeading] ? frame.shipHeading : "N";
+    if (frame.thrusting) {
       var flick = Math.floor(Date.now() / 80) % 2;
       drawMask(flameMasks[heading][flick], flameColors, sx, sy);
     }
     drawMask(shipMasks[heading], shipColors, sx, sy);
 
     // salvage pickup ghost above the ship
-    if (view.cue && view.cue.kind === "salvage") {
-      drawSalvageCue(view.cue);
+    if (frame.cue && frame.cue.kind === "salvage") {
+      drawSalvageCue(frame.cue);
     }
 
     // HUD bar
-    var layout = hudLayout(view);
+    var layout = hudLayout(world, frame);
     lastHud = layout;
     ctx.fillStyle = hudColors.bg;
-    ctx.fillRect(0, layout.barY, view.width, layout.hudH);
+    ctx.fillRect(0, layout.barY, world.width, layout.hudH);
     ctx.fillStyle = hudColors.border;
-    ctx.fillRect(0, layout.barY, view.width, 1);
+    ctx.fillRect(0, layout.barY, world.width, 1);
 
-    if (view.dialogue) {
+    if (frame.dialogue) {
       lastMenu = null;
-      drawDialogueBox(view, layout);
+      drawDialogueBox(world, frame, layout);
       if (lastScreen) {
-        drawScreen(view);
+        drawScreen(world, frame);
       }
       return;
     }
 
     var topY = layout.topY;
     drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
-    drawGauge(layout.fuelGaugeX, topY, view.hud.fuel, view.hud.fuelFlash ? flashColor(hudColors.fuelFill, view.hud.flashProgress) : hudColors.fuelFill, layout.cells);
-    drawText(String(view.hud.fuel), layout.fuelValueX, topY, hudColors.text);
+    drawGauge(layout.fuelGaugeX, topY, frame.hud.fuel, frame.hud.fuelFlash ? flashColor(hudColors.fuelFill, frame.hud.flashProgress) : hudColors.fuelFill, layout.cells);
+    drawText(String(frame.hud.fuel), layout.fuelValueX, topY, hudColors.text);
 
     drawText("O2", layout.o2LabelX, topY, hudColors.text);
-    drawGauge(layout.o2GaugeX, topY, view.hud.oxygen, view.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, view.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
-    drawText(String(view.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
+    drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
+    drawText(String(frame.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
 
     drawText("TURN", layout.turnLabelX, topY, hudColors.text);
-    drawText(String(view.hud.turn), layout.turnValueX, topY, hudColors.text);
+    drawText(String(frame.hud.turn), layout.turnValueX, topY, hudColors.text);
 
     for (var i = 0; i < layout.buttons.length; i++) {
       drawButton(layout.buttons[i], buttonColors());
     }
 
     drawText("Q", layout.slotLabelX, layout.slotY + 1, hudColors.text);
-    for (var j = 0; j < view.hud.maxActions; j++) {
+    for (var j = 0; j < frame.hud.maxActions; j++) {
       var slotX = layout.slotStart + j * (layout.slotW + layout.slotGap);
-      var active = view.hud.activeSlot === j;
+      var active = frame.hud.activeSlot === j;
       ctx.fillStyle = active ? "#2a4a6a" : hudColors.gaugeEmpty;
       ctx.fillRect(slotX, layout.slotY, layout.slotW, layout.slotH);
       ctx.fillStyle = active ? hudColors.menuBorder : hudColors.gaugeBorder;
@@ -1148,7 +1191,7 @@
       ctx.fillRect(slotX, layout.slotY + layout.slotH - 1, layout.slotW, 1);
       ctx.fillRect(slotX, layout.slotY, 1, layout.slotH);
       ctx.fillRect(slotX + layout.slotW - 1, layout.slotY, 1, layout.slotH);
-      var label = view.hud.queue[j];
+      var label = frame.hud.queue[j];
       if (label) {
         var lw = textWidth(label);
         drawText(
@@ -1160,14 +1203,14 @@
       }
     }
 
-    if (view.hud.status) {
+    if (frame.hud.status) {
       var statusColor =
-        view.hud.status === "DOCKED" ? hudColors.statusWon : hudColors.statusLost;
-      drawText(view.hud.status, layout.statusX, layout.slotY + 1, statusColor);
+        frame.hud.status === "DOCKED" ? hudColors.statusWon : hudColors.statusLost;
+      drawText(frame.hud.status, layout.statusX, layout.slotY + 1, statusColor);
     }
 
     // Tile action menu
-    var menu = menuLayout(view, layout);
+    var menu = menuLayout(world, frame, layout);
     lastMenu = menu;
     if (menu) {
       ctx.fillStyle = hudColors.menuBg;
@@ -1183,7 +1226,7 @@
     }
 
     if (lastScreen) {
-      drawScreen(view);
+      drawScreen(world, frame);
     }
   });
 })();

@@ -870,8 +870,8 @@ navigationTests =
                         drawView next
                 in
                 Expect.all
-                    [ \_ -> Expect.equal ( True, True ) ( next.interactive, not (List.isEmpty view.borders) )
-                    , \_ -> Expect.equal ( True, Nothing ) ( not (List.isEmpty view.queuePath), next.menu )
+                    [ \_ -> Expect.equal ( True, True ) ( next.interactive, not (List.isEmpty view.frame.borders) )
+                    , \_ -> Expect.equal ( True, Nothing ) ( not (List.isEmpty view.frame.queuePath), next.menu )
                     ]
                     ()
         , test "undo removes one appended step" <|
@@ -921,7 +921,7 @@ navigationTests =
                     ( afterTap.queue
                     , List.any
                         (\a -> { col = a.col, row = a.row } == worldToViewport afterTap target)
-                        preview.queuePath
+                        preview.frame.queuePath
                     )
         , test "reachable area is shown as an outline only" <|
             \_ ->
@@ -939,7 +939,7 @@ navigationTests =
                                     == worldToViewport on coord
                                     && b.side == side
                             )
-                            preview.borders
+                            preview.frame.borders
                 in
                 Expect.equal ( True, False, False )
                     ( hasBorder { x = 0, y = -maxActions } "top"
@@ -963,7 +963,7 @@ navigationTests =
                                     == worldToViewport on coord
                                     && b.side == side
                             )
-                            preview.borders
+                            preview.frame.borders
                 in
                 Expect.equal ( False, False, True )
                     ( hasBorder { x = 0, y = 0 } "right"
@@ -985,7 +985,7 @@ navigationTests =
                     preview =
                         drawView committed
                 in
-                Expect.equal [ "E", "E" ] (List.map .dir preview.queuePath)
+                Expect.equal [ "E", "E" ] (List.map .dir preview.frame.queuePath)
         , test "hover arrows point from the queue end and seam directions match" <|
             \_ ->
                 let
@@ -996,20 +996,25 @@ navigationTests =
                         drawView on
                 in
                 Expect.equal ( [ "E" ], [ "S" ] )
-                    ( List.map .dir preview.queuePath, List.map .dir preview.hoverPath )
+                    ( List.map .dir preview.frame.queuePath, List.map .dir preview.frame.hoverPath )
         , test "rock variant is stable when the camera shifts" <|
             \_ ->
                 let
                     variantAt model worldCoord =
-                        List.filterMap
-                            (\t ->
-                                if { col = t.col, row = t.row } == worldToViewport model worldCoord then
-                                    Just t.variant
+                        let
+                            view =
+                                drawView model
 
-                                else
-                                    Nothing
-                            )
-                            (drawView model).tiles
+                            ( cols, rows ) =
+                                gridSize model.viewport
+
+                            tiles =
+                                view.world.tiles
+
+                            variantAtVp vp =
+                                String.toInt (String.slice ((vp.row * cols + vp.col) * 2 + 1) ((vp.row * cols + vp.col) * 2 + 2) tiles)
+                        in
+                        variantAtVp (worldToViewport model worldCoord)
 
                     shifted =
                         { base | camera = { x = 2, y = -1 } }
@@ -1035,8 +1040,8 @@ navigationTests =
                 in
                 Expect.equal
                     ( 2, 0 )
-                    ( List.length preview.queuePath
-                    , List.length preview.hoverPath
+                    ( List.length preview.frame.queuePath
+                    , List.length preview.frame.hoverPath
                     )
         , test "hovering a reachable tile previews the extra path" <|
             \_ ->
@@ -1051,10 +1056,10 @@ navigationTests =
                         worldToViewport on { x = 2, y = 0 }
                 in
                 Expect.equal ( 2, True )
-                    ( List.length preview.hoverPath
+                    ( List.length preview.frame.hoverPath
                     , List.any
                         (\a -> { col = a.col, row = a.row } == targetVp)
-                        preview.hoverPath
+                        preview.frame.hoverPath
                     )
         , test "hovering beyond the radius shows only a target marker" <|
             \_ ->
@@ -1069,7 +1074,7 @@ navigationTests =
                         drawView on
                 in
                 Expect.equal ( 0, Just (worldToViewport on { x = 2 * maxActions, y = 0 }) )
-                    ( List.length preview.hoverPath, preview.target )
+                    ( List.length preview.frame.hoverPath, preview.frame.target )
         , test "hover sets and clears the hovered tile only in interactive mode" <|
             \_ ->
                 let
@@ -1416,7 +1421,7 @@ layoutTests =
                         gridSize base.viewport
                 in
                 Expect.equal ( cols * tileSize, rows * tileSize + hudHeight base.viewport, pixelScale base.viewport )
-                    ( view.width, view.height, view.scale )
+                    ( view.world.width, view.world.height, view.frame.scale )
         , test "narrow viewports use a coarser scale and a taller HUD" <|
             \_ ->
                 let
@@ -1427,7 +1432,27 @@ layoutTests =
                         gridSize phone.viewport
                 in
                 Expect.equal ( ( 2, 88 ), ( cols * tileSize, rows * tileSize + 88 ) )
-                    ( ( view.scale, view.hudHeight ), ( view.width, view.height ) )
+                    ( ( view.frame.scale, view.frame.hudHeight ), ( view.world.width, view.world.height ) )
+        , test "tile string is two chars per visible tile and encodes known tiles" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+
+                    ( cols, rows ) =
+                        gridSize base.viewport
+
+                    at c =
+                        String.slice (2 * (c.row * cols + c.col)) (2 * (c.row * cols + c.col) + 2) view.world.tiles
+                in
+                Expect.equal ( 2 * cols * rows, "10" )
+                    ( String.length view.world.tiles, at (worldToViewport base startCoord) )
+        , test "opaque screens send no tile string" <|
+            \_ ->
+                Expect.equal ( "", "" )
+                    ( (drawView initialModel).world.tiles
+                    , (drawView { base | screen = ScreenHelp }).world.tiles
+                    )
         ]
 
 
@@ -1454,18 +1479,18 @@ hudTests =
                         drawView base
                 in
                 Expect.equal ( startFuel, startOxygen, ( 0, "" ) )
-                    ( view.hud.fuel, view.hud.oxygen, ( view.hud.turn, view.hud.status ) )
+                    ( view.frame.hud.fuel, view.frame.hud.oxygen, ( view.frame.hud.turn, view.frame.hud.status ) )
         , test "HUD shows end status" <|
             \_ ->
                 Expect.equal ( "DOCKED", "GAME OVER" )
-                    ( (drawView { base | status = Won }).hud.status
-                    , (drawView { base | status = Lost }).hud.status
+                    ( (drawView { base | status = Won }).frame.hud.status
+                    , (drawView { base | status = Lost }).frame.hud.status
                     )
         , test "action buttons are disabled when the queue is full" <|
             \_ ->
                 Expect.equal ( True, False )
-                    ( List.all .enabled (drawView base).hud.actions
-                    , List.all .enabled (drawView full).hud.actions
+                    ( List.all .enabled (drawView base).frame.hud.actions
+                    , List.all .enabled (drawView full).frame.hud.actions
                     )
         , test "action buttons and submit are disabled after the game ends" <|
             \_ ->
@@ -1474,21 +1499,21 @@ hudTests =
                         drawView { base | status = Lost, queue = [ North ] }
                 in
                 Expect.equal ( False, False, False )
-                    ( List.all .enabled view.hud.actions, view.hud.undoEnabled, view.hud.submitEnabled )
+                    ( List.all .enabled view.frame.hud.actions, view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
         , test "undo is disabled on an empty queue" <|
             \_ ->
                 Expect.equal ( False, True )
-                    ( (drawView base).hud.undoEnabled
-                    , (drawView { base | queue = [ North ] }).hud.undoEnabled
+                    ( (drawView base).frame.hud.undoEnabled
+                    , (drawView { base | queue = [ North ] }).frame.hud.undoEnabled
                     )        , test "HUD queue carries action labels" <|
             \_ ->
                 Expect.equal [ "N", "E", "Scan" ]
-                    (drawView { base | queue = [ North, East, Scan ] }).hud.queue
+                    (drawView { base | queue = [ North, East, Scan ] }).frame.hud.queue
         , test "menu payload anchors at the viewport tile and lists options" <|
             \_ ->
                 let
                     menu =
-                        (drawView openMenu).menu
+                        (drawView openMenu).frame.menu
 
                     options m =
                         Maybe.map (\v -> List.map (\o -> ( o.label, o.enabled )) v.options) m
@@ -1500,11 +1525,11 @@ hudTests =
                     )
                     ( Maybe.map .anchor menu
                     , options menu
-                    , options (drawView { openMenu | queue = List.repeat maxActions North, menu = Just { x = 0, y = -maxActions } }).menu
+                    , options (drawView { openMenu | queue = List.repeat maxActions North, menu = Just { x = 0, y = -maxActions } }).frame.menu
                     )
         , test "menu payload is absent outside interactive mode" <|
             \_ ->
-                Expect.equal Nothing (drawView { openMenu | interactive = False }).menu
+                Expect.equal Nothing (drawView { openMenu | interactive = False }).frame.menu
         , test "HUD action labels route to the existing messages" <|
             \_ ->
                 let
@@ -1573,7 +1598,7 @@ runUntil pred model =
 
 cueKind : Model -> Maybe String
 cueKind model =
-    Maybe.map .kind (drawView model).cue
+    Maybe.map .kind (drawView model).frame.cue
 
 
 cameraTests : Test
@@ -1648,7 +1673,7 @@ cameraTests =
                         drawView one
                 in
                 Expect.equal ( Nothing, True )
-                    ( midPan.pan, partial.camFracY > 0 && partial.camFracY < 1 )
+                    ( midPan.pan, partial.world.camFracY > 0 && partial.world.camFracY < 1 )
         , test "dead-zone margin is clamped on narrow viewports" <|
             \_ ->
                 let
@@ -1778,7 +1803,7 @@ executionTests =
                         drawView (submitted { base | queue = [ East ] })
                 in
                 Expect.equal ( False, False, False )
-                    ( List.all .enabled view.hud.actions, view.hud.undoEnabled, view.hud.submitEnabled )
+                    ( List.all .enabled view.frame.hud.actions, view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
         , test "phases run one action at a time then the tick" <|
             \_ ->
                 let
@@ -1864,13 +1889,13 @@ executionTests =
                         submitted { base | queue = [ East, Scan ] }
 
                     initial =
-                        (drawView started).hud
+                        (drawView started).frame.hud
 
                     scanStarted =
                         runUntil (\m -> Maybe.andThen .current m.exec == Just Scan) started
 
                     afterMove =
-                        (drawView scanStarted).hud
+                        (drawView scanStarted).frame.hud
                 in
                 Expect.equal ( [ "E", "Scan" ], [ "Scan" ], Just 0 )
                     ( initial.queue, afterMove.queue, initial.activeSlot )
@@ -1886,7 +1911,7 @@ executionTests =
                             |> drawView
                 in
                 Expect.equal ( False, True, Just "salvage" )
-                    ( salvageView.hud.fuelFlash, salvageView.hud.oxygenFlash, Maybe.map .kind salvageView.cue )
+                    ( salvageView.frame.hud.fuelFlash, salvageView.frame.hud.oxygenFlash, Maybe.map .kind salvageView.frame.cue )
         , test "salvage cue carries the collected resource" <|
             \_ ->
                 let
@@ -1897,6 +1922,7 @@ executionTests =
                     oxygenCue =
                         runUntil (\m -> cueKind m == Just "salvage") (submitted start)
                             |> drawView
+                            |> .frame
                             |> .cue
                             |> Maybe.map .resource
 
@@ -1907,6 +1933,7 @@ executionTests =
                         runUntil (\m -> cueKind m == Just "salvage")
                             (submitted { base | ship = { x = fuelStart.x - 1, y = fuelStart.y }, queue = [ East ] })
                             |> drawView
+                            |> .frame
                             |> .cue
                             |> Maybe.map .resource
                 in
@@ -1922,7 +1949,7 @@ executionTests =
                             |> drawView
                 in
                 Expect.equal ( True, True, Just "tick" )
-                    ( tickView.hud.fuelFlash, tickView.hud.oxygenFlash, Maybe.map .kind tickView.cue )
+                    ( tickView.frame.hud.fuelFlash, tickView.frame.hud.oxygenFlash, Maybe.map .kind tickView.frame.cue )
         , test "bump shows the bump cue" <|
             \_ ->
                 let
@@ -1937,7 +1964,7 @@ executionTests =
                         drawView bumped
                 in
                 Expect.equal ( Just "bump", Just (toFloat ((worldToViewport bumped { x = 0, y = -5 }).col * tileSize)) )
-                    ( Maybe.map .kind view.cue, Maybe.map .x view.cue )
+                    ( Maybe.map .kind view.frame.cue, Maybe.map .x view.frame.cue )
         , test "controls are re-enabled after execution" <|
             \_ ->
                 let
@@ -1951,9 +1978,9 @@ executionTests =
                         drawView (runExecution (submitted { base | fuel = 1 }))
                 in
                 Expect.equal ( True, ( False, True ), False )
-                    ( List.all .enabled view.hud.actions
-                    , ( view.hud.undoEnabled, view.hud.submitEnabled )
-                    , lost.hud.submitEnabled
+                    ( List.all .enabled view.frame.hud.actions
+                    , ( view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
+                    , lost.frame.hud.submitEnabled
                     )
         , test "move tweens the ship between tiles" <|
             \_ ->
@@ -1977,7 +2004,7 @@ executionTests =
                         toFloat (cols // 2) * toFloat tileSize
                 in
                 Expect.equal True
-                    (view.shipX > centreX && view.shipX < centreX + toFloat tileSize)
+                    (view.frame.shipX > centreX && view.frame.shipX < centreX + toFloat tileSize)
         , test "scan shows the scan cue" <|
             \_ ->
                 let
@@ -1997,7 +2024,7 @@ executionTests =
                         }
 
                     menu =
-                        (drawView offset).menu
+                        (drawView offset).frame.menu
                 in
                 Expect.equal ( Just (worldToViewport offset { x = 1, y = 0 }) ) (Maybe.map .anchor menu)
         , test "cues clear when the turn finishes" <|
@@ -2010,7 +2037,7 @@ executionTests =
                         drawView done
                 in
                 Expect.equal ( Nothing, Nothing, False )
-                    ( view.cue, view.target, view.executing )
+                    ( view.frame.cue, view.frame.target, view.frame.executing )
         ]
 
 
@@ -2060,7 +2087,7 @@ shipTests =
                     view =
                         drawView base
                 in
-                Expect.equal ( "E", False ) ( view.shipHeading, view.thrusting )
+                Expect.equal ( "E", False ) ( view.frame.shipHeading, view.frame.thrusting )
         , test "thrusters are on during a move and a bump" <|
             \_ ->
                 let
@@ -2077,7 +2104,7 @@ shipTests =
                         drawView (runUntil (\m -> cueKind m == Just "bump") bumpStarted)
                 in
                 Expect.equal ( ( "E", True ), ( "N", True ) )
-                    ( ( moving.shipHeading, moving.thrusting ), ( bumping.shipHeading, bumping.thrusting ) )
+                    ( ( moving.frame.shipHeading, moving.frame.thrusting ), ( bumping.frame.shipHeading, bumping.frame.thrusting ) )
         , test "thrusters are off during a scan" <|
             \_ ->
                 let
@@ -2087,7 +2114,7 @@ shipTests =
                     view =
                         drawView scanCue
                 in
-                Expect.equal False view.thrusting
+                Expect.equal False view.frame.thrusting
         ]
 
 
@@ -2125,7 +2152,7 @@ gameFlowTests =
             \_ ->
                 let
                     screen =
-                        (drawView initialModel).screen
+                        (drawView initialModel).frame.screen
                 in
                 Expect.equal
                     ( Just ( "title", "SPACE-A", [ "Start", "How to play" ] ) )
@@ -2166,7 +2193,7 @@ gameFlowTests =
             \_ ->
                 let
                     screen =
-                        (drawView (stepMsg (ScreenAction "How to play") initialModel)).screen
+                        (drawView (stepMsg (ScreenAction "How to play") initialModel)).frame.screen
                 in
                 Expect.equal
                     ( Just ( "help", [ "Back" ], True ) )
@@ -2207,7 +2234,7 @@ gameFlowTests =
                         runUntilExecEnd started
 
                     screen =
-                        (drawView done).screen
+                        (drawView done).frame.screen
                 in
                 Expect.equal
                     ( ScreenPlaying, ScreenResult )
@@ -2219,7 +2246,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit winRun)
 
                     screen =
-                        (drawView done).screen
+                        (drawView done).frame.screen
                 in
                 Expect.equal
                     ( Won, Just ( "result", "DOCKED" ) )
@@ -2231,7 +2258,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit winRun)
 
                     screen =
-                        (drawView done).screen
+                        (drawView done).frame.screen
                 in
                 Expect.equal
                     ( Just "TURNS TAKEN 1", Just [ "Play again", "Title" ] )
@@ -2245,7 +2272,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit loseRun)
                 in
                 Expect.equal ( ScreenResult, Lost, Just "GAME OVER" )
-                    ( done.screen, done.status, Maybe.map .title (drawView done).screen )
+                    ( done.screen, done.status, Maybe.map .title (drawView done).frame.screen )
         , test "Play again requests a new seed" <|
             \_ ->
                 let
@@ -2279,14 +2306,14 @@ gameFlowTests =
                     titled =
                         stepMsg (ScreenAction "Title") finished
                 in
-                Expect.equal ( ScreenTitle, Just "title" ) ( titled.screen, Maybe.map .kind (drawView titled).screen )
+                Expect.equal ( ScreenTitle, Just "title" ) ( titled.screen, Maybe.map .kind (drawView titled).frame.screen )
         , test "the playing screen has no screen payload and keeps the HUD" <|
             \_ ->
                 let
                     view =
                         drawView base
                 in
-                Expect.equal ( Nothing, "", startFuel ) ( view.screen, view.hud.status, view.hud.fuel )
+                Expect.equal ( Nothing, "", startFuel ) ( view.frame.screen, view.frame.hud.status, view.frame.hud.fuel )
         ]
 
 
@@ -2467,15 +2494,15 @@ dialogueTests =
                         drawView started
                 in
                 Expect.equal ( True, True, True )
-                    ( view.dialogue /= Nothing, view.animating, view.menu == Nothing )
+                    ( view.frame.dialogue /= Nothing, view.frame.animating, view.frame.menu == Nothing )
         , test "drawView reports revealed count and completion" <|
             \_ ->
                 let
                     early =
-                        (drawView (revealFrames 5 started)).dialogue
+                        (drawView (revealFrames 5 started)).frame.dialogue
 
                     late =
-                        (drawView (revealFrames 80 started)).dialogue
+                        (drawView (revealFrames 80 started)).frame.dialogue
                 in
                 Expect.equal ( True, True )
                     ( Maybe.map .revealed early /= Just 0
@@ -2511,7 +2538,7 @@ dialogueTests =
                         stepMsg (SeedReceived 9) (stepMsg (ScreenAction "Play again") finished)
                 in
                 Expect.equal ( Nothing, True, ( True, True ) )
-                    ( (drawView initialModel).dialogue
+                    ( (drawView initialModel).frame.dialogue
                     , startedFromTitle.dialogue /= Nothing
                     , ( replay.dialogue /= Nothing, replay.dialogue /= finished.dialogue )
                     )
