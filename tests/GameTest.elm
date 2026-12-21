@@ -1182,7 +1182,7 @@ navigationTests =
                             (drawView model).tiles
 
                     shifted =
-                        { base | camera = { x = 2, y = -1 } }
+                        { base | camera = { x = 2, y = -1 }, camPos = { x = 2, y = -1 } }
 
                     coord =
                         { x = 0, y = 0 }
@@ -1725,7 +1725,7 @@ runExecution : Model -> Model
 runExecution model =
     let
         go m =
-            if m.exec /= Nothing || m.pan /= Nothing then
+            if m.exec /= Nothing || not (cameraSettled m) then
                 go (stepFrame (m.prevFrame + 16) m)
 
             else
@@ -1765,6 +1765,12 @@ cameraTests =
 
         east n =
             { base | ship = { x = n, y = 0 } }
+
+        atCamera c m =
+            { m | camera = c, camPos = { x = toFloat c.x, y = toFloat c.y }, camVel = { x = 0, y = 0 } }
+
+        crossing =
+            { base | ship = { x = 4, y = 0 }, queue = [ East ] }
     in
     describe "camera and dead zone"
         [ test "small moves keep the camera fixed" <|
@@ -1777,71 +1783,101 @@ cameraTests =
                         runExecution (update Submit moved |> Tuple.first)
                 in
                 Expect.equal base.camera done.camera
-        , test "crossing the margin starts a pan toward the ship" <|
+        , test "moves inside the four-tile margin keep the anchor fixed" <|
             \_ ->
                 let
                     moved =
-                        { base | queue = [ East, South, East, East ] }
+                        { base | ship = { x = 3, y = 0 }, queue = [ East ] }
 
+                    done =
+                        runExecution (update Submit moved |> Tuple.first)
+                in
+                Expect.equal ( { x = 0, y = 0 }, { x = 4, y = 0 } ) ( done.camera, done.ship )
+        , test "crossing the margin starts the camera following" <|
+            \_ ->
+                let
                     started =
-                        update Submit moved |> Tuple.first
+                        update Submit crossing |> Tuple.first
 
                     panning =
-                        runUntil (\m -> m.pan /= Nothing) started
+                        runUntil (\m -> m.camera /= base.camera) started
                 in
-                Expect.equal (Just { x = 3, y = 1 }) (Maybe.map .to panning.pan)
-        , test "the pan reaches the ship-centred tile after its duration" <|
+                Expect.equal (Just { x = 5, y = 0 }) (Just panning.camera)
+        , test "the anchor updates during a move tween before the move lands" <|
             \_ ->
                 let
-                    moved =
-                        { base | queue = [ East, South, East, East ] }
-
                     started =
-                        update Submit moved |> Tuple.first
+                        update Submit crossing |> Tuple.first
+
+                    during =
+                        runUntil (\m -> m.camera == { x = 5, y = 0 }) started
+
+                    moving =
+                        Maybe.map (\e -> e.elapsed < moveDuration) during.exec |> Maybe.withDefault False
+                in
+                Expect.equal True (moving && during.exec /= Nothing)
+        , test "the follow reaches the ship-centred tile and settles" <|
+            \_ ->
+                let
+                    started =
+                        update Submit crossing |> Tuple.first
 
                     done =
                         runExecution started
                 in
-                Expect.equal ( { x = 3, y = 1 }, Nothing ) ( done.camera, done.pan )
-        , test "the pan is smooth and does not snap" <|
+                Expect.all
+                    [ \m -> Expect.equal ( { x = 5, y = 0 }, { x = 5, y = 0 }, { x = 0, y = 0 } ) ( m.camera, m.camPos, m.camVel )
+                    , \m -> Expect.equal True (cameraSettled m)
+                    ]
+                    done
+        , test "the follow is smooth and does not snap" <|
             \_ ->
                 let
-                    moved =
-                        { base | queue = [ East, South, East, East ] }
-
                     started =
-                        update Submit moved |> Tuple.first
+                        update Submit crossing |> Tuple.first
 
                     panning =
-                        runUntil (\m -> m.pan /= Nothing) started
+                        runUntil (\m -> m.camera /= base.camera) started
 
-                    midPan =
-                        runUntil (\m -> m.pan == Nothing) panning
+                    stepOnce m =
+                        stepFrame (m.prevFrame + 16) m
+
+                    one =
+                        stepOnce panning
+
+                    two =
+                        stepOnce one
+
+                    three =
+                        stepOnce two
 
                     partial =
-                        let
-                            stepOnce m =
-                                stepFrame (m.prevFrame + 16) m
-
-                            one =
-                                panning |> stepOnce |> stepOnce |> stepOnce
-                        in
-                        drawView one
+                        drawView three
                 in
-                Expect.equal ( Nothing, True )
-                    ( midPan.pan, partial.camFracY > 0 && partial.camFracY < 1 )
-        , test "dead-zone margin is clamped on narrow viewports" <|
+                Expect.equal ( True, True, True )
+                    ( three.camPos.x > panning.camPos.x
+                    , three.camPos.x < 5
+                    , partial.camFracX /= 0
+                    )
+        , test "the camera is not animating once settled" <|
+            \_ ->
+                let
+                    done =
+                        runExecution (update Submit crossing |> Tuple.first)
+                in
+                Expect.equal ( False, True ) ( (drawView done).animating, isIdleFrame (Frame 16) done done )
+        , test "dead-zone margin is four tiles and clamped on narrow viewports" <|
             \_ ->
                 let
                     tiny =
                         { base | viewport = { width = 0, height = 0 } }
                 in
-                Expect.equal ( 0, 0 ) (deadZoneMargin tiny)
+                Expect.equal ( ( 4, 4 ), ( 0, 0 ) ) ( deadZoneMargin base, deadZoneMargin tiny )
         , test "viewport and world coordinates round-trip with a camera offset" <|
             \_ ->
                 let
                     offset =
-                        { base | camera = { x = 4, y = -2 } }
+                        atCamera { x = 4, y = -2 } base
 
                     ( cols, rows ) =
                         gridSize offset.viewport
@@ -1859,7 +1895,7 @@ cameraTests =
             \_ ->
                 let
                     offset =
-                        { base | camera = { x = 4, y = 0 }, interactive = True }
+                        atCamera { x = 4, y = 0 } { base | interactive = True }
 
                     vp =
                         worldToViewport offset { x = 5, y = 0 }
@@ -1869,7 +1905,7 @@ cameraTests =
             \_ ->
                 let
                     offset =
-                        { base | ship = { x = 3, y = 0 }, camera = { x = 1, y = 0 } }
+                        atCamera { x = 1, y = 0 } { base | ship = { x = 3, y = 0 } }
 
                     ( cols, rows ) =
                         gridSize offset.viewport
@@ -2172,6 +2208,7 @@ executionTests =
                     offset =
                         { base
                             | camera = { x = 4, y = 0 }
+                            , camPos = { x = 4, y = 0 }
                             , interactive = True
                             , queue = [ East ]
                             , menu = Just { x = 1, y = 0 }
@@ -2284,7 +2321,7 @@ gameFlowTests =
         runUntilExecEnd m =
             let
                 go x =
-                    if x.exec /= Nothing || x.pan /= Nothing then
+                    if x.exec /= Nothing || not (cameraSettled x) then
                         go (stepFrame (x.prevFrame + 16) x)
 
                     else
@@ -2511,7 +2548,7 @@ dialogueTests =
         runUntilExecEnd m =
             let
                 go x =
-                    if x.exec /= Nothing || x.pan /= Nothing then
+                    if x.exec /= Nothing || not (cameraSettled x) then
                         go (stepFrame (x.prevFrame + 16) x)
 
                     else
