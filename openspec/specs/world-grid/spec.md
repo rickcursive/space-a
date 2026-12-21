@@ -36,8 +36,62 @@ Each tile SHALL resolve to exactly one kind: empty space, debris, salvage (fuel 
 - **THEN** its kind is one of empty, debris, salvage, or station
 
 ### Requirement: Station placement
-The station SHALL be generated at a fixed offset from the ship's starting position and SHALL be the same coordinate for every seed.
+The station SHALL be generated at a fixed offset of 16 tiles east of the ship's starting position and SHALL be the same coordinate for every seed.
 
 #### Scenario: Station beside the start
 - **WHEN** a world is generated
-- **THEN** the station exists at its fixed offset from the ship's starting tile
+- **THEN** the station exists 16 tiles east of the ship's starting tile and is the same coordinate for every seed
+
+### Requirement: Guaranteed corridor from start to station
+For every seed, the generated world SHALL contain a simple cardinal path of
+non-blocking tiles (the station corridor) connecting the ship's starting tile
+to the station tile. No blocking tile kind, present or future, SHALL be
+generated on the corridor. The guarantee SHALL hold for any station distance
+and offset, and the corridor SHALL be derived from the seed and the start and
+station coordinates only.
+
+#### Scenario: Every seed connects start to station
+- **WHEN** a world is generated for any seed
+- **THEN** a cardinal path of non-blocking tiles exists from the starting tile
+  to the station tile
+
+#### Scenario: Station is never surrounded
+- **WHEN** a world is generated for any seed
+- **THEN** at least one neighbour of the station tile is non-blocking and
+  connected to the starting tile
+
+#### Scenario: Start is never boxed in
+- **WHEN** a world is generated for any seed
+- **THEN** the starting tile can reach the station tile without crossing a
+  blocking tile
+
+#### Scenario: Guarantee scales with distance
+- **WHEN** the station is placed far from the starting tile
+- **THEN** a non-blocking corridor still connects start and station, and
+  non-corridor tiles keep their seeded tile kinds
+
+### Requirement: Corridor salvage supports a full-pace crossing
+Fuel and oxygen salvage SHALL be placed along the corridor so that a ship
+following the corridor at the full action limit per turn reaches the station
+before either resource reaches zero, for any corridor length and any resource
+amounts. Salvage outside the corridor SHALL keep its seeded placement.
+
+#### Scenario: Short corridor needs no scheduled salvage
+- **WHEN** the corridor length is short enough to cross with the starting
+  resources
+- **THEN** no scheduled salvage is forced onto the corridor
+
+#### Scenario: Long corridor is refilled on the way
+- **WHEN** the corridor is longer than the starting resources can cover
+- **THEN** fuel and oxygen salvage are placed on corridor tiles before each
+  resource would reach zero, and following the corridor at full pace collects
+  them in time
+
+#### Scenario: Full-pace corridor crossing wins
+- **WHEN** a ship moves along the corridor at the full action limit per turn
+- **THEN** it docks at the station and the game is won before fuel or oxygen
+  reaches zero
+
+#### Scenario: Station tile is never a salvage pickup
+- **WHEN** a scheduled salvage position coincides with the station tile
+- **THEN** no salvage is placed there and the corridor crossing still wins

@@ -223,7 +223,7 @@ startCoord =
 
 stationOffset : Coord
 stationOffset =
-    { x = 3, y = 0 }
+    { x = 16, y = 0 }
 
 
 stationCoord : Coord
@@ -259,20 +259,368 @@ tileAt seed c =
     else if c == startCoord then
         Empty
 
+    else if not (inCorridorBox c) then
+        seededTile seed c
+
     else
-        case modBy 100 (hash seed c.x c.y) of
-            n ->
-                if n < 15 then
-                    Debris
+        tileAtWith (corridor seed) seed c
 
-                else if n < 20 then
-                    Salvage Fuel
 
-                else if n < 25 then
-                    Salvage Oxygen
+tileAtWith : List Coord -> Seed -> Coord -> Tile
+tileAtWith path seed c =
+    if c == stationCoord then
+        Station
 
-                else
-                    Empty
+    else if c == startCoord then
+        Empty
+
+    else
+        case corridorIndexIn path c of
+            Just p ->
+                corridorTile (max 0 (List.length path - 1)) seed c p
+
+            Nothing ->
+                seededTile seed c
+
+
+corridorTile : Int -> Seed -> Coord -> Int -> Tile
+corridorTile length seed c p =
+    case scheduledAt length p of
+        Just resource ->
+            Salvage resource
+
+        Nothing ->
+            let
+                t =
+                    seededTile seed c
+            in
+            if blocksMovement t then
+                Empty
+
+            else
+                t
+
+
+seededTile : Seed -> Coord -> Tile
+seededTile seed c =
+    case modBy 100 (hash seed c.x c.y) of
+        n ->
+            if n < 15 then
+                Debris
+
+            else if n < 20 then
+                Salvage Fuel
+
+            else if n < 25 then
+                Salvage Oxygen
+
+            else
+                Empty
+
+
+blocksMovement : Tile -> Bool
+blocksMovement tile =
+    case tile of
+        Debris ->
+            True
+
+        _ ->
+            False
+
+
+dirStep : Int -> Int
+dirStep n =
+    if n > 0 then
+        1
+
+    else if n < 0 then
+        -1
+
+    else
+        0
+
+
+corridorMarginBetween : Coord -> Coord -> Int
+corridorMarginBetween start station =
+    let
+        dx =
+            abs (station.x - start.x)
+
+        dy =
+            abs (station.y - start.y)
+    in
+    max 2 ((dx + dy) // 2)
+
+
+inCorridorBoxBetween : Coord -> Coord -> Coord -> Bool
+inCorridorBoxBetween start station c =
+    let
+        m =
+            corridorMarginBetween start station
+
+        minX =
+            min start.x station.x - m
+
+        maxX =
+            max start.x station.x + m
+
+        minY =
+            min start.y station.y - m
+
+        maxY =
+            max start.y station.y + m
+    in
+    c.x >= minX && c.x <= maxX && c.y >= minY && c.y <= maxY
+
+
+inCorridorBox : Coord -> Bool
+inCorridorBox c =
+    inCorridorBoxBetween startCoord stationCoord c
+
+
+maxWalkStepsBetween : Coord -> Coord -> Int
+maxWalkStepsBetween start station =
+    let
+        dx =
+            abs (station.x - start.x)
+
+        dy =
+            abs (station.y - start.y)
+    in
+    3 * (dx + dy) + 12
+
+
+walkNodeBudget : Int
+walkNodeBudget =
+    600
+
+
+walkRetries : Int
+walkRetries =
+    4
+
+
+walkCandidates : Coord -> Coord -> Coord -> Set ( Int, Int ) -> List Coord
+walkCandidates start station pos visited =
+    List.filter
+        (\n -> inCorridorBoxBetween start station n && not (Set.member (key n) visited))
+        (List.map (add pos) cardinalDeltas)
+
+
+orderedWalkCandidates : Coord -> Coord -> Seed -> Int -> Coord -> Set ( Int, Int ) -> List Coord
+orderedWalkCandidates start station seed nodesUsed pos visited =
+    let
+        candidates =
+            walkCandidates start station pos visited
+
+        distance c =
+            abs (c.x - station.x) + abs (c.y - station.y)
+
+        sorted =
+            List.sortBy distance candidates
+    in
+    if modBy 100 (hash seed (nodesUsed + 1) 31) < 50 then
+        sorted
+
+    else
+        case sorted of
+            [] ->
+                []
+
+            _ ->
+                let
+                    index =
+                        modBy (List.length sorted) (hash seed (nodesUsed + 5) 17)
+                in
+                List.drop index sorted ++ List.take index sorted
+
+
+walkDfs : Coord -> Coord -> Seed -> Coord -> List Coord -> Set ( Int, Int ) -> Int -> Int -> ( Maybe (List Coord), Int )
+walkDfs start station seed pos path visited depth nodesLeft =
+    if pos == station then
+        ( Just (List.reverse path), nodesLeft )
+
+    else if nodesLeft <= 0 || depth >= maxWalkStepsBetween start station then
+        ( Nothing, max 0 nodesLeft )
+
+    else
+        let
+            nodesUsed =
+                walkNodeBudget - nodesLeft
+
+            candidates =
+                orderedWalkCandidates start station seed nodesUsed pos visited
+
+            try cands remaining =
+                case cands of
+                    [] ->
+                        ( Nothing, remaining )
+
+                    next :: rest ->
+                        if remaining <= 0 then
+                            ( Nothing, 0 )
+
+                        else
+                            let
+                                ( result, after ) =
+                                    walkDfs start station seed next (next :: path) (Set.insert (key next) visited) (depth + 1) (remaining - 1)
+                            in
+                            case result of
+                                Just found ->
+                                    ( Just found, after )
+
+                                Nothing ->
+                                    try rest after
+        in
+        try candidates (nodesLeft - 1)
+
+
+walkAttempt : Coord -> Coord -> Seed -> Int -> Maybe (List Coord)
+walkAttempt start station seed attempt =
+    let
+        attemptSeed =
+            seed + attempt * 7919
+
+        ( result, _ ) =
+            walkDfs start station attemptSeed start [ start ] (Set.singleton (key start)) 0 walkNodeBudget
+    in
+    result
+
+
+walkCorridorBetween : Coord -> Coord -> Seed -> Maybe (List Coord)
+walkCorridorBetween start station seed =
+    let
+        tryAttempt attempt =
+            if attempt > walkRetries then
+                Nothing
+
+            else
+                case walkAttempt start station seed attempt of
+                    Just path ->
+                        Just path
+
+                    Nothing ->
+                        tryAttempt (attempt + 1)
+    in
+    tryAttempt 0
+
+
+straightLegTiles : Coord -> Coord -> List Coord
+straightLegTiles a b =
+    let
+        sx =
+            dirStep (b.x - a.x)
+
+        sy =
+            dirStep (b.y - a.y)
+
+        horizontal =
+            if sx == 0 then
+                []
+
+            else
+                List.map (\i -> { x = a.x + i * sx, y = a.y }) (List.range 1 (abs (b.x - a.x)))
+
+        vertical =
+            if sy == 0 then
+                []
+
+            else
+                List.map (\i -> { x = b.x, y = a.y + i * sy }) (List.range 1 (abs (b.y - a.y)))
+    in
+    horizontal ++ vertical
+
+
+straightCorridorBetween : Coord -> Coord -> List Coord
+straightCorridorBetween start station =
+    start :: straightLegTiles start station
+
+
+corridorBetween : Coord -> Coord -> Seed -> List Coord
+corridorBetween start station seed =
+    Maybe.withDefault (straightCorridorBetween start station) (walkCorridorBetween start station seed)
+
+
+corridor : Seed -> List Coord
+corridor seed =
+    corridorBetween startCoord stationCoord seed
+
+
+onCorridor : Seed -> Coord -> Bool
+onCorridor seed c =
+    inCorridorBox c && List.member c (corridor seed)
+
+
+corridorIndexIn : List Coord -> Coord -> Maybe Int
+corridorIndexIn path c =
+    if not (inCorridorBox c) then
+        Nothing
+
+    else
+        let
+            find i remaining =
+                case remaining of
+                    [] ->
+                        Nothing
+
+                    p :: rest ->
+                        if p == c then
+                            Just i
+
+                        else
+                            find (i + 1) rest
+        in
+        find 0 path
+
+
+corridorLength : Seed -> Int
+corridorLength seed =
+    max 0 (List.length (corridor seed) - 1)
+
+
+scheduledAt : Int -> Int -> Maybe Resource
+scheduledAt length p =
+    if p <= 0 || p >= length then
+        Nothing
+
+    else if maxActions >= 2 then
+        let
+            fuelTurn =
+                (p - 1) // maxActions + 1
+
+            oxygenTurn =
+                (p - 2) // maxActions + 1
+
+            isFuel =
+                modBy maxActions (p - 1) == 0 && fuelTurn >= startFuel && modBy salvageAmount (fuelTurn - startFuel) == 0
+
+            isOxygen =
+                p >= 2 && modBy maxActions (p - 2) == 0 && oxygenTurn >= startOxygen && modBy salvageAmount (oxygenTurn - startOxygen) == 0
+        in
+        if isFuel then
+            Just Fuel
+
+        else if isOxygen then
+            Just Oxygen
+
+        else
+            Nothing
+
+    else if p >= startOxygen - 1 && modBy salvageAmount (p - (startOxygen - 1)) == 0 then
+        Just Oxygen
+
+    else if p >= startFuel && modBy salvageAmount (p - startFuel) == 0 then
+        Just Fuel
+
+    else
+        Nothing
+
+
+corridorSalvage : Int -> List ( Int, Resource )
+corridorSalvage length =
+    List.filterMap
+        (\p -> Maybe.map (Tuple.pair p) (scheduledAt length p))
+        (List.range 1 (length - 1))
 
 
 -- MODEL
@@ -306,6 +654,7 @@ type alias Model =
     , pan : Maybe Pan
     , exec : Maybe Exec
     , prevFrame : Float
+    , corridorPath : List Coord
     }
 
 
@@ -429,6 +778,7 @@ init seed =
     , pan = Nothing
     , exec = Nothing
     , prevFrame = 0
+    , corridorPath = corridor seed
     }
 
 
@@ -530,27 +880,28 @@ moveWithEvents d model =
                 Empty
 
             else
-                tileAt model.seed target
+                tileAtWith model.corridorPath model.seed target
 
         moved =
             { model | ship = target, heading = heading, known = Set.insert (key target) model.known }
     in
-    case tile of
-        Debris ->
-            ( { model | heading = heading, known = Set.insert (key target) model.known }, [ Bumped target ] )
+    if blocksMovement tile then
+        ( { model | heading = heading, known = Set.insert (key target) model.known }, [ Bumped target ] )
 
-        Salvage Fuel ->
-            ( { moved | fuel = model.fuel + salvageAmount, collected = Set.insert (key target) model.collected }
-            , [ Moved model.ship target, Salvaged Fuel salvageAmount ]
-            )
+    else
+        case tile of
+            Salvage Fuel ->
+                ( { moved | fuel = model.fuel + salvageAmount, collected = Set.insert (key target) model.collected }
+                , [ Moved model.ship target, Salvaged Fuel salvageAmount ]
+                )
 
-        Salvage Oxygen ->
-            ( { moved | oxygen = model.oxygen + salvageAmount, collected = Set.insert (key target) model.collected }
-            , [ Moved model.ship target, Salvaged Oxygen salvageAmount ]
-            )
+            Salvage Oxygen ->
+                ( { moved | oxygen = model.oxygen + salvageAmount, collected = Set.insert (key target) model.collected }
+                , [ Moved model.ship target, Salvaged Oxygen salvageAmount ]
+                )
 
-        _ ->
-            ( moved, [ Moved model.ship target ] )
+            _ ->
+                ( moved, [ Moved model.ship target ] )
 
 
 step : Action -> Model -> Model
@@ -1146,7 +1497,7 @@ blocked : Model -> Coord -> Bool
 blocked model c =
     not (Set.member (key c) model.collected)
         && Set.member (key c) model.known
-        && tileAt model.seed c == Debris
+        && blocksMovement (tileAtWith model.corridorPath model.seed c)
 
 
 previewMove : Coord -> Model -> Model
@@ -1764,7 +2115,7 @@ tileViewAt model cols rows col row =
                 Empty
 
             else
-                tileAt model.seed c
+                tileAtWith model.corridorPath model.seed c
     in
     { col = col
     , row = row

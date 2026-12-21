@@ -50,6 +50,309 @@ worldGridTests =
         , test "coordinates are unique integer pairs" <|
             \_ ->
                 Expect.notEqual (key { x = 1, y = 2 }) (key { x = 2, y = 1 })
+        , test "blocksMovement is the single blocking predicate" <|
+            \_ ->
+                Expect.equal ( True, [ False, False, False, False ] )
+                    ( blocksMovement Debris
+                    , List.map blocksMovement [ Empty, Salvage Fuel, Salvage Oxygen, Station ]
+                    )
+        , test "corridor is a simple cardinal path from start to station" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 0, 1, 2, 3, 7, 37, 42, 80, 1581, 3906, 2733, 9999, -5 ]
+
+                    valid seed =
+                        let
+                            path =
+                                corridor seed
+
+                            stepsOk =
+                                List.all (\( a, b ) -> abs (b.x - a.x) + abs (b.y - a.y) == 1)
+                                    (List.map2 Tuple.pair path (List.drop 1 path))
+
+                            unique =
+                                let
+                                    fold c ( acc, dup ) =
+                                        if List.member (key c) acc then
+                                            ( acc, True )
+
+                                        else
+                                            ( key c :: acc, dup )
+
+                                    ( _, hasDup ) =
+                                        List.foldl fold ( [], False ) path
+                                in
+                                not hasDup
+                        in
+                        ( List.head path == Just startCoord, List.head (List.reverse path) == Just stationCoord )
+                            == ( True, True )
+                            && stepsOk
+                            && unique
+                            && List.all (\c -> onCorridor seed c) path
+                in
+                Expect.equal True (List.all valid seeds)
+        , test "corridor connects a far station at any offset" <|
+            \_ ->
+                let
+                    far =
+                        { x = 40, y = -17 }
+
+                    check seed =
+                        let
+                            path =
+                                corridorBetween startCoord far seed
+
+                            stepsOk =
+                                List.all (\( a, b ) -> abs (b.x - a.x) + abs (b.y - a.y) == 1)
+                                    (List.map2 Tuple.pair path (List.drop 1 path))
+
+                            unique =
+                                let
+                                    fold c ( acc, dup ) =
+                                        if List.member (key c) acc then
+                                            ( acc, True )
+
+                                        else
+                                            ( key c :: acc, dup )
+
+                                    ( _, hasDup ) =
+                                        List.foldl fold ( [], False ) path
+                                in
+                                not hasDup
+
+                            withinCap =
+                                List.length path - 1 <= maxWalkStepsBetween startCoord far
+                        in
+                        List.head path
+                            == Just startCoord
+                            && List.head (List.reverse path)
+                            == Just far
+                            && stepsOk
+                            && unique
+                            && withinCap
+                in
+                Expect.equal True (List.all check [ 0, 7, 37, 42, 1581 ])
+        , test "corridor tiles are never blocking and non-corridor tiles keep the seeded roll" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 37, 42, 80, 1581, 3906, 2733 ]
+
+                    corridorClear seed =
+                        let
+                            path =
+                                corridor seed
+                        in
+                        List.all (\c -> not (blocksMovement (tileAtWith path seed c))) path
+
+                    outsideUnchanged seed =
+                        let
+                            probe =
+                                { x = 1, y = 5 }
+
+                            inCorridor =
+                                onCorridor seed probe
+
+                            path =
+                                corridor seed
+                        in
+                        inCorridor || tileAtWith path seed probe == seededTile seed probe
+                in
+                Expect.equal True (List.all (\s -> corridorClear s && outsideUnchanged s) seeds)
+        , test "corridorSalvage schedules pickups only past the resource budget" <|
+            \_ ->
+                Expect.equal
+                    ( [], [], [ ( 29, Fuel ), ( 30, Oxygen ), ( 37, Fuel ), ( 38, Oxygen ) ] )
+                    ( corridorSalvage 16
+                    , corridorSalvage 29
+                    , corridorSalvage 40
+                    )
+        , test "scheduled salvage is forced on the corridor and never on the station tile" <|
+            \_ ->
+                let
+                    seed =
+                        37
+
+                    length =
+                        corridorLength seed
+
+                    scheduled =
+                        corridorSalvage length
+                in
+                Expect.all
+                    [ \_ -> Expect.equal Nothing (scheduledAt length length)
+                    , \_ -> Expect.equal (Just Fuel) (scheduledAt 40 29)
+                    , \_ -> Expect.equal (Just Oxygen) (scheduledAt 40 30)
+                    , \_ -> Expect.equal (Salvage Fuel) (corridorTile 40 seed { x = 0, y = 0 } 29)
+                    , \_ -> Expect.equal (Salvage Oxygen) (corridorTile 40 seed { x = 0, y = 0 } 30)
+                    , \_ -> Expect.equal (List.filter (\( p, _ ) -> p < length) (corridorSalvage 40)) scheduled
+                    ]
+                    ()
+        , test "a full-pace corridor crossing wins for any corridor length" <|
+            \_ ->
+                let
+                    wins length =
+                        let
+                            go pos fuel oxygen turns =
+                                if pos >= length then
+                                    True
+
+                                else if turns > 1000 then
+                                    False
+
+                                else
+                                    let
+                                        ( moved, fuelAfter, oxygenAfter ) =
+                                            List.foldl
+                                                (\( i, resource ) ( p, f, o ) ->
+                                                    let
+                                                        np =
+                                                            if p < length && i <= maxActions then
+                                                                p + 1
+
+                                                            else
+                                                                p
+                                                    in
+                                                    if np == p then
+                                                        ( p, f, o )
+
+                                                    else
+                                                        case scheduledAt length np of
+                                                            Just Fuel ->
+                                                                ( np, f + salvageAmount, o )
+
+                                                            Just Oxygen ->
+                                                                ( np, f, o + salvageAmount )
+
+                                                            Nothing ->
+                                                                ( np, f, o )
+                                                )
+                                                ( pos, fuel, oxygen )
+                                                (List.indexedMap Tuple.pair (List.repeat maxActions 0))
+                                                |> (\( p, f, o ) ->
+                                                        if p > pos then
+                                                            ( p, f - 1, o - 1 )
+
+                                                        else
+                                                            ( p, f, o )
+                                                   )
+                                    in
+                                    if moved >= length then
+                                        True
+
+                                    else if fuelAfter <= 0 || oxygenAfter <= 0 then
+                                        False
+
+                                    else
+                                        go moved fuelAfter oxygenAfter (turns + 1)
+                        in
+                        go 0 startFuel startOxygen 0
+                in
+                Expect.equal True
+                    (List.all wins [ 1, 2, 3, 16, 28, 29, 30, 31, 32, 40, 41, 100, 500 ])
+        , test "following the corridor through submit wins" <|
+            \_ ->
+                let
+                    walk seed =
+                        let
+                            path =
+                                corridor seed
+
+                            actionsFor =
+                                List.map2 (\a b -> movesBetween a b) path (List.drop 1 path)
+
+                            allMoves =
+                                List.filterMap identity actionsFor
+
+                            go m remaining =
+                                case List.filterMap identity (List.map2 (\i a -> if modBy maxActions i == 0 then Just a else Nothing) (List.range 0 (List.length remaining - 1)) remaining) of
+                                    [] ->
+                                        m
+
+                                    chunk ->
+                                        let
+                                            taken =
+                                                List.take maxActions remaining
+
+                                            rest =
+                                                List.drop maxActions remaining
+
+                                            next =
+                                                submit { m | queue = taken }
+                                        in
+                                        if next.status /= Playing then
+                                            next
+
+                                        else if rest == [] then
+                                            next
+
+                                        else
+                                            go next rest
+                        in
+                        if List.length allMoves /= List.length path - 1 then
+                            False
+
+                        else
+                            let
+                                done =
+                                    go (init seed) allMoves
+                            in
+                            done.status == Won && done.ship == stationCoord && done.fuel > 0 && done.oxygen > 0
+                in
+                Expect.equal True (List.all walk [ 37, 42, 80, 1581, 3906, 2733 ])
+        , test "every seed connects start to station" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 0, 1, 2, 3, 7, 37, 42, 80, 1581, 3906, 2733, 5029, 8957, 9999 ]
+
+                    reachable seed =
+                        let
+                            path =
+                                corridor seed
+
+                            step ( frontier, seen ) =
+                                let
+                                    next =
+                                        List.concatMap
+                                            (\c ->
+                                                List.filter
+                                                    (\n ->
+                                                        not (Set.member (key n) seen)
+                                                            && not (blocksMovement (tileAtWith path seed n))
+                                                            && abs n.x <= 40
+                                                            && abs n.y <= 40
+                                                    )
+                                                    (List.map (add c) cardinalDeltas)
+                                            )
+                                            frontier
+
+                                    newSeen =
+                                        List.foldl (\c acc -> Set.insert (key c) acc) seen next
+                                in
+                                ( next, newSeen )
+
+                            bfs frontier seen =
+                                if List.isEmpty frontier then
+                                    Set.member (key stationCoord) seen
+
+                                else if List.member stationCoord frontier then
+                                    True
+
+                                else
+                                    let
+                                        ( next, newSeen ) =
+                                            step ( frontier, seen )
+
+                                        allSeen =
+                                            List.foldl (\c acc -> Set.insert (key c) acc) seen frontier
+                                    in
+                                    bfs next allSeen
+                        in
+                        bfs [ startCoord ] (Set.fromList [ key startCoord ])
+                in
+                Expect.equal True (List.all reachable seeds)
         ]
 
 
@@ -448,7 +751,7 @@ navigationTests =
             \_ ->
                 let
                     on =
-                        { base | interactive = True, queue = [ South, East ] }
+                        { base | interactive = True, queue = [ East, South ] }
 
                     target =
                         { x = 2, y = 1 }
@@ -999,9 +1302,9 @@ navigationTests =
                     opened =
                         { base
                             | interactive = True
-                            , queue = [ East, East ]
-                            , hovered = Just { x = 2, y = 0 }
-                            , menu = Just { x = 2, y = 0 }
+                            , queue = [ East, South ]
+                            , hovered = Just { x = 1, y = 1 }
+                            , menu = Just { x = 1, y = 1 }
                         }
 
                     ( next, _ ) =
@@ -1010,7 +1313,7 @@ navigationTests =
                     finished =
                         runExecution next
                 in
-                Expect.equal ( { x = 2, y = 0 }, 1, ( False, Nothing ) )
+                Expect.equal ( { x = 1, y = 1 }, 1, ( False, Nothing ) )
                     ( finished.ship, finished.turn, ( finished.interactive, finished.menu ) )
         , test "Scan is disabled in the menu only when the queue is full" <|
             \_ ->
@@ -1296,9 +1599,8 @@ cameraTests =
         , test "crossing the margin starts a pan toward the ship" <|
             \_ ->
                 let
-                    -- seed 37: (0,1), (0,2) and (0,3) are passable
                     moved =
-                        { base | queue = [ South, South, South ] }
+                        { base | queue = [ East, South, East, East ] }
 
                     started =
                         update Submit moved |> Tuple.first
@@ -1306,12 +1608,12 @@ cameraTests =
                     panning =
                         runUntil (\m -> m.pan /= Nothing) started
                 in
-                Expect.equal (Just { x = 0, y = 3 }) (Maybe.map .to panning.pan)
+                Expect.equal (Just { x = 3, y = 1 }) (Maybe.map .to panning.pan)
         , test "the pan reaches the ship-centred tile after its duration" <|
             \_ ->
                 let
                     moved =
-                        { base | queue = [ South, South, South ] }
+                        { base | queue = [ East, South, East, East ] }
 
                     started =
                         update Submit moved |> Tuple.first
@@ -1319,12 +1621,12 @@ cameraTests =
                     done =
                         runExecution started
                 in
-                Expect.equal ( { x = 0, y = 3 }, Nothing ) ( done.camera, done.pan )
+                Expect.equal ( { x = 3, y = 1 }, Nothing ) ( done.camera, done.pan )
         , test "the pan is smooth and does not snap" <|
             \_ ->
                 let
                     moved =
-                        { base | queue = [ South, South, South ] }
+                        { base | queue = [ East, South, East, East ] }
 
                     started =
                         update Submit moved |> Tuple.first
@@ -1437,12 +1739,12 @@ executionTests =
         , test "salvage emits a Moved and a Salvaged event" <|
             \_ ->
                 let
-                    -- seed 37: (0,2) is oxygen salvage, (0,1) is empty
+                    -- seed 37: (7,0) is oxygen salvage on the corridor
                     ( _, events ) =
-                        stepWithEvents South { base | ship = { x = 0, y = 1 } }
+                        stepWithEvents East { base | ship = { x = 6, y = 0 } }
                 in
                 Expect.equal
-                    [ Moved { x = 0, y = 1 } { x = 0, y = 2 }, Salvaged Oxygen salvageAmount ]
+                    [ Moved { x = 6, y = 0 } { x = 7, y = 0 }, Salvaged Oxygen salvageAmount ]
                     events
         , test "Submit locks input and starts execution" <|
             \_ ->
@@ -1529,7 +1831,7 @@ executionTests =
             \_ ->
                 let
                     prepared =
-                        { base | queue = [ East, East, East, North ] }
+                        { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East, North ] }
 
                     sync =
                         submit prepared
@@ -1575,9 +1877,9 @@ executionTests =
         , test "salvage flashes the matching gauge" <|
             \_ ->
                 let
-                    -- seed 37: (0,1) -> (0,2) is oxygen salvage
+                    -- seed 37: (6,0) -> (7,0) is oxygen salvage on the corridor
                     start =
-                        { base | ship = { x = 0, y = 1 }, queue = [ South ] }
+                        { base | ship = { x = 6, y = 0 }, queue = [ East ] }
 
                     salvageView =
                         runUntil (\m -> cueKind m == Just "salvage") (submitted start)
@@ -1588,9 +1890,9 @@ executionTests =
         , test "salvage cue carries the collected resource" <|
             \_ ->
                 let
-                    -- seed 37: (0,1) -> (0,2) is oxygen salvage
+                    -- seed 37: (6,0) -> (7,0) is oxygen salvage on the corridor
                     start =
-                        { base | ship = { x = 0, y = 1 }, queue = [ South ] }
+                        { base | ship = { x = 6, y = 0 }, queue = [ East ] }
 
                     oxygenCue =
                         runUntil (\m -> cueKind m == Just "salvage") (submitted start)
@@ -1810,7 +2112,7 @@ gameFlowTests =
             go m
 
         winRun =
-            { base | queue = [ East, East, East ] }
+            { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
 
         loseRun =
             { base | fuel = 1, queue = [ East ] }
@@ -2219,8 +2521,11 @@ dialogueTests =
 firstClear : Seed -> Coord
 firstClear seed =
     let
+        path =
+            corridor seed
+
         clear c =
-            tileAt seed c == Empty && tileAt seed { x = c.x, y = c.y - 1 } == Empty && tileAt seed { x = c.x + 1, y = c.y - 1 } == Empty
+            tileAtWith path seed c == Empty && tileAtWith path seed { x = c.x, y = c.y - 1 } == Empty && tileAtWith path seed { x = c.x + 1, y = c.y - 1 } == Empty
 
         found =
             List.concatMap
@@ -2238,6 +2543,9 @@ firstClear seed =
 firstTile : Seed -> (Tile -> Bool) -> Coord
 firstTile seed matches =
     let
+        path =
+            corridor seed
+
         found =
             List.concatMap
                 (\y ->
@@ -2247,7 +2555,7 @@ firstTile seed matches =
                                 c =
                                     { x = x, y = y }
                             in
-                            if matches (tileAt seed c) then
+                            if matches (tileAtWith path seed c) then
                                 Just c
 
                             else
@@ -2275,6 +2583,10 @@ findDetour =
         candidates =
             List.concatMap
                 (\seed ->
+                    let
+                        path =
+                            corridor seed
+                    in
                     List.concatMap
                         (\y ->
                             List.concatMap
@@ -2290,13 +2602,13 @@ findDetour =
                                             { x = x + 2, y = y }
                                     in
                                     if
-                                        tileAt seed d == Debris
-                                            && tileAt seed left /= Station
-                                            && tileAt seed left /= Debris
-                                            && tileAt seed right /= Station
-                                            && tileAt seed right /= Debris
-                                            && tileAt seed { x = x + 1, y = y + 1 } == Empty
-                                            && tileAt seed { x = x + 1, y = y - 1 } == Empty
+                                        tileAtWith path seed d == Debris
+                                            && tileAtWith path seed left /= Station
+                                            && tileAtWith path seed left /= Debris
+                                            && tileAtWith path seed right /= Station
+                                            && tileAtWith path seed right /= Debris
+                                            && tileAtWith path seed { x = x + 1, y = y + 1 } == Empty
+                                            && tileAtWith path seed { x = x + 1, y = y - 1 } == Empty
                                     then
                                         [ { seed = seed, d = d, left = left, right = right } ]
 
