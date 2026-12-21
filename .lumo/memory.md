@@ -10,3 +10,4 @@ Notes Lumo Code keeps across sessions. Edit freely.
 - `.lumo/` (Lumo Code project memory) is tracked and may be committed, but always in its own separate commit — never mixed with code or docs changes.
 - After openspec-archive-change, commit code + synced main specs + archived change as one Conventional Commit (feat(...): ...) without waiting to be asked; archive guidance in openspec/config.yaml is advisory only.
 - Only run automated tests (devenv test / devenv shell --no-tui -- build); never verify manually with curl/grep against dev server or browser checks — user does manual browser checks themselves.
+- When merging a worktree branch into main, never `git add -A` — .worktrees/ contains nested git repos that get added as embedded repos (mode 160000). .worktrees/ is now gitignored; verify `git ls-files .worktrees` is empty after merges.
