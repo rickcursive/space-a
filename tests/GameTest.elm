@@ -50,6 +50,130 @@ worldGridTests =
         , test "coordinates are unique integer pairs" <|
             \_ ->
                 Expect.notEqual (key { x = 1, y = 2 }) (key { x = 2, y = 1 })
+        , test "ring holds exactly one canister and one oxygen" <|
+            \_ ->
+                let
+                    ring =
+                        [ { x = -1, y = -1 }
+                        , { x = 0, y = -1 }
+                        , { x = 1, y = -1 }
+                        , { x = -1, y = 0 }
+                        , { x = 1, y = 0 }
+                        , { x = -1, y = 1 }
+                        , { x = 0, y = 1 }
+                        , { x = 1, y = 1 }
+                        ]
+
+                    check seed =
+                        let
+                            tiles =
+                                List.map (tileAt seed) ring
+
+                            fuel =
+                                List.length (List.filter (\t -> t == Salvage Fuel) tiles)
+
+                            oxygen =
+                                List.length (List.filter (\t -> t == Salvage Oxygen) tiles)
+
+                            empty =
+                                List.length (List.filter (\t -> t == Empty) tiles)
+
+                            passable =
+                                List.all (\t -> not (blocksMovement t)) tiles
+                        in
+                        ( ( fuel, oxygen, empty ), passable ) == ( ( 1, 1, 6 ), True )
+                in
+                Expect.equal True (List.all check [ 0, 1, 2, 3, 7, 37, 42, 80, 1581, 3906, 2733, 9999, -5 ])
+        , test "ring salvage is seed-deterministic" <|
+            \_ ->
+                let
+                    ring =
+                        [ { x = -1, y = -1 }
+                        , { x = 0, y = -1 }
+                        , { x = 1, y = -1 }
+                        , { x = -1, y = 0 }
+                        , { x = 1, y = 0 }
+                        , { x = -1, y = 1 }
+                        , { x = 0, y = 1 }
+                        , { x = 1, y = 1 }
+                        ]
+
+                    check seed =
+                        let
+                            m =
+                                init seed
+
+                            modelRing =
+                                List.map (tileAtWith m.corridorPath m.seed) ring
+
+                            pureRing =
+                                List.map (tileAt seed) ring
+                        in
+                        modelRing == pureRing && pureRing == List.map (tileAt seed) ring
+                in
+                Expect.equal True (List.all check [ 0, 7, 37, 42, 1581, 3906, -5 ])
+        , test "different seeds may move the ring salvage" <|
+            \_ ->
+                let
+                    ring =
+                        [ { x = -1, y = -1 }
+                        , { x = 0, y = -1 }
+                        , { x = 1, y = -1 }
+                        , { x = -1, y = 0 }
+                        , { x = 1, y = 0 }
+                        , { x = -1, y = 1 }
+                        , { x = 0, y = 1 }
+                        , { x = 1, y = 1 }
+                        ]
+
+                    positions seed =
+                        List.filterMap
+                            (\( i, t ) ->
+                                if t == Salvage Fuel || t == Salvage Oxygen then
+                                    Just ( i, t )
+
+                                else
+                                    Nothing
+                            )
+                            (List.indexedMap Tuple.pair (List.map (tileAt seed) ring))
+                in
+                Expect.notEqual ( positions 37 ) ( positions 42 )
+        , test "ring salvage never collides with corridor salvage" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 37, 42, 80, 1581, 3906, 2733 ]
+
+                    ring =
+                        [ { x = -1, y = -1 }
+                        , { x = 0, y = -1 }
+                        , { x = 1, y = -1 }
+                        , { x = -1, y = 0 }
+                        , { x = 1, y = 0 }
+                        , { x = -1, y = 1 }
+                        , { x = 0, y = 1 }
+                        , { x = 1, y = 1 }
+                        ]
+
+                    check seed =
+                        let
+                            path =
+                                corridor seed
+
+                            scheduledInRing =
+                                List.filter
+                                    (\( p, _ ) ->
+                                        List.member (List.drop p path |> List.head) (List.map Just ring)
+                                    )
+                                    (corridorSalvage 40)
+
+                            ringTiles =
+                                List.map (tileAtWith path seed) ring
+                        in
+                        ( scheduledInRing, List.length (List.filter (\t -> t == Salvage Fuel) ringTiles), List.length (List.filter (\t -> t == Salvage Oxygen) ringTiles) )
+                            == ( [], 1, 1 )
+                in
+                Expect.equal True (List.all check seeds)
         , test "blocksMovement is the single blocking predicate" <|
             \_ ->
                 Expect.equal ( True, [ False, False, False, False ] )
@@ -370,6 +494,39 @@ fogTests =
         , test "far tile starts unseen" <|
             \_ ->
                 Expect.equal Unseen (visibility (init 42) { x = 0, y = 5 })
+        , test "ring is visited at run start" <|
+            \_ ->
+                let
+                    ring =
+                        [ { x = -1, y = -1 }
+                        , { x = 0, y = -1 }
+                        , { x = 1, y = -1 }
+                        , { x = -1, y = 0 }
+                        , { x = 1, y = 0 }
+                        , { x = -1, y = 1 }
+                        , { x = 0, y = 1 }
+                        , { x = 1, y = 1 }
+                        ]
+
+                    allVisited seed =
+                        List.all (\c -> visibility (init seed) c == Visited) ring
+                in
+                Expect.equal True (List.all allVisited [ 0, 1, 7, 37, 42, 1581 ])
+        , test "tiles outside the ring stay unseen at run start" <|
+            \_ ->
+                Expect.equal ( Unseen, Unseen, Unseen )
+                    ( visibility (init 42) { x = 2, y = 0 }
+                    , visibility (init 42) { x = 0, y = 2 }
+                    , visibility (init 42) { x = -2, y = 0 }
+                    )
+        , test "pre-scan costs no action" <|
+            \_ ->
+                let
+                    m =
+                        init 42
+                in
+                Expect.equal ( [], 0, maxActions )
+                    ( m.queue, m.turn, maxActions - List.length m.queue )
         , test "moving marks a tile visited" <|
             \_ ->
                 let
@@ -397,19 +554,22 @@ fogTests =
                     base =
                         init 42
 
+                    moved =
+                        { base | ship = { x = 5, y = 0 } }
+
                     m =
-                        submit { base | queue = [ Scan ] }
+                        submit { moved | queue = [ Scan ] }
 
                     ring =
                         List.filter (\c -> visibility m c == Visited)
-                            [ { x = -1, y = -1 }
-                            , { x = 0, y = -1 }
-                            , { x = 1, y = -1 }
-                            , { x = -1, y = 0 }
-                            , { x = 1, y = 0 }
-                            , { x = -1, y = 1 }
-                            , { x = 0, y = 1 }
-                            , { x = 1, y = 1 }
+                            [ { x = 4, y = -1 }
+                            , { x = 5, y = -1 }
+                            , { x = 6, y = -1 }
+                            , { x = 4, y = 0 }
+                            , { x = 6, y = 0 }
+                            , { x = 4, y = 1 }
+                            , { x = 5, y = 1 }
+                            , { x = 6, y = 1 }
                             ]
                 in
                 Expect.equal 8 (List.length ring)
@@ -419,13 +579,16 @@ fogTests =
                     base =
                         init 42
 
-                    scanned =
-                        submit { base | queue = [ Scan ] }
-
                     moved =
+                        { base | ship = { x = 5, y = 0 } }
+
+                    scanned =
+                        submit { moved | queue = [ Scan ] }
+
+                    left =
                         submit { scanned | queue = [ North ] }
                 in
-                Expect.equal Visited (visibility moved { x = -1, y = 0 })
+                Expect.equal Visited (visibility left { x = 4, y = 0 })
         ]
 
 
@@ -493,7 +656,7 @@ turnQueueTests =
             \_ ->
                 let
                     m =
-                        submit (addAction East (init 42))
+                        submit (addAction North (init 42))
                 in
                 Expect.equal ( 1, startFuel - 1, startOxygen - 1 )
                     ( m.turn, m.fuel, m.oxygen )
@@ -648,7 +811,7 @@ pocTests =
 navigationTests : Test
 navigationTests =
     let
-        -- seed 37: (1,0) is debris with clear cells below/around
+        -- seed 37: ring cleared at start; (0,-3) is unseen debris outside the ring
         base =
             init 37
 
@@ -776,16 +939,20 @@ navigationTests =
 
                     afterTap =
                         tapAt (tapAt on target) target
+
+                    opened =
+                        tapAt afterTap target
                 in
                 Expect.all
                     [ \m -> Expect.equal ( False, maxActions ) ( executing m, List.length m.queue )
-                    , \m -> Expect.equal (Just target) m.menu
+                    , \m -> Expect.equal Nothing m.menu
+                    , \m -> Expect.equal (Just target) opened.menu
                     , \m ->
                         Expect.equal True
-                            (List.any (\o -> o.label == "Scan" && o.disabled) (menuButtons m))
+                            (List.any (\o -> o.label == "Scan" && o.disabled) (menuButtons opened))
                     ]
                     afterTap
-        , test "a partial committed path still opens the menu" <|
+        , test "a partial committed path keeps the menu closed" <|
             \_ ->
                 let
                     on =
@@ -796,9 +963,12 @@ navigationTests =
 
                     afterTap =
                         tapAt (tapAt on target) target
+
+                    opened =
+                        tapAt afterTap target
                 in
-                Expect.equal ( False, Just target, 3 )
-                    ( executing afterTap, afterTap.menu, List.length afterTap.queue )
+                Expect.equal ( False, ( Nothing, 3 ), Just target )
+                    ( executing afterTap, ( afterTap.menu, List.length afterTap.queue ), opened.menu )
         , test "MenuScan filling the queue does not auto-submit" <|
             \_ ->
                 let
@@ -949,9 +1119,9 @@ navigationTests =
         , test "outline skips edges next to known debris" <|
             \_ ->
                 let
-                    -- seed 37: (1,0) is debris; make it known
+                    -- seed 37: (-2,0) is debris outside the starting ring; make it known
                     on =
-                        { base | interactive = True, known = Set.insert ( 1, 0 ) base.known }
+                        { base | interactive = True, known = Set.insert ( -2, 0 ) base.known }
 
                     preview =
                         drawView on
@@ -966,8 +1136,8 @@ navigationTests =
                             preview.borders
                 in
                 Expect.equal ( False, False, True )
-                    ( hasBorder { x = 0, y = 0 } "right"
-                    , hasBorder { x = 1, y = 0 } "left"
+                    ( hasBorder { x = -1, y = 0 } "left"
+                    , hasBorder { x = -2, y = 0 } "right"
                     , hasBorder { x = 0, y = -maxActions } "top"
                     )
         , test "committed path arrows carry their move direction" <|
@@ -1104,7 +1274,7 @@ navigationTests =
                         tapAt (tapAt ended startCoord) { x = 2, y = 0 }
                 in
                 Expect.equal ( False, Nothing ) ( tapped.interactive, tapped.hovered )
-        , test "committing a reachable tile opens the menu at the queue end" <|
+        , test "committing a reachable tile leaves the menu closed" <|
             \_ ->
                 let
                     on =
@@ -1115,8 +1285,12 @@ navigationTests =
 
                     committed =
                         tapAt (tapAt on target) target
+
+                    opened =
+                        tapAt committed target
                 in
-                Expect.equal ( Just target, [ East, East ] ) ( committed.menu, committed.queue )
+                Expect.equal ( Nothing, Just target, [ East, East ] )
+                    ( committed.menu, opened.menu, committed.queue )
         , test "tapping the endpoint closes the menu" <|
             \_ ->
                 let
@@ -1129,10 +1303,14 @@ navigationTests =
                     committed =
                         tapAt (tapAt on target) target
 
-                    closed =
+                    opened =
                         tapAt committed target
+
+                    closed =
+                        tapAt opened target
                 in
-                Expect.equal ( Nothing, committed.queue ) ( closed.menu, closed.queue )
+                Expect.equal ( Just target, Nothing, committed.queue )
+                    ( opened.menu, closed.menu, closed.queue )
         , test "tapping another tile closes the menu and previews that tile" <|
             \_ ->
                 let
@@ -1145,11 +1323,14 @@ navigationTests =
                     committed =
                         tapAt (tapAt on target) target
 
+                    opened =
+                        tapAt committed target
+
                     other =
                         { x = 2, y = 1 }
 
                     moved =
-                        tapAt committed other
+                        tapAt opened other
                 in
                 Expect.equal ( Nothing, Just other, committed.queue )
                     ( moved.menu, moved.hovered, moved.queue )
@@ -1186,7 +1367,7 @@ navigationTests =
                         tapAt on startCoord
                 in
                 Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
-        , test "tapping the queue-end tile reopens a closed menu" <|
+        , test "tapping the queue-end tile opens a closed menu" <|
             \_ ->
                 let
                     on =
@@ -1198,14 +1379,14 @@ navigationTests =
                     committed =
                         tapAt (tapAt on target) target
 
-                    closed =
+                    opened =
                         tapAt committed target
 
-                    reopened =
-                        tapAt closed target
+                    closed =
+                        tapAt opened target
                 in
-                Expect.equal ( Nothing, Just target, committed.queue )
-                    ( closed.menu, reopened.menu, reopened.queue )
+                Expect.equal ( ( Nothing, Just target ), ( Nothing, committed.queue ) )
+                    ( ( committed.menu, opened.menu ), ( closed.menu, closed.queue ) )
         , test "turning interactive mode off closes the menu" <|
             \_ ->
                 let
@@ -2115,7 +2296,7 @@ gameFlowTests =
             { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
 
         loseRun =
-            { base | fuel = 1, queue = [ East ] }
+            { base | fuel = 1, queue = [ North ] }
     in
     describe "game flow"
         [ test "init stays on the playing screen and initialModel starts on the title" <|

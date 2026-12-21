@@ -259,11 +259,17 @@ tileAt seed c =
     else if c == startCoord then
         Empty
 
-    else if not (inCorridorBox c) then
-        seededTile seed c
-
     else
-        tileAtWith (corridor seed) seed c
+        case ringTileAt seed c of
+            Just t ->
+                t
+
+            Nothing ->
+                if not (inCorridorBox c) then
+                    seededTile seed c
+
+                else
+                    tileAtWith (corridor seed) seed c
 
 
 tileAtWith : List Coord -> Seed -> Coord -> Tile
@@ -275,12 +281,78 @@ tileAtWith path seed c =
         Empty
 
     else
-        case corridorIndexIn path c of
-            Just p ->
-                corridorTile (max 0 (List.length path - 1)) seed c p
+        case ringTileAt seed c of
+            Just t ->
+                t
 
             Nothing ->
-                seededTile seed c
+                case corridorIndexIn path c of
+                    Just p ->
+                        corridorTile (max 0 (List.length path - 1)) seed c p
+
+                    Nothing ->
+                        seededTile seed c
+
+
+ringCells : List Coord
+ringCells =
+    List.filter (\c -> c /= startCoord)
+        (List.concatMap
+            (\dy -> List.map (\dx -> add startCoord { x = dx, y = dy }) [ -1, 0, 1 ])
+            [ -1, 0, 1 ]
+        )
+
+
+ringSalvageIndices : Seed -> ( Int, Int )
+ringSalvageIndices seed =
+    let
+        count =
+            List.length ringCells
+
+        fuelIndex =
+            modBy count (hash seed 17 23)
+
+        second =
+            modBy (count - 1) (hash seed 29 41)
+
+        oxygenIndex =
+            if second >= fuelIndex then
+                second + 1
+
+            else
+                second
+    in
+    ( fuelIndex, oxygenIndex )
+
+
+startingRing : Seed -> List ( Coord, Tile )
+startingRing seed =
+    let
+        ( fuelIndex, oxygenIndex ) =
+            ringSalvageIndices seed
+    in
+    List.indexedMap
+        (\i c ->
+            if i == fuelIndex then
+                ( c, Salvage Fuel )
+
+            else if i == oxygenIndex then
+                ( c, Salvage Oxygen )
+
+            else
+                ( c, Empty )
+        )
+        ringCells
+
+
+ringTileAt : Seed -> Coord -> Maybe Tile
+ringTileAt seed c =
+    case List.filter (\( cell, _ ) -> cell == c) (startingRing seed) of
+        ( _, tile ) :: _ ->
+            Just tile
+
+        [] ->
+            Nothing
 
 
 corridorTile : Int -> Seed -> Coord -> Int -> Tile
@@ -764,7 +836,7 @@ init seed =
     , fuel = startFuel
     , oxygen = startOxygen
     , queue = []
-    , known = Set.fromList [ key startCoord, key stationCoord ]
+    , known = Set.union (neighbours startCoord) (Set.fromList [ key startCoord, key stationCoord ])
     , collected = Set.empty
     , turn = 0
     , status = Playing
@@ -1750,21 +1822,7 @@ tapTile pos model =
         else
             case pathActions model world of
                 Just actions ->
-                    let
-                        committed =
-                            List.foldl queueAction model actions
-
-                        anchor =
-                            queueOrigin committed
-                    in
-                    if committed.queue == model.queue then
-                        committed
-
-                    else if anchor /= committed.ship then
-                        { committed | menu = Just anchor }
-
-                    else
-                        committed
+                    List.foldl queueAction model actions
 
                 Nothing ->
                     model

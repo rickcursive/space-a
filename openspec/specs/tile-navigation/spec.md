@@ -131,12 +131,12 @@ On a mouse device, moving over a tile SHALL set that tile as the hovered target 
 - **WHEN** the player hovers or taps a tile while a turn is executing
 - **THEN** the hovered target is not updated and no path is committed or menu opened
 
-### Requirement: Tile action menu at the queue end
-While interactive mode is on, committing a reachable tile SHALL open a context menu anchored beside the new queue-end tile. Tapping the queue-end tile while the menu is closed SHALL also open it, instead of committing a path. The menu SHALL offer `Scan`, `Undo` and `Submit`, SHALL be drawn on the canvas in the same pixel-art style as the HUD, clamped inside the world area, and opening it SHALL NOT change the ship, queue, or world state. The menu anchor SHALL be positioned relative to the camera tile.
+### Requirement: Tile action menu opens on explicit tap
+While interactive mode is on, the tile action menu SHALL open only when the player explicitly taps the queue-end tile while the menu is closed, anchored beside that tile instead of committing a path. Committing a reachable tile SHALL append its moves to the queue without opening the menu. Opening the menu SHALL NOT change the ship, queue, or world state.
 
-#### Scenario: Committing a reachable tile opens the menu
+#### Scenario: Committing a reachable tile leaves the menu closed
 - **WHEN** interactive mode is on and the player commits a reachable tile
-- **THEN** the tile action menu opens beside the new queue-end tile
+- **THEN** the path is appended to the queue and the tile action menu stays closed
 
 #### Scenario: Tapping the queue-end tile opens the menu
 - **WHEN** interactive mode is on, the queue is non-empty, and the menu is closed, and the player taps the queue-end tile
@@ -149,6 +149,9 @@ While interactive mode is on, committing a reachable tile SHALL open a context m
 #### Scenario: Empty queue does not open the menu
 - **WHEN** interactive mode is on, the queue is empty, and the player taps the ship tile
 - **THEN** interactive mode toggles off and no tile action menu opens
+
+### Requirement: Tile action menu presentation
+The tile action menu SHALL offer `Scan`, `Undo` and `Submit`, SHALL be drawn on the canvas in the same pixel-art style as the HUD, and SHALL be clamped inside the world area. The menu anchor SHALL be positioned relative to the camera tile.
 
 #### Scenario: Menu is drawn on the canvas inside the world area
 - **WHEN** the tile action menu is open near the edge of the world area
