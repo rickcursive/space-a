@@ -56,6 +56,7 @@ type alias ButtonView =
 type alias HudView =
     { fuel : Int
     , oxygen : Int
+    , parts : Int
     , turn : Int
     , status : String
     , queue : List String
@@ -206,14 +207,19 @@ type Dir
 
 type Status
     = Playing
-    | Won
     | Lost
+
+
+type RunEnd
+    = RunLost
+    | RunEnded
 
 
 type Screen
     = ScreenTitle
     | ScreenHelp
     | ScreenPlaying
+    | ScreenStation
     | ScreenResult
 
 
@@ -733,7 +739,9 @@ type alias Model =
     , known : Set ( Int, Int )
     , collected : Set ( Int, Int )
     , turn : Int
+    , parts : Int
     , status : Status
+    , endReason : RunEnd
     , screen : Screen
     , viewport : Viewport
     , interactive : Bool
@@ -770,6 +778,11 @@ salvageAmount =
     2
 
 
+refuelCost : Int
+refuelCost =
+    3
+
+
 initialSeed : Seed
 initialSeed =
     42
@@ -789,10 +802,11 @@ initialDialogue =
         , "YOU FIND YOURSELF IN SPACE."
         , "A STRANGE SIGNAL CALLS FROM THE COMMAND SCREEN."
         , "STATION CONTROL TO SPACE-A."
-        , "USE THE COCKPIT COMMANDS TO REACH THE STATION."
-        , "YOUR TANKS WON'T LAST FOREVER."
+        , "HEAD FOR THE STATION BEFORE YOUR TANKS RUN DRY."
+        , "IT IS YOUR BASE OUT HERE. DOCK TO REFUEL."
         , "WE LOST SOME SUPPLIES OUT THERE."
-        , "IF YOU FIND ANY, USE THEM."
+        , "EACH PICKUP ALSO YIELDS A SALVAGE PART."
+        , "FUEL COSTS PARTS AT THE STATION."
         , "SEE YOU SOON, SPACE-A."
         ]
     , line = 0
@@ -863,7 +877,9 @@ init seed =
     , known = Set.union (neighbours startCoord) (Set.fromList [ key startCoord, key stationCoord ])
     , collected = Set.empty
     , turn = 0
+    , parts = 0
     , status = Playing
+    , endReason = RunLost
     , screen = ScreenPlaying
     , viewport = { width = 1280, height = 720 }
     , interactive = False
@@ -943,25 +959,21 @@ type Event
 
 stepWithEvents : Action -> Model -> ( Model, List Event )
 stepWithEvents action model =
-    if model.ship == stationCoord then
-        ( model, [] )
+    case action of
+        North ->
+            moveWithEvents { x = 0, y = -1 } model
 
-    else
-        case action of
-            North ->
-                moveWithEvents { x = 0, y = -1 } model
+        East ->
+            moveWithEvents { x = 1, y = 0 } model
 
-            East ->
-                moveWithEvents { x = 1, y = 0 } model
+        South ->
+            moveWithEvents { x = 0, y = 1 } model
 
-            South ->
-                moveWithEvents { x = 0, y = 1 } model
+        West ->
+            moveWithEvents { x = -1, y = 0 } model
 
-            West ->
-                moveWithEvents { x = -1, y = 0 } model
-
-            Scan ->
-                ( { model | known = Set.union model.known (neighbours model.ship) }, [ Scanned ] )
+        Scan ->
+            ( { model | known = Set.union model.known (neighbours model.ship) }, [ Scanned ] )
 
 
 moveWithEvents : Coord -> Model -> ( Model, List Event )
@@ -989,12 +1001,12 @@ moveWithEvents d model =
     else
         case tile of
             Salvage Fuel ->
-                ( { moved | fuel = model.fuel + salvageAmount, collected = Set.insert (key target) model.collected }
+                ( { moved | fuel = model.fuel + salvageAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
                 , [ Moved model.ship target, Salvaged Fuel salvageAmount ]
                 )
 
             Salvage Oxygen ->
-                ( { moved | oxygen = model.oxygen + salvageAmount, collected = Set.insert (key target) model.collected }
+                ( { moved | oxygen = model.oxygen + salvageAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
                 , [ Moved model.ship target, Salvaged Oxygen salvageAmount ]
                 )
 
@@ -1098,9 +1110,31 @@ undoAction model =
             undone
 
 
+arrivedAtStation : Model -> Model -> Bool
+arrivedAtStation before after =
+    after.ship == stationCoord && before.ship /= stationCoord
+
+
 resolve : Model -> Model
 resolve model =
-    List.foldl step model model.queue
+    let
+        go remaining m =
+            case remaining of
+                [] ->
+                    m
+
+                action :: rest ->
+                    let
+                        stepped =
+                            step action m
+                    in
+                    if arrivedAtStation m stepped then
+                        stepped
+
+                    else
+                        go rest stepped
+    in
+    go model.queue model
 
 
 tick : Model -> Model
@@ -1114,7 +1148,7 @@ tick model =
 evaluate : Model -> Status
 evaluate model =
     if model.ship == stationCoord then
-        Won
+        Playing
 
     else if model.fuel <= 0 || model.oxygen <= 0 then
         Lost
@@ -1132,15 +1166,28 @@ submit model =
         let
             ticked =
                 tick (resolve model)
+
+            evaluated =
+                evaluate ticked
+
+            base =
+                { ticked
+                    | queue = []
+                    , turn = ticked.turn + 1
+                    , status = evaluated
+                    , interactive = False
+                    , hovered = Nothing
+                    , menu = Nothing
+                }
         in
-        { ticked
-            | queue = []
-            , turn = ticked.turn + 1
-            , status = evaluate ticked
-            , interactive = False
-            , hovered = Nothing
-            , menu = Nothing
-        }
+        if evaluated == Lost then
+            { base | screen = ScreenResult, endReason = RunLost }
+
+        else if base.ship == stationCoord then
+            { base | oxygen = max base.oxygen startOxygen, screen = ScreenStation }
+
+        else
+            base
 
 
 -- EXECUTION
@@ -1401,6 +1448,13 @@ startNextPhase model =
                     let
                         ( stepped, events ) =
                             stepWithEvents action model
+
+                        remaining =
+                            if arrivedAtStation model stepped then
+                                []
+
+                            else
+                                rest
                     in
                     case phasesFor events of
                         Just ( primary, followUp ) ->
@@ -1408,7 +1462,7 @@ startNextPhase model =
                                 | exec =
                                     Just
                                         { exec
-                                            | remaining = rest
+                                            | remaining = remaining
                                             , current = Just action
                                             , phase = Just primary
                                             , followUp = followUp
@@ -1421,7 +1475,7 @@ startNextPhase model =
                                 | exec =
                                     Just
                                         { exec
-                                            | remaining = rest
+                                            | remaining = remaining
                                             , current = Just action
                                             , phase = Nothing
                                             , followUp = Nothing
@@ -1517,9 +1571,19 @@ finishPhase model =
                                 cleared =
                                     { model | exec = Nothing }
                             in
-                            if model.status /= Playing then
+                            if model.status == Lost then
                                 { cleared
                                     | screen = ScreenResult
+                                    , endReason = RunLost
+                                    , interactive = False
+                                    , hovered = Nothing
+                                    , menu = Nothing
+                                }
+
+                            else if model.ship == stationCoord then
+                                { cleared
+                                    | oxygen = max model.oxygen startOxygen
+                                    , screen = ScreenStation
                                     , interactive = False
                                     , hovered = Nothing
                                     , menu = Nothing
@@ -1635,25 +1699,21 @@ previewMove d model =
 
 previewStep : Action -> Model -> Model
 previewStep action model =
-    if model.ship == stationCoord then
-        model
+    case action of
+        North ->
+            previewMove { x = 0, y = -1 } model
 
-    else
-        case action of
-            North ->
-                previewMove { x = 0, y = -1 } model
+        East ->
+            previewMove { x = 1, y = 0 } model
 
-            East ->
-                previewMove { x = 1, y = 0 } model
+        South ->
+            previewMove { x = 0, y = 1 } model
 
-            South ->
-                previewMove { x = 0, y = 1 } model
+        West ->
+            previewMove { x = -1, y = 0 } model
 
-            West ->
-                previewMove { x = -1, y = 0 } model
-
-            Scan ->
-                model
+        Scan ->
+            model
 
 
 queueOrigin : Model -> Coord
@@ -1899,6 +1959,25 @@ type Msg
     | Frame Float
 
 
+canRefuel : Model -> Bool
+canRefuel model =
+    model.screen == ScreenStation && model.fuel < startFuel && model.parts >= refuelCost
+
+
+refuel : Model -> Model
+refuel model =
+    if canRefuel model then
+        { model | fuel = startFuel, parts = model.parts - refuelCost }
+
+    else
+        model
+
+
+leaveStation : Model -> Model
+leaveStation model =
+    { model | interactive = False, hovered = Nothing, menu = Nothing }
+
+
 updateScreen : String -> Model -> ( Model, Cmd Msg )
 updateScreen label model =
     case label of
@@ -1916,6 +1995,27 @@ updateScreen label model =
 
         "Title" ->
             ( { model | screen = ScreenTitle }, Cmd.none )
+
+        "Refuel" ->
+            ( refuel model, Cmd.none )
+
+        "Undock" ->
+            ( if model.screen == ScreenStation then
+                leaveStation { model | screen = ScreenPlaying }
+
+              else
+                model
+            , Cmd.none
+            )
+
+        "End run" ->
+            ( if model.screen == ScreenStation then
+                leaveStation { model | screen = ScreenResult, endReason = RunEnded }
+
+              else
+                model
+            , Cmd.none
+            )
 
         _ ->
             ( model, Cmd.none )
@@ -2487,7 +2587,7 @@ drawView model =
                 go origin coords []
 
             playing =
-                model.status == Playing
+                model.status == Playing && model.screen == ScreenPlaying
 
             canAdd =
                 playing && not (executing model) && List.length model.queue < maxActions
@@ -2497,15 +2597,21 @@ drawView model =
                     Playing ->
                         ""
 
-                    Won ->
-                        "DOCKED"
-
                     Lost ->
                         "GAME OVER"
+
+            resultTitle =
+                case model.endReason of
+                    RunLost ->
+                        "GAME OVER"
+
+                    RunEnded ->
+                        "RUN ENDED"
 
             hud =
                 { fuel = model.fuel
                 , oxygen = model.oxygen
+                , parts = model.parts
                 , turn = model.turn
                 , status = statusLabel
                 , queue = displayQueue
@@ -2564,9 +2670,14 @@ drawView model =
                             { kind = "help"
                             , title = "HOW TO PLAY"
                             , lines =
-                                [ "DOCK AT THE STATION"
+                                [ "DOCK AT THE STATION TO REFUEL"
                                 , "BEFORE FUEL OR OXYGEN"
                                 , "RUNS OUT."
+                                , ""
+                                , "SALVAGE PICKUPS YIELD"
+                                , "SALVAGE PARTS."
+                                , "OXYGEN IS FREE. FUEL"
+                                , "COSTS 3 PARTS."
                                 , ""
                                 , "QUEUE UP TO 4 ACTIONS"
                                 , "PER TURN, THEN SUBMIT."
@@ -2577,11 +2688,32 @@ drawView model =
                             , buttons = [ { label = "Back", enabled = True } ]
                             }
 
+                    ScreenStation ->
+                        Just
+                            { kind = "station"
+                            , title = "STATION"
+                            , lines =
+                                [ "TURNS " ++ String.fromInt model.turn
+                                , "SALVAGE " ++ String.fromInt model.parts
+                                , "FUEL " ++ String.fromInt model.fuel
+                                , "OXYGEN " ++ String.fromInt model.oxygen
+                                ]
+                            , turns = model.turn
+                            , buttons =
+                                [ { label = "Refuel", enabled = canRefuel model }
+                                , { label = "Undock", enabled = True }
+                                , { label = "End run", enabled = True }
+                                ]
+                            }
+
                     ScreenResult ->
                         Just
                             { kind = "result"
-                            , title = statusLabel
-                            , lines = [ "TURNS TAKEN " ++ String.fromInt model.turn ]
+                            , title = resultTitle
+                            , lines =
+                                [ "TURNS TAKEN " ++ String.fromInt model.turn
+                                , "SALVAGE " ++ String.fromInt model.parts
+                                ]
                             , turns = model.turn
                             , buttons =
                                 [ { label = "Play again", enabled = True }

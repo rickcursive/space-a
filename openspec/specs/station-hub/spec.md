@@ -1,0 +1,105 @@
+# station-hub Specification
+
+## Purpose
+
+Defines the space station as the ship's home base: docking and the station menu, free oxygen refill, fuel refill paid in salvage parts, undocking, ending the run, and salvage parts as the station currency.
+
+## Requirements
+
+### Requirement: Salvage parts
+Every run SHALL start with zero salvage parts. Entering a fuel or oxygen salvage tile SHALL add exactly one salvage part in addition to restoring the resource. Salvage parts SHALL only be spent at the station.
+
+#### Scenario: Run starts with no parts
+- **WHEN** a new run starts from `START` or `PLAY AGAIN`
+- **THEN** the ship has 0 salvage parts
+
+#### Scenario: Fuel pickup grants a part
+- **WHEN** the ship moves onto a fuel salvage tile
+- **THEN** fuel increases by 2 and salvage parts increase by 1
+
+#### Scenario: Oxygen pickup grants a part
+- **WHEN** the ship moves onto an oxygen salvage tile
+- **THEN** oxygen increases by 2 and salvage parts increase by 1
+
+### Requirement: Station screen on docking
+When a turn's execution finishes with the ship on the station tile and the run not lost, the game SHALL show the station screen over the frozen world with the title `STATION` and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons.
+
+#### Scenario: Docking opens the station screen
+- **WHEN** a turn's tick phase completes with the ship on the station tile
+- **THEN** the station screen is shown with the title `STATION` and the buttons `REFUEL`, `UNDOCK` and `END RUN`
+
+#### Scenario: Station screen waits for execution to finish
+- **WHEN** the ship reaches the station tile mid-queue during turn execution
+- **THEN** the remaining actions are skipped, the tick phase runs once, and the station screen is shown only after that phase completes
+
+#### Scenario: World input is ignored on the station screen
+- **WHEN** the station screen is shown and the player taps or hovers a world tile or presses a HUD action
+- **THEN** the run state does not change
+
+#### Scenario: Window resize keeps the station screen
+- **WHEN** the window is resized while the station screen is shown
+- **THEN** the station screen is redrawn at the new logical size and its buttons remain hit-testable
+
+### Requirement: Free oxygen refill on docking
+On every docking, before the station screen is shown, oxygen SHALL be restored to the starting oxygen amount at no cost, and fuel SHALL NOT be refilled automatically. A docking tick that brings fuel or oxygen to zero SHALL NOT lose the run.
+
+#### Scenario: Oxygen refills on docking
+- **WHEN** the ship arrives on the station tile with oxygen below the starting amount
+- **THEN** oxygen is restored to the starting amount when the station screen opens
+
+#### Scenario: Fuel is not refilled automatically
+- **WHEN** the ship arrives on the station tile with fuel below the starting amount
+- **THEN** fuel is unchanged when the station screen opens
+
+#### Scenario: Docking on empty tanks is safe
+- **WHEN** the tick on the docking turn brings fuel or oxygen to zero
+- **THEN** the run is not lost and the station screen is shown
+
+### Requirement: Refuel costs salvage parts
+`REFUEL` SHALL restore fuel to the starting fuel amount and deduct 3 salvage parts. The option SHALL be disabled when fuel is already at the starting amount or the player holds fewer than 3 salvage parts, and a disabled `REFUEL` SHALL NOT change the run state.
+
+#### Scenario: Refuel buys a full tank
+- **WHEN** the player activates `REFUEL` with at least 3 salvage parts and fuel below the starting amount
+- **THEN** fuel becomes the starting amount and salvage parts decrease by 3
+
+#### Scenario: Refuel is disabled when fuel is full
+- **WHEN** fuel is already at the starting amount and the station screen is shown
+- **THEN** the `REFUEL` option is disabled
+
+#### Scenario: Refuel is disabled without enough parts
+- **WHEN** the player holds fewer than 3 salvage parts and the station screen is shown
+- **THEN** the `REFUEL` option is disabled
+
+#### Scenario: Disabled refuel does nothing
+- **WHEN** the player activates a disabled `REFUEL`
+- **THEN** fuel, oxygen and salvage parts are unchanged
+
+#### Scenario: Refuel leaves the rest of the run untouched
+- **WHEN** the player activates `REFUEL`
+- **THEN** oxygen, the turn counter and the ship position are unchanged
+
+### Requirement: Undock returns to play
+`UNDOCK` SHALL close the station screen and return to the playing screen with the ship on the station tile. On subsequent turns the ship SHALL be free to move off the station tile, and undocking SHALL NOT refill any resource.
+
+#### Scenario: Undock returns to the world
+- **WHEN** the player activates `UNDOCK`
+- **THEN** the station screen closes and the playing screen is shown with the ship still on the station tile
+
+#### Scenario: Moves off the station execute after undocking
+- **WHEN** the player submits a move away from the station tile after undocking
+- **THEN** the ship moves off the station tile as a normal move
+
+#### Scenario: Undocking does not refill
+- **WHEN** the player activates `UNDOCK`
+- **THEN** fuel, oxygen and salvage parts keep the values they had when the station screen was shown
+
+### Requirement: End run
+`END RUN` SHALL end the run and show the result screen with the title `RUN ENDED`, the turns taken and the salvage parts held, with `PLAY AGAIN` and `TITLE` buttons.
+
+#### Scenario: End run shows the result screen
+- **WHEN** the player activates `END RUN` on the station screen
+- **THEN** the result screen is shown with `RUN ENDED`, the turns taken, the salvage parts held, and `PLAY AGAIN` and `TITLE` buttons
+
+#### Scenario: Play again after ending a run
+- **WHEN** the player activates `PLAY AGAIN` on the `RUN ENDED` result screen
+- **THEN** a new run starts with 0 salvage parts and the starting resources

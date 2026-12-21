@@ -34,7 +34,7 @@ On submit, the queued actions SHALL execute sequentially in queue order, updatin
 
 #### Scenario: Final state matches instant resolution
 - **WHEN** a turn finishes executing
-- **THEN** the ship position, resources, visibility, turn counter and status equal the result of resolving the queue and ticking in one step
+- **THEN** the ship position, resources, salvage parts, visibility, turn counter and status equal the result of resolving the queue and ticking in one step
 
 ### Requirement: One world tick per turn
 After the final queued action resolves, the world SHALL advance by exactly one tick, regardless of how many actions the queue contained. The tick SHALL run as the last phase of the turn's execution, after the final action's phase.
