@@ -651,7 +651,8 @@ type alias Model =
     , dialogue : Maybe Dialogue
     , menu : Maybe Coord
     , camera : Coord
-    , pan : Maybe Pan
+    , camPos : { x : Float, y : Float }
+    , camVel : { x : Float, y : Float }
     , exec : Maybe Exec
     , prevFrame : Float
     , corridorPath : List Coord
@@ -775,7 +776,8 @@ init seed =
     , dialogue = Nothing
     , menu = Nothing
     , camera = startCoord
-    , pan = Nothing
+    , camPos = { x = toFloat startCoord.x, y = toFloat startCoord.y }
+    , camVel = { x = 0, y = 0 }
     , exec = Nothing
     , prevFrame = 0
     , corridorPath = corridor seed
@@ -1048,13 +1050,6 @@ submit model =
 -- EXECUTION
 
 
-type alias Pan =
-    { from : Coord
-    , to : Coord
-    , elapsed : Float
-    }
-
-
 type Phase
     = MovePhase Coord Coord
     | BumpPhase Coord
@@ -1095,11 +1090,6 @@ salvageDuration =
 tickDuration : Float
 tickDuration =
     200
-
-
-panDuration : Float
-panDuration =
-    120
 
 
 phaseDuration : Phase -> Float
@@ -1155,8 +1145,8 @@ deadZoneMargin model =
         ( cols, rows ) =
             gridSize model.viewport
     in
-    ( max 0 (min 2 (cols // 2 - 1))
-    , max 0 (min 2 (rows // 2 - 1))
+    ( max 0 (min 4 (cols // 2 - 1))
+    , max 0 (min 4 (rows // 2 - 1))
     )
 
 
@@ -1166,19 +1156,29 @@ recenter model =
         ( mx, my ) =
             deadZoneMargin model
 
-        anchor =
-            case model.pan of
-                Just pan ->
-                    pan.to
-
-                Nothing ->
-                    model.camera
+        ( shipX, shipY ) =
+            shipTrackFloat model
     in
-    if abs (model.ship.x - anchor.x) > mx || abs (model.ship.y - anchor.y) > my then
-        { model | pan = Just { from = anchor, to = model.ship, elapsed = 0 } }
+    if abs (shipX - toFloat model.camera.x) > toFloat mx || abs (shipY - toFloat model.camera.y) > toFloat my then
+        { model | camera = model.ship }
 
     else
         model
+
+
+shipTrackFloat : Model -> ( Float, Float )
+shipTrackFloat model =
+    case model.exec of
+        Just exec ->
+            case exec.phase of
+                Just (MovePhase from to) ->
+                    moveTweenPosition exec from to
+
+                _ ->
+                    ( toFloat model.ship.x, toFloat model.ship.y )
+
+        Nothing ->
+            ( toFloat model.ship.x, toFloat model.ship.y )
 
 
 stepFrame : Float -> Model -> Model
@@ -1190,26 +1190,73 @@ stepFrame t model =
 
             else
                 clamp 0 50 (t - model.prevFrame)
-
-        panning =
-            case model.pan of
-                Just pan ->
-                    let
-                        elapsed =
-                            pan.elapsed + dt
-                    in
-                    if elapsed >= panDuration then
-                        { model | camera = pan.to, pan = Nothing }
-
-                    else
-                        { model | pan = Just { pan | elapsed = elapsed } }
-
-                Nothing ->
-                    model
     in
-    { panning | prevFrame = t }
+    { model | prevFrame = t }
         |> advanceDialogueTime dt
         |> advanceExec dt
+        |> recenter
+        |> stepCamera dt
+
+
+cameraOmega : Float
+cameraOmega =
+    14
+
+
+cameraSettleEpsilon : Float
+cameraSettleEpsilon =
+    0.001
+
+
+stepCamera : Float -> Model -> Model
+stepCamera dt model =
+    let
+        targetX =
+            toFloat model.camera.x
+
+        targetY =
+            toFloat model.camera.y
+
+        x =
+            model.camPos.x - targetX
+
+        y =
+            model.camPos.y - targetY
+
+        dtSec =
+            dt / 1000
+
+        decay =
+            e ^ (-cameraOmega * dtSec)
+
+        bx =
+            model.camVel.x + cameraOmega * x
+
+        by =
+            model.camVel.y + cameraOmega * y
+
+        nextX =
+            targetX + (x + bx * dtSec) * decay
+
+        nextY =
+            targetY + (y + by * dtSec) * decay
+
+        nextVelX =
+            (model.camVel.x - bx * dtSec * cameraOmega) * decay
+
+        nextVelY =
+            (model.camVel.y - by * dtSec * cameraOmega) * decay
+    in
+    if abs (nextX - targetX) < cameraSettleEpsilon && abs (nextY - targetY) < cameraSettleEpsilon then
+        { model | camPos = { x = targetX, y = targetY }, camVel = { x = 0, y = 0 } }
+
+    else
+        { model | camPos = { x = nextX, y = nextY }, camVel = { x = nextVelX, y = nextVelY } }
+
+
+cameraSettled : Model -> Bool
+cameraSettled model =
+    model.camPos.x == toFloat model.camera.x && model.camPos.y == toFloat model.camera.y && model.camVel.x == 0 && model.camVel.y == 0
 
 
 advanceDialogueTime : Float -> Model -> Model
@@ -1258,17 +1305,10 @@ startNextPhase model =
                     let
                         ( stepped, events ) =
                             stepWithEvents action model
-
-                        recentered =
-                            if List.any isMove events then
-                                recenter stepped
-
-                            else
-                                stepped
                     in
                     case phasesFor events of
                         Just ( primary, followUp ) ->
-                            { recentered
+                            { stepped
                                 | exec =
                                     Just
                                         { exec
@@ -1281,7 +1321,7 @@ startNextPhase model =
                             }
 
                         Nothing ->
-                            { recentered
+                            { stepped
                                 | exec =
                                     Just
                                         { exec
@@ -1296,16 +1336,6 @@ startNextPhase model =
 
                 [] ->
                     startTick model exec
-
-
-isMove : Event -> Bool
-isMove event =
-    case event of
-        Moved _ _ ->
-            True
-
-        _ ->
-            False
 
 
 phasesFor : List Event -> Maybe ( Phase, Maybe Phase )
@@ -1428,18 +1458,18 @@ phaseProgress exec =
 
 cameraFloat : Model -> ( Float, Float )
 cameraFloat model =
-    case model.pan of
-        Just pan ->
-            let
-                f =
-                    ease (pan.elapsed / panDuration)
-            in
-            ( toFloat pan.from.x + toFloat (pan.to.x - pan.from.x) * f
-            , toFloat pan.from.y + toFloat (pan.to.y - pan.from.y) * f
-            )
+    ( model.camPos.x, model.camPos.y )
 
-        Nothing ->
-            ( toFloat model.camera.x, toFloat model.camera.y )
+
+moveTweenPosition : Exec -> Coord -> Coord -> ( Float, Float )
+moveTweenPosition exec from to =
+    let
+        f =
+            phaseProgress exec
+    in
+    ( toFloat from.x + toFloat (to.x - from.x) * f
+    , toFloat from.y + toFloat (to.y - from.y) * f
+    )
 
 
 shipTileFloat : Model -> ( Float, Float )
@@ -1448,13 +1478,7 @@ shipTileFloat model =
         Just exec ->
             case exec.phase of
                 Just (MovePhase from to) ->
-                    let
-                        f =
-                            phaseProgress exec
-                    in
-                    ( toFloat from.x + toFloat (to.x - from.x) * f
-                    , toFloat from.y + toFloat (to.y - from.y) * f
-                    )
+                    moveTweenPosition exec from to
 
                 Just (BumpPhase target) ->
                     let
@@ -1953,7 +1977,7 @@ isIdleFrame : Msg -> Model -> Model -> Bool
 isIdleFrame msg next before =
     case msg of
         Frame _ ->
-            if next.exec /= Nothing || next.pan /= Nothing || before.exec /= Nothing || before.pan /= Nothing then
+            if next.exec /= Nothing || not (cameraSettled next) || before.exec /= Nothing || not (cameraSettled before) then
                 False
 
             else
@@ -2548,7 +2572,7 @@ drawView model =
                     False
         , cue = cue
         , executing = executing model
-        , animating = executing model || model.pan /= Nothing || model.dialogue /= Nothing
+        , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing
         }
 
 
