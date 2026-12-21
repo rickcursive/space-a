@@ -20,7 +20,7 @@ port tileTap : (TilePos -> msg) -> Sub msg
 port hudAction : (String -> msg) -> Sub msg
 
 
-port menuAction : (String -> msg) -> Sub msg
+port keyAction : (String -> msg) -> Sub msg
 
 
 port viewportSize : (Viewport -> msg) -> Sub msg
@@ -53,6 +53,22 @@ type alias ButtonView =
     }
 
 
+type alias AbilityView =
+    { key : String
+    , ability : String
+    , armed : Bool
+    , enabled : Bool
+    }
+
+
+type alias MarkView =
+    { col : Int
+    , row : Int
+    , kind : String
+    , bright : Bool
+    }
+
+
 type alias HudView =
     { fuel : Int
     , oxygen : Int
@@ -61,19 +77,13 @@ type alias HudView =
     , status : String
     , queue : List String
     , maxActions : Int
-    , actions : List ButtonView
+    , abilities : List AbilityView
     , undoEnabled : Bool
     , submitEnabled : Bool
     , activeSlot : Maybe Int
     , fuelFlash : Bool
     , oxygenFlash : Bool
     , flashProgress : Float
-    }
-
-
-type alias MenuView =
-    { anchor : TilePos
-    , options : List ButtonView
     }
 
 
@@ -119,7 +129,7 @@ type alias FrameView =
     , hudHeight : Int
     , hud : HudView
     , dialogue : Maybe DialogueView
-    , menu : Maybe MenuView
+    , marks : List MarkView
     , screen : Maybe ScreenView
     , interactive : Bool
     , borders : List BorderView
@@ -710,7 +720,7 @@ type alias Model =
     , interactive : Bool
     , hovered : Maybe Coord
     , dialogue : Maybe Dialogue
-    , menu : Maybe Coord
+    , armed : Maybe Action
     , camera : Coord
     , camPos : { x : Float, y : Float }
     , camVel : { x : Float, y : Float }
@@ -830,7 +840,7 @@ advanceDialogue model =
                 { model | dialogue = Just { dialogue | line = dialogue.line + 1, elapsed = 0 } }
 
             else
-                { model | dialogue = Nothing }
+                { model | dialogue = Nothing, interactive = model.status == Playing }
 
         Nothing ->
             model
@@ -856,10 +866,10 @@ init seed =
     , endReason = RunLost
     , screen = ScreenPlaying
     , viewport = { width = 1280, height = 720 }
-    , interactive = False
+    , interactive = True
     , hovered = Nothing
     , dialogue = Nothing
-    , menu = Nothing
+    , armed = Nothing
     , camera = startCoord
     , camPos = { x = toFloat startCoord.x, y = toFloat startCoord.y }
     , camVel = { x = 0, y = 0 }
@@ -889,6 +899,7 @@ startRun seed model =
     { fresh
         | screen = ScreenPlaying
         , dialogue = Just initialDialogue
+        , interactive = False
         , viewport = model.viewport
         , prevFrame = model.prevFrame
         , debug = model.debug
@@ -1040,16 +1051,7 @@ addAction action model =
 
 queueAction : Action -> Model -> Model
 queueAction action model =
-    markQueueChanged model (addAction action model)
-
-
-markQueueChanged : Model -> Model -> Model
-markQueueChanged before after =
-    if after.queue /= before.queue then
-        { after | interactive = True }
-
-    else
-        after
+    addAction action model
 
 
 removeAction : Model -> Model
@@ -1059,31 +1061,7 @@ removeAction model =
 
 undoAction : Model -> Model
 undoAction model =
-    let
-        undone =
-            removeAction model
-
-        anchor =
-            if List.isEmpty undone.queue then
-                Nothing
-
-            else
-                let
-                    origin =
-                        queueOrigin undone
-                in
-                if origin == undone.ship then
-                    Nothing
-
-                else
-                    Just origin
-    in
-    case model.menu of
-        Just _ ->
-            { undone | menu = anchor }
-
-        Nothing ->
-            undone
+    removeAction model
 
 
 arrivedAtStation : Model -> Model -> Bool
@@ -1151,16 +1129,16 @@ submit model =
                     | queue = []
                     , turn = ticked.turn + 1
                     , status = evaluated
-                    , interactive = False
+                    , interactive = evaluated == Playing
                     , hovered = Nothing
-                    , menu = Nothing
+                    , armed = Nothing
                 }
         in
         if evaluated == Lost then
-            { base | screen = ScreenResult, endReason = RunLost }
+            { base | screen = ScreenResult, endReason = RunLost, interactive = False }
 
         else if base.ship == stationCoord then
-            { base | oxygen = max base.oxygen startOxygen, screen = ScreenStation }
+            { base | oxygen = max base.oxygen startOxygen, screen = ScreenStation, interactive = False }
 
         else
             base
@@ -1240,7 +1218,7 @@ beginExecution model =
             | queue = []
             , interactive = False
             , hovered = Nothing
-            , menu = Nothing
+            , armed = Nothing
             , exec =
                 Just
                     { remaining = model.queue
@@ -1553,7 +1531,7 @@ finishPhase model =
                                     , endReason = RunLost
                                     , interactive = False
                                     , hovered = Nothing
-                                    , menu = Nothing
+                                    , armed = Nothing
                                 }
 
                             else if model.ship == stationCoord then
@@ -1562,11 +1540,11 @@ finishPhase model =
                                     , screen = ScreenStation
                                     , interactive = False
                                     , hovered = Nothing
-                                    , menu = Nothing
+                                    , armed = Nothing
                                 }
 
                             else
-                                cleared
+                                { cleared | interactive = True }
 
                         _ ->
                             { model | exec = Just { exec | phase = Nothing, elapsed = 0 } }
@@ -1729,8 +1707,15 @@ type alias Parents =
 reachableCells : Model -> Parents
 reachableCells model =
     let
+        reserved =
+            if model.armed /= Nothing then
+                1
+
+            else
+                0
+
         budget =
-            max 0 (maxActions - List.length model.queue)
+            max 0 (maxActions - List.length model.queue - reserved)
 
         origin =
             queueOrigin model
@@ -1881,38 +1866,48 @@ tapTile pos model =
     if model.status /= Playing || executing model then
         model
 
-    else if world == model.ship then
-        { model | interactive = not model.interactive, hovered = Nothing, menu = Nothing }
+    else if world == model.ship && List.isEmpty model.queue then
+        if model.armed /= Nothing then
+            commitArmed model
+
+        else
+            { model | hovered = Nothing }
 
     else if not model.interactive then
         model
 
-    else if model.menu /= Nothing then
-        case model.menu of
-            Just anchor ->
-                if world == anchor then
-                    { model | menu = Nothing }
+    else if model.hovered == Just world then
+        case pathActions model world of
+            Just actions ->
+                if model.armed /= Nothing then
+                    List.foldl queueAction model (actions ++ List.filterMap identity [ model.armed ])
+                        |> disarm
 
                 else
-                    tapTile pos { model | menu = Nothing }
+                    List.foldl queueAction model actions
 
             Nothing ->
                 model
 
-    else if model.hovered == Just world then
-        if model.queue /= [] && world == queueOrigin model then
-            { model | menu = Just world }
-
-        else
-            case pathActions model world of
-                Just actions ->
-                    List.foldl queueAction model actions
-
-                Nothing ->
-                    model
-
     else
         { model | hovered = Just world }
+
+
+disarm : Model -> Model
+disarm model =
+    { model | armed = Nothing }
+
+
+commitArmed : Model -> Model
+commitArmed model =
+    case model.armed of
+        Just ability ->
+            model
+                |> queueAction ability
+                |> disarm
+
+        Nothing ->
+            model
 
 
 -- VIEW
@@ -1925,10 +1920,9 @@ type Msg
     | Resize Int Int
     | HoverTile (Maybe TilePos)
     | TapTile TilePos
-    | MenuScan
-    | MenuUndo
+    | AbilitySlot Int
+    | KeyAction String
     | HudAction String
-    | MenuAction String
     | ScreenAction String
     | DialogueTap
     | SeedReceived Int
@@ -1951,7 +1945,7 @@ refuel model =
 
 leaveStation : Model -> Model
 leaveStation model =
-    { model | interactive = False, hovered = Nothing, menu = Nothing }
+    { model | interactive = model.screen == ScreenPlaying, hovered = Nothing, armed = Nothing }
 
 
 updateScreen : String -> Model -> ( Model, Cmd Msg )
@@ -2038,7 +2032,7 @@ updateGame msg model =
                         model
 
                     else
-                        markQueueChanged model (undoAction model)
+                        undoAction model
 
                 Submit ->
                     if not playing || executing model then
@@ -2070,23 +2064,34 @@ updateGame msg model =
                     else
                         model
 
-                MenuScan ->
+                AbilitySlot slot ->
                     if not playing || executing model then
                         model
 
-                    else
-                        let
-                            scanned =
-                                queueAction Scan model
-                        in
-                        { scanned | menu = Nothing }
+                    else if slot == 1 then
+                        toggleArmed Scan model
 
-                MenuUndo ->
-                    if not playing || executing model then
+                    else
                         model
 
+                KeyAction label ->
+                    if model.screen /= ScreenPlaying then
+                        model
+
+                    else if label == "submit" then
+                        if model.dialogue /= Nothing then
+                            advanceDialogue model
+
+                        else
+                            updateGame Submit model |> Tuple.first
+
                     else
-                        undoAction model
+                        case String.toInt label of
+                            Just slot ->
+                                updateGame (AbilitySlot slot) model |> Tuple.first
+
+                            Nothing ->
+                                model
 
                 HudAction label ->
                     if not playing then
@@ -2094,19 +2099,6 @@ updateGame msg model =
 
                     else
                         case hudMessage label of
-                            Just m ->
-                                updateGame m model
-                                    |> Tuple.first
-
-                            Nothing ->
-                                model
-
-                MenuAction label ->
-                    if not playing then
-                        model
-
-                    else
-                        case menuMessage label of
                             Just m ->
                                 updateGame m model
                                     |> Tuple.first
@@ -2166,21 +2158,6 @@ dialogueVisual model =
 hudMessage : String -> Maybe Msg
 hudMessage label =
     case label of
-        "N" ->
-            Just (AddAction North)
-
-        "E" ->
-            Just (AddAction East)
-
-        "S" ->
-            Just (AddAction South)
-
-        "W" ->
-            Just (AddAction West)
-
-        "Scan" ->
-            Just (AddAction Scan)
-
         "Undo" ->
             Just RemoveAction
 
@@ -2188,23 +2165,24 @@ hudMessage label =
             Just Submit
 
         _ ->
-            Nothing
+            case String.toInt label of
+                Just slot ->
+                    Just (AbilitySlot slot)
+
+                Nothing ->
+                    Nothing
 
 
-menuMessage : String -> Maybe Msg
-menuMessage label =
-    case label of
-        "Scan" ->
-            Just MenuScan
+toggleArmed : Action -> Model -> Model
+toggleArmed ability model =
+    if model.armed == Just ability then
+        { model | armed = Nothing }
 
-        "Undo" ->
-            Just MenuUndo
+    else if List.length model.queue >= maxActions then
+        model
 
-        "Submit" ->
-            Just Submit
-
-        _ ->
-            Nothing
+    else
+        { model | armed = Just ability, interactive = True }
 
 
 tileSize : Int
@@ -2501,14 +2479,14 @@ drawView model =
                 flashKind == Just OxygenFlash || flashKind == Just TickFlash
 
             parents =
-                if model.interactive then
+                if interactiveNow then
                     reachableCells model
 
                 else
                     Dict.empty
 
             hoveredPath =
-                if model.interactive then
+                if interactiveNow then
                     case model.hovered of
                         Just target ->
                             case pathCoords target parents of
@@ -2544,6 +2522,52 @@ drawView model =
                     Scan ->
                         ""
 
+            scanMarks : List ( Coord, Bool )
+            scanMarks =
+                let
+                    collect action ( m, acc ) =
+                        let
+                            nextModel =
+                                previewStep action m
+                        in
+                        case action of
+                            Scan ->
+                                ( nextModel, ( nextModel.ship, True ) :: acc )
+
+                            _ ->
+                                ( nextModel, acc )
+
+                    ( _, committed ) =
+                        List.foldl collect ( model, [] ) model.queue
+
+                    hoverMark =
+                        if model.armed /= Nothing && model.hovered /= Nothing then
+                            let
+                                target =
+                                    Maybe.withDefault model.ship model.hovered
+                            in
+                            if Dict.member (key target) parents then
+                                [ ( target, False ) ]
+
+                            else
+                                []
+
+                        else
+                            []
+                in
+                List.reverse committed ++ hoverMark
+
+            marks =
+                List.map
+                    (\( coord, bright ) ->
+                        let
+                            vp =
+                                worldToViewport model coord
+                        in
+                        { col = vp.col, row = vp.row, kind = "scan", bright = bright }
+                    )
+                    scanMarks
+
             arrowsFrom origin coords =
                 let
                     go from remaining acc =
@@ -2567,6 +2591,9 @@ drawView model =
 
             playing =
                 model.status == Playing && model.screen == ScreenPlaying
+
+            interactiveNow =
+                model.interactive && model.dialogue == Nothing
 
             canAdd =
                 playing && not (executing model) && List.length model.queue < maxActions
@@ -2595,7 +2622,7 @@ drawView model =
                 , status = statusLabel
                 , queue = displayQueue
                 , maxActions = maxActions
-                , actions = List.map (\a -> { label = actionLabel a, enabled = canAdd }) allActions
+                , abilities = abilitySlots model canAdd
                 , undoEnabled = playing && not (executing model) && not (List.isEmpty model.queue)
                 , submitEnabled = playing && not (executing model)
                 , activeSlot = activeSlot
@@ -2616,19 +2643,6 @@ drawView model =
                         }
                     )
                     model.dialogue
-
-            menu =
-                if model.interactive && model.dialogue == Nothing then
-                    Maybe.map
-                        (\anchor ->
-                            { anchor = worldToViewport model anchor
-                            , options = List.map menuOptionView (menuButtons model)
-                            }
-                        )
-                        model.menu
-
-                else
-                    Nothing
 
             screen =
                 case model.screen of
@@ -2658,10 +2672,11 @@ drawView model =
                                 , "OXYGEN IS FREE. FUEL"
                                 , "COSTS 3 PARTS."
                                 , ""
-                                , "QUEUE UP TO 4 ACTIONS"
-                                , "PER TURN, THEN SUBMIT."
-                                , "TAP TILES TO NAVIGATE"
-                                , "OR USE THE HUD BUTTONS."
+                                , "TAP TILES TO BUILD"
+                                , "A PATH."
+                                , "1-4 USE ABILITIES."
+                                , "SPACE OR SUBMIT ENDS"
+                                , "THE TURN."
                                 ]
                             , turns = 0
                             , buttons = [ { label = "Back", enabled = True } ]
@@ -2742,29 +2757,29 @@ drawView model =
                 , hudHeight = hudHeight model.viewport
                 , hud = hud
                 , dialogue = dialogue
-                , menu = menu
+                , marks = marks
                 , screen = screen
-                , interactive = model.interactive
+                , interactive = interactiveNow
                 , borders =
-                    if model.interactive then
+                    if interactiveNow then
                         reachableBorders model parents
 
                     else
                         []
                 , queuePath =
-                    if model.interactive then
+                    if interactiveNow then
                         arrowsFrom model.ship queueCells
 
                     else
                         []
                 , hoverPath =
-                    if model.interactive then
+                    if interactiveNow then
                         arrowsFrom (queueOrigin model) hoveredPath
 
                     else
                         []
                 , target =
-                    if model.interactive then
+                    if interactiveNow then
                         Maybe.map (worldToViewport model) model.hovered
 
                     else
@@ -2796,38 +2811,22 @@ drawView model =
         { world = world, frame = frameView }
 
 
-menuOptionView : { label : String, msg : Msg, disabled : Bool } -> ButtonView
-menuOptionView option =
-    { label = option.label
-    , enabled = not option.disabled
-    }
-
-
 drawCmd : Model -> Cmd Msg
 drawCmd model =
     draw (drawView model)
 
 
-menuButtons : Model -> List { label : String, msg : Msg, disabled : Bool }
-menuButtons model =
-    [ { label = "Scan"
-      , msg = MenuScan
-      , disabled = List.length model.queue >= maxActions
+abilitySlots : Model -> Bool -> List AbilityView
+abilitySlots model canAdd =
+    [ { key = "1"
+      , ability = "scan"
+      , armed = model.armed == Just Scan
+      , enabled = canAdd
       }
-    , { label = "Undo"
-      , msg = MenuUndo
-      , disabled = False
-      }
-    , { label = "Submit"
-      , msg = Submit
-      , disabled = False
-      }
+    , { key = "2", ability = "", armed = False, enabled = False }
+    , { key = "3", ability = "", armed = False, enabled = False }
+    , { key = "4", ability = "", armed = False, enabled = False }
     ]
-
-
-allActions : List Action
-allActions =
-    [ North, East, South, West, Scan ]
 
 
 actionLabel : Action -> String
@@ -2867,7 +2866,7 @@ main =
                     , tileHover HoverTile
                     , tileTap TapTile
                     , hudAction HudAction
-                    , menuAction MenuAction
+                    , keyAction KeyAction
                     , screenAction ScreenAction
                     , dialogueTap (\_ -> DialogueTap)
                     , seedReceived SeedReceived

@@ -1063,23 +1063,23 @@ navigationTests =
 
         tapAt model coord =
             tapTile (worldToViewport model coord) model
+
+        submitIt model =
+            update Submit model |> Tuple.first
     in
     describe "tile navigation"
-        [ test "tapping the ship toggles interactive mode" <|
+        [ test "interactive mode is on from the start and taps the ship tile keep it on" <|
             \_ ->
                 let
-                    on =
-                        tapAt base startCoord
-
-                    off =
-                        tapAt on startCoord
+                    tapped =
+                        tapAt (tapAt base startCoord) startCoord
                 in
-                Expect.equal ( True, False ) ( on.interactive, off.interactive )
+                Expect.equal ( True, True, True ) ( base.interactive, (tapAt base startCoord).interactive, tapped.interactive )
         , test "first tap previews, second tap appends" <|
             \_ ->
                 let
                     on =
-                        tapAt base startCoord
+                        base
 
                     target =
                         { x = 2, y = 0 }
@@ -1185,20 +1185,10 @@ navigationTests =
 
                     afterTap =
                         tapAt (tapAt on target) target
-
-                    opened =
-                        tapAt afterTap target
                 in
-                Expect.all
-                    [ \m -> Expect.equal ( False, maxActions ) ( executing m, List.length m.queue )
-                    , \m -> Expect.equal Nothing m.menu
-                    , \m -> Expect.equal (Just target) opened.menu
-                    , \m ->
-                        Expect.equal True
-                            (List.any (\o -> o.label == "Scan" && o.disabled) (menuButtons opened))
-                    ]
-                    afterTap
-        , test "a partial committed path keeps the menu closed" <|
+                Expect.equal ( False, maxActions )
+                    ( executing afterTap, List.length afterTap.queue )
+        , test "a partial committed path stays queued and hovered" <|
             \_ ->
                 let
                     on =
@@ -1209,29 +1199,10 @@ navigationTests =
 
                     afterTap =
                         tapAt (tapAt on target) target
-
-                    opened =
-                        tapAt afterTap target
                 in
-                Expect.equal ( False, ( Nothing, 3 ), Just target )
-                    ( executing afterTap, ( afterTap.menu, List.length afterTap.queue ), opened.menu )
-        , test "MenuScan filling the queue does not auto-submit" <|
-            \_ ->
-                let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East, East, East ]
-                            , hovered = Just { x = 3, y = 0 }
-                            , menu = Just { x = 3, y = 0 }
-                        }
-
-                    ( next, _ ) =
-                        update MenuScan opened
-                in
-                Expect.equal ( False, maxActions, Nothing )
-                    ( executing next, List.length next.queue, next.menu )
-        , test "Submit from the HUD and from the tile menu both start execution" <|
+                Expect.equal ( False, 3, Just target )
+                    ( executing afterTap, List.length afterTap.queue, afterTap.hovered )
+        , test "Submit from the HUD and from the message both start execution" <|
             \_ ->
                 let
                     queued =
@@ -1240,12 +1211,12 @@ navigationTests =
                     fromHud =
                         update (HudAction "Submit") queued |> Tuple.first
 
-                    fromMenu =
+                    fromMsg =
                         update Submit queued |> Tuple.first
                 in
                 Expect.equal ( True, True )
-                    ( executing fromHud, executing fromMenu )
-        , test "queueAction enables interactive mode only when the queue changes" <|
+                    ( executing fromHud, executing fromMsg )
+        , test "queueAction leaves interactive mode on when the queue changes" <|
             \_ ->
                 let
                     added =
@@ -1259,16 +1230,17 @@ navigationTests =
                 in
                 Expect.all
                     [ \_ -> Expect.equal ( [ East ], True ) ( added.queue, added.interactive )
-                    , \_ -> Expect.equal ( full.queue, False ) ( rejected.queue, rejected.interactive )
+                    , \_ -> Expect.equal ( full.queue, True ) ( rejected.queue, rejected.interactive )
                     ]
                     ()
-        , test "HUD action button enables interactive mode" <|
+        , test "HUD ability slot arms Scan and keeps interactive mode on" <|
             \_ ->
                 let
                     next =
-                        update (HudAction "N") base |> Tuple.first
+                        update (HudAction "1") base |> Tuple.first
                 in
-                Expect.equal ( [ North ], True ) ( next.queue, next.interactive )
+                Expect.equal ( [], Just Scan, True )
+                    ( next.queue, next.armed, next.interactive )
         , test "HUD Undo enables interactive mode" <|
             \_ ->
                 let
@@ -1276,18 +1248,18 @@ navigationTests =
                         update (HudAction "Undo") { base | queue = [ North, East ] } |> Tuple.first
                 in
                 Expect.equal ( [ North ], True ) ( next.queue, next.interactive )
-        , test "HUD queue edit shows the interactive preview and no menu" <|
+        , test "HUD Undo shows the interactive preview" <|
             \_ ->
                 let
                     next =
-                        update (HudAction "E") base |> Tuple.first
+                        update (HudAction "Undo") { base | queue = [ North, East ] } |> Tuple.first
 
                     view =
                         drawView next
                 in
                 Expect.all
                     [ \_ -> Expect.equal ( True, True ) ( next.interactive, not (List.isEmpty view.frame.borders) )
-                    , \_ -> Expect.equal ( True, Nothing ) ( not (List.isEmpty view.frame.queuePath), next.menu )
+                    , \_ -> Expect.equal True (not (List.isEmpty view.frame.queuePath))
                     ]
                     ()
         , test "undo removes one appended step" <|
@@ -1306,16 +1278,16 @@ navigationTests =
                         removeAction afterTap
                 in
                 Expect.equal [ East ] undone.queue
-        , test "submit clears interactive mode" <|
+        , test "submit keeps interactive mode on while playing" <|
             \_ ->
                 let
                     on =
-                        { base | interactive = True, hovered = Just { x = 1, y = 0 } }
+                        { base | hovered = Just { x = 1, y = 0 }, armed = Just Scan }
 
                     done =
                         submit on
                 in
-                Expect.equal ( False, Nothing ) ( done.interactive, done.hovered )
+                Expect.equal ( True, Nothing, Nothing ) ( done.interactive, done.hovered, done.armed )
         , test "queue preview does not stop at unseen debris" <|
             \_ ->
                 let
@@ -1491,28 +1463,21 @@ navigationTests =
                 in
                 Expect.equal ( 0, Just (worldToViewport on { x = 2 * maxActions, y = 0 }) )
                     ( List.length preview.frame.hoverPath, preview.frame.target )
-        , test "hover sets and clears the hovered tile only in interactive mode" <|
+        , test "hover sets and clears the hovered tile while playing" <|
             \_ ->
                 let
                     targetVp =
                         worldToViewport base { x = 2, y = 0 }
 
-                    off =
-                        { base | interactive = False }
-
-                    on =
-                        { base | interactive = True }
-
                     hoveredOn =
-                        hoverTile (Just targetVp) on
+                        hoverTile (Just targetVp) base
 
                     cleared =
                         hoverTile Nothing hoveredOn
                 in
                 Expect.equal
-                    ( Nothing, Just { x = 2, y = 0 }, Nothing )
-                    ( (hoverTile (Just targetVp) off).hovered
-                    , hoveredOn.hovered
+                    ( Just { x = 2, y = 0 }, Nothing )
+                    ( hoveredOn.hovered
                     , cleared.hovered
                     )
         , test "taps do nothing after the game ends" <|
@@ -1524,8 +1489,8 @@ navigationTests =
                     tapped =
                         tapAt (tapAt ended startCoord) { x = 2, y = 0 }
                 in
-                Expect.equal ( False, Nothing ) ( tapped.interactive, tapped.hovered )
-        , test "committing a reachable tile leaves the menu closed" <|
+                Expect.equal ( True, Nothing ) ( tapped.interactive, tapped.hovered )
+        , test "committing a reachable tile appends the path once" <|
             \_ ->
                 let
                     on =
@@ -1537,55 +1502,12 @@ navigationTests =
                     committed =
                         tapAt (tapAt on target) target
 
-                    opened =
+                    again =
                         tapAt committed target
                 in
-                Expect.equal ( Nothing, Just target, [ East, East ] )
-                    ( committed.menu, opened.menu, committed.queue )
-        , test "tapping the endpoint closes the menu" <|
-            \_ ->
-                let
-                    on =
-                        { base | interactive = True }
-
-                    target =
-                        { x = 2, y = 0 }
-
-                    committed =
-                        tapAt (tapAt on target) target
-
-                    opened =
-                        tapAt committed target
-
-                    closed =
-                        tapAt opened target
-                in
-                Expect.equal ( Just target, Nothing, committed.queue )
-                    ( opened.menu, closed.menu, closed.queue )
-        , test "tapping another tile closes the menu and previews that tile" <|
-            \_ ->
-                let
-                    on =
-                        { base | interactive = True }
-
-                    target =
-                        { x = 2, y = 0 }
-
-                    committed =
-                        tapAt (tapAt on target) target
-
-                    opened =
-                        tapAt committed target
-
-                    other =
-                        { x = 2, y = 1 }
-
-                    moved =
-                        tapAt opened other
-                in
-                Expect.equal ( Nothing, Just other, committed.queue )
-                    ( moved.menu, moved.hovered, moved.queue )
-        , test "committing an unreachable tile does not open the menu" <|
+                Expect.equal ( Just target, [ East, East ] )
+                    ( again.hovered, committed.queue )
+        , test "committing an unreachable tile queues nothing" <|
             \_ ->
                 let
                     on =
@@ -1597,186 +1519,280 @@ navigationTests =
                     tapped =
                         tapAt (tapAt on target) target
                 in
-                Expect.equal ( Nothing, [] ) ( tapped.menu, tapped.queue )
-        , test "empty queue does not open the menu" <|
+                Expect.equal ( Just target, [] ) ( tapped.hovered, tapped.queue )
+        , test "empty queue tap on the ship clears the hover and keeps mode on" <|
+            \_ ->
+                let
+                    on =
+                        { base | hovered = Just { x = 1, y = 0 } }
+
+                    tapped =
+                        tapAt on startCoord
+                in
+                Expect.equal ( True, Nothing ) ( tapped.interactive, tapped.hovered )
+        , test "tapping the ship with a queue keeps the queue and mode" <|
+            \_ ->
+                let
+                    on =
+                        { base | queue = [ Scan ], hovered = Just startCoord }
+
+                    tapped =
+                        tapAt on startCoord
+                in
+                Expect.equal ( True, [ Scan ], Just startCoord ) ( tapped.interactive, tapped.queue, tapped.hovered )
+        , test "tapping the ship with a non-empty queue queues the path back to it" <|
+            \_ ->
+                let
+                    on =
+                        { base | queue = [ East ], hovered = Just startCoord }
+
+                    tapped =
+                        tapAt on startCoord
+                in
+                Expect.equal ( [ East, West ], Just startCoord ) ( tapped.queue, tapped.hovered )
+        , test "tapping the ship with a non-empty queue and armed Scan queues path plus scan" <|
+            \_ ->
+                let
+                    on =
+                        { base | queue = [ East ], armed = Just Scan, hovered = Just startCoord }
+
+                    tapped =
+                        tapAt on startCoord
+                in
+                Expect.equal ( [ East, West, Scan ], Nothing ) ( tapped.queue, tapped.armed )
+        , test "tapping the ship with an armed ability and a queue keeps the ability" <|
+            \_ ->
+                let
+                    on =
+                        { base | queue = [ East, East ], armed = Just Scan }
+
+                    tapped =
+                        tapAt on startCoord
+                in
+                Expect.equal ( True, Just Scan ) ( tapped.interactive, tapped.armed )
+        , test "arming Scan toggles it and enables interactive mode" <|
+            \_ ->
+                let
+                    armed =
+                        update (AbilitySlot 1) base |> Tuple.first
+
+                    disarmed =
+                        update (AbilitySlot 1) armed |> Tuple.first
+                in
+                Expect.equal ( Just Scan, True, ( Nothing, True ) )
+                    ( armed.armed, armed.interactive, ( disarmed.armed, disarmed.interactive ) )
+        , test "arming and disarming keep the hovered tile" <|
+            \_ ->
+                let
+                    hoveredOn =
+                        { base | hovered = Just { x = 2, y = 0 } }
+
+                    armed =
+                        update (KeyAction "1") hoveredOn |> Tuple.first
+
+                    disarmed =
+                        update (KeyAction "1") armed |> Tuple.first
+                in
+                Expect.equal ( Just { x = 2, y = 0 }, Just { x = 2, y = 0 } )
+                    ( armed.hovered, disarmed.hovered )
+        , test "arming keeps the hover preview while the mouse stays on a tile" <|
+            \_ ->
+                let
+                    hoveredOn =
+                        { base | hovered = Just { x = 2, y = 0 } }
+
+                    armed =
+                        update (KeyAction "1") hoveredOn |> Tuple.first
+
+                    preview =
+                        drawView armed
+                in
+                Expect.equal ( 2, True )
+                    ( List.length preview.frame.hoverPath
+                    , not (List.isEmpty preview.frame.marks)
+                    )
+        , test "empty ability slots are no-ops" <|
+            \_ ->
+                let
+                    after =
+                        List.map (\slot -> update (AbilitySlot slot) base |> Tuple.first) [ 2, 3, 4 ]
+                in
+                Expect.equal True (List.all (\m -> m.armed == Nothing && m.queue == []) after)
+        , test "arming is refused while the queue is full" <|
+            \_ ->
+                let
+                    full =
+                        { base | queue = List.repeat maxActions North }
+
+                    next =
+                        update (AbilitySlot 1) full |> Tuple.first
+                in
+                Expect.equal Nothing next.armed
+        , test "arming is refused during execution" <|
+            \_ ->
+                let
+                    started =
+                        submitIt { base | queue = [ East ] }
+
+                    next =
+                        update (AbilitySlot 1) started |> Tuple.first
+                in
+                Expect.equal Nothing next.armed
+        , test "submit disarms the ability" <|
+            \_ ->
+                let
+                    next =
+                        update Submit { base | interactive = True, armed = Just Scan } |> Tuple.first
+                in
+                Expect.equal ( True, Nothing ) ( executing next, next.armed )
+        , test "armed ability reduces the reachable budget by one" <|
             \_ ->
                 let
                     on =
                         { base | interactive = True }
 
-                    toggled =
-                        tapAt on startCoord
-                in
-                Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
-        , test "a scan-only queue still toggles mode when tapping the ship" <|
-            \_ ->
-                let
-                    on =
-                        { base | interactive = True, queue = [ Scan ], hovered = Just startCoord }
+                    armed =
+                        { on | armed = Just Scan }
 
-                    toggled =
-                        tapAt on startCoord
+                    reach m =
+                        Dict.keys (reachableCells m)
                 in
-                Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
-        , test "tapping the queue-end tile opens a closed menu" <|
+                Expect.equal
+                    ( 2 * maxActions * (maxActions + 1) + 1
+                    , 2 * (maxActions - 1) * (maxActions - 1 + 1) + 1
+                    )
+                    ( List.length (reach on), List.length (reach armed) )
+        , test "armed ability with one slot left highlights only the queue end" <|
             \_ ->
                 let
-                    on =
-                        { base | interactive = True }
+                    armed =
+                        { base | interactive = True, queue = List.repeat (maxActions - 1) North, armed = Just Scan }
+                in
+                Expect.equal [ key (queueOrigin armed) ] (Dict.keys (reachableCells armed))
+        , test "armed ability leaves tiles beyond the reduced budget unreachable" <|
+            \_ ->
+                let
+                    armed =
+                        { base | interactive = True, armed = Just Scan }
+
+                    far =
+                        { x = 2 * maxActions, y = 0 }
+
+                    tapped =
+                        tapAt (tapAt armed far) far
+                in
+                Expect.equal ( Just Scan, Just far, [] )
+                    ( tapped.armed, tapped.hovered, tapped.queue )
+        , test "clicking a distant tile queues path plus scan and disarms" <|
+            \_ ->
+                let
+                    armed =
+                        { base | interactive = True, armed = Just Scan }
 
                     target =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt on target) target
-
-                    opened =
-                        tapAt committed target
-
-                    closed =
-                        tapAt opened target
+                        tapAt (tapAt armed target) target
                 in
-                Expect.equal ( ( Nothing, Just target ), ( Nothing, committed.queue ) )
-                    ( ( committed.menu, opened.menu ), ( closed.menu, closed.queue ) )
-        , test "turning interactive mode off closes the menu" <|
+                Expect.equal ( [ East, East, Scan ], Nothing, True )
+                    ( committed.queue, committed.armed, committed.interactive )
+        , test "clicking the ship tile with an armed ability scans in place" <|
             \_ ->
                 let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East, East ]
-                            , hovered = Just { x = 2, y = 0 }
-                            , menu = Just { x = 2, y = 0 }
-                        }
+                    armed =
+                        { base | interactive = True, armed = Just Scan }
 
-                    toggled =
-                        tapAt opened startCoord
+                    committed =
+                        tapAt armed startCoord
                 in
-                Expect.equal ( False, Nothing ) ( toggled.interactive, toggled.menu )
-        , test "menu Undo closes the menu when the new queue end is the ship tile" <|
+                Expect.equal ( [ Scan ], Nothing, True )
+                    ( committed.queue, committed.armed, committed.interactive )
+        , test "undo removes only the committed scan" <|
             \_ ->
                 let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East, West, Scan ]
-                            , hovered = Just { x = 0, y = 0 }
-                            , menu = Just { x = 0, y = 0 }
-                        }
+                    armed =
+                        { base | interactive = True, armed = Just Scan }
 
-                    ( next, _ ) =
-                        update MenuUndo opened
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt armed target) target
+
+                    undone =
+                        removeAction committed
                 in
-                Expect.equal ( [ East, West ], Nothing ) ( next.queue, next.menu )
-        , test "MenuScan appends a scan and closes the menu" <|
+                Expect.equal [ East, East ] undone.queue
+        , test "committed path plus scan resolves in queue order" <|
             \_ ->
                 let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East, East ]
-                            , hovered = Just { x = 2, y = 0 }
-                            , menu = Just { x = 2, y = 0 }
-                        }
+                    armed =
+                        { base | interactive = True, armed = Just Scan }
 
-                    ( next, _ ) =
-                        update MenuScan opened
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt armed target) target
+
+                    submitted =
+                        submit committed
                 in
-                Expect.equal ( [ East, East, Scan ], Nothing ) ( next.queue, next.menu )
-        , test "MenuScan does nothing when the queue is full" <|
+                Expect.equal ( { x = 2, y = 0 }, 1, Playing )
+                    ( submitted.ship, submitted.turn, submitted.status )
+        , test "armed hover shows the scan marker on the hovered tile" <|
             \_ ->
                 let
-                    full =
-                        { base
-                            | interactive = True
-                            , queue = List.repeat maxActions North
-                            , hovered = Just { x = 0, y = -maxActions }
-                            , menu = Just { x = 0, y = -maxActions }
-                        }
+                    armed =
+                        { base | interactive = True, armed = Just Scan, hovered = Just { x = 2, y = 0 } }
 
-                    ( next, _ ) =
-                        update MenuScan full
+                    preview =
+                        drawView armed
+
+                    targetVp =
+                        worldToViewport armed { x = 2, y = 0 }
                 in
-                Expect.equal ( full.queue, Nothing ) ( next.queue, next.menu )
-        , test "menu Undo removes the last action and moves the menu to the new queue end" <|
+                Expect.equal ( 2, True )
+                    ( List.length preview.frame.hoverPath
+                    , List.any
+                        (\m -> { col = m.col, row = m.row } == targetVp && m.kind == "scan" && not m.bright)
+                        preview.frame.marks
+                    )
+        , test "armed hover on the queue end shows only the marker" <|
             \_ ->
                 let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East, East ]
-                            , hovered = Just { x = 2, y = 0 }
-                            , menu = Just { x = 2, y = 0 }
-                        }
+                    armed =
+                        { base | interactive = True, armed = Just Scan, hovered = Just startCoord }
 
-                    ( next, _ ) =
-                        update MenuUndo opened
+                    preview =
+                        drawView armed
+
+                    startVp =
+                        worldToViewport armed startCoord
                 in
-                Expect.equal ( [ East ], Just { x = 1, y = 0 } ) ( next.queue, next.menu )
-        , test "menu Undo closes the menu when the queue empties" <|
+                Expect.equal ( 0, True )
+                    ( List.length preview.frame.hoverPath
+                    , List.any
+                        (\m -> { col = m.col, row = m.row } == startVp && m.kind == "scan" && not m.bright)
+                        preview.frame.marks
+                    )
+        , test "committed scans are marked where they run" <|
             \_ ->
                 let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East ]
-                            , hovered = Just { x = 1, y = 0 }
-                            , menu = Just { x = 1, y = 0 }
-                        }
+                    on =
+                        { base | interactive = True, queue = [ East, Scan, East ] }
 
-                    ( next, _ ) =
-                        update MenuUndo opened
+                    preview =
+                        drawView on
+
+                    marked =
+                        List.map (\m -> ( { col = m.col, row = m.row }, m.bright )) preview.frame.marks
+
+                    scanVp =
+                        worldToViewport on { x = 1, y = 0 }
                 in
-                Expect.equal ( [], Nothing ) ( next.queue, next.menu )
-        , test "menu Submit resolves the turn and closes the menu" <|
-            \_ ->
-                let
-                    opened =
-                        { base
-                            | interactive = True
-                            , queue = [ East, South ]
-                            , hovered = Just { x = 1, y = 1 }
-                            , menu = Just { x = 1, y = 1 }
-                        }
-
-                    ( next, _ ) =
-                        update Submit opened
-
-                    finished =
-                        runExecution next
-                in
-                Expect.equal ( { x = 1, y = 1 }, 1, ( False, Nothing ) )
-                    ( finished.ship, finished.turn, ( finished.interactive, finished.menu ) )
-        , test "Scan is disabled in the menu only when the queue is full" <|
-            \_ ->
-                let
-                    open =
-                        { base | interactive = True, queue = [ East ], menu = Just { x = 1, y = 0 } }
-
-                    full =
-                        { open | queue = List.repeat maxActions North, menu = Just { x = 0, y = -maxActions } }
-
-                    scanDisabled m =
-                        List.filterMap
-                            (\o ->
-                                if o.label == "Scan" then
-                                    Just o.disabled
-
-                                else
-                                    Nothing
-                            )
-                            (menuButtons m)
-
-                    othersEnabled m =
-                        List.all (\o -> o.label == "Scan" || not o.disabled) (menuButtons m)
-                in
-                Expect.all
-                    [ \_ -> Expect.equal [ False ] (scanDisabled open)
-                    , \_ -> Expect.equal [ True ] (scanDisabled full)
-                    , \_ -> Expect.equal True (othersEnabled open)
-                    , \_ -> Expect.equal True (othersEnabled full)
-                    ]
-                    ()
+                Expect.equal [ ( scanVp, True ) ] marked
         ]
 
 
@@ -1892,13 +1908,13 @@ hudTests =
         full =
             { base | queue = List.repeat maxActions North }
 
-        openMenu =
-            { base | interactive = True, queue = [ East, East ], menu = Just { x = 2, y = 0 } }
-
         step msg m =
             update msg m |> Tuple.first
+
+        scanSlot m =
+            List.filter (\a -> a.ability == "scan") (drawView m).frame.hud.abilities
     in
-    describe "HUD and menu payload"
+    describe "HUD and ability bar payload"
         [ test "HUD shows current resources and turn" <|
             \_ ->
                 let
@@ -1919,50 +1935,45 @@ hudTests =
                     ( (drawView base).frame.hud.status
                     , (drawView { base | status = Lost }).frame.hud.status
                     )
-        , test "action buttons are disabled when the queue is full" <|
+        , test "ability bar has four slots with Scan in slot 1" <|
+            \_ ->
+                let
+                    slots =
+                        (drawView base).frame.hud.abilities
+                in
+                Expect.equal
+                    [ ( "1", "scan", True ), ( "2", "", False ), ( "3", "", False ), ( "4", "", False ) ]
+                    (List.map (\a -> ( a.key, a.ability, a.enabled )) slots)
+        , test "Scan slot is disabled when the queue is full" <|
             \_ ->
                 Expect.equal ( True, False )
-                    ( List.all .enabled (drawView base).frame.hud.actions
-                    , List.all .enabled (drawView full).frame.hud.actions
+                    ( List.all .enabled (scanSlot base)
+                    , List.all .enabled (scanSlot full)
                     )
-        , test "action buttons and submit are disabled after the game ends" <|
+        , test "ability slots and submit are disabled after the game ends" <|
             \_ ->
                 let
                     view =
                         drawView { base | status = Lost, queue = [ North ] }
                 in
                 Expect.equal ( False, False, False )
-                    ( List.all .enabled view.frame.hud.actions, view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
+                    ( List.all .enabled view.frame.hud.abilities, view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
         , test "undo is disabled on an empty queue" <|
             \_ ->
                 Expect.equal ( False, True )
                     ( (drawView base).frame.hud.undoEnabled
                     , (drawView { base | queue = [ North ] }).frame.hud.undoEnabled
-                    )        , test "HUD queue carries action labels" <|
+                    )
+        , test "armed state is reported on the Scan slot" <|
+            \_ ->
+                Expect.equal ( True, False )
+                    ( List.all .armed (scanSlot { base | armed = Just Scan })
+                    , List.all .armed (scanSlot base)
+                    )
+        , test "HUD queue carries action labels" <|
             \_ ->
                 Expect.equal [ "N", "E", "Scan" ]
                     (drawView { base | queue = [ North, East, Scan ] }).frame.hud.queue
-        , test "menu payload anchors at the viewport tile and lists options" <|
-            \_ ->
-                let
-                    menu =
-                        (drawView openMenu).frame.menu
-
-                    options m =
-                        Maybe.map (\v -> List.map (\o -> ( o.label, o.enabled )) v.options) m
-                in
-                Expect.equal
-                    ( Just ( worldToViewport openMenu { x = 2, y = 0 } )
-                    , Just [ ( "Scan", True ), ( "Undo", True ), ( "Submit", True ) ]
-                    , Just [ ( "Scan", False ), ( "Undo", True ), ( "Submit", True ) ]
-                    )
-                    ( Maybe.map .anchor menu
-                    , options menu
-                    , options (drawView { openMenu | queue = List.repeat maxActions North, menu = Just { x = 0, y = -maxActions } }).frame.menu
-                    )
-        , test "menu payload is absent outside interactive mode" <|
-            \_ ->
-                Expect.equal Nothing (drawView { openMenu | interactive = False }).frame.menu
         , test "HUD action labels route to the existing messages" <|
             \_ ->
                 let
@@ -1972,29 +1983,31 @@ hudTests =
                     submitted =
                         runExecution (after "Submit" base)
                 in
-                Expect.equal ( ( [ North ], [ East ] ), ( [], 1 ) )
-                    ( ( (after "N" base).queue
-                      , (after "E" base).queue
-                      )
+                Expect.equal ( Just Scan, True, ( [], 1 ) )
+                    ( (after "1" base).armed
+                    , (after "1" base).interactive
                     , ( (after "Undo" { base | queue = [ North ] }).queue
                       , submitted.turn
                       )
                     )
-        , test "menu action labels route to the existing messages" <|
+        , test "keyboard shortcuts route to ability slots and submit" <|
             \_ ->
                 let
+                    armed =
+                        step (KeyAction "1") base
+
                     submitted =
-                        runExecution (step (MenuAction "Submit") openMenu)
+                        runExecution (step (KeyAction "submit") { base | queue = [ East ] })
+
+                    emptySlot =
+                        step (KeyAction "2") base
                 in
-                Expect.equal ( [ East, East, Scan ], [ East ], 1 )
-                    ( (step (MenuAction "Scan") openMenu).queue
-                    , (step (MenuAction "Undo") openMenu).queue
-                    , submitted.turn
-                    )
+                Expect.equal ( Just Scan, True, ( 1, base ) )
+                    ( armed.armed, armed.interactive, ( submitted.turn, emptySlot ) )
         , test "unknown action labels are ignored" <|
             \_ ->
-                Expect.equal ( base, openMenu )
-                    ( step (HudAction "Bogus") base, step (MenuAction "Bogus") openMenu )
+                Expect.equal ( base, base )
+                    ( step (HudAction "Bogus") base, step (KeyAction "Bogus") base )
         ]
 
 
@@ -2244,10 +2257,10 @@ executionTests =
             \_ ->
                 let
                     started =
-                        submitted { base | queue = [ East ], interactive = True, hovered = Just { x = 1, y = 0 } }
+                        submitted { base | queue = [ East ], interactive = True, hovered = Just { x = 1, y = 0 }, armed = Just Scan }
                 in
                 Expect.equal ( True, ( False, Nothing, Nothing ) )
-                    ( executing started, ( started.interactive, started.hovered, started.menu ) )
+                    ( executing started, ( started.interactive, started.hovered, started.armed ) )
         , test "controls and tile input are ignored during execution" <|
             \_ ->
                 let
@@ -2262,9 +2275,18 @@ executionTests =
 
                     added =
                         stepMsg (AddAction North) started
+
+                    slot =
+                        stepMsg (AbilitySlot 1) started
+
+                    key =
+                        stepMsg (KeyAction "submit") started
                 in
-                Expect.equal ( False, Nothing, [] )
-                    ( tapped.interactive, hovered.hovered, added.queue )
+                Expect.all
+                    [ \_ -> Expect.equal ( False, Nothing, [] ) ( tapped.interactive, hovered.hovered, added.queue )
+                    , \_ -> Expect.equal ( Nothing, True ) ( slot.armed, executing key )
+                    ]
+                    ()
         , test "HUD controls are disabled during execution" <|
             \_ ->
                 let
@@ -2272,7 +2294,7 @@ executionTests =
                         drawView (submitted { base | queue = [ East ] })
                 in
                 Expect.equal ( False, False, False )
-                    ( List.all .enabled view.frame.hud.actions, view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
+                    ( List.all .enabled view.frame.hud.abilities, view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
         , test "phases run one action at a time then the tick" <|
             \_ ->
                 let
@@ -2447,7 +2469,7 @@ executionTests =
                         drawView (runExecution (submitted { base | fuel = 1 }))
                 in
                 Expect.equal ( True, ( False, True ), False )
-                    ( List.all .enabled view.frame.hud.actions
+                    ( List.all .enabled (List.filter (\a -> a.ability == "scan") view.frame.hud.abilities)
                     , ( view.frame.hud.undoEnabled, view.frame.hud.submitEnabled )
                     , lost.frame.hud.submitEnabled
                     )
@@ -2481,7 +2503,7 @@ executionTests =
                         runUntil (\m -> cueKind m == Just "scan") (submitted { base | queue = [ Scan ] })
                 in
                 Expect.equal (Just "scan") (cueKind scanCue)
-        , test "menu anchor follows the camera" <|
+        , test "committed scan marker follows the camera" <|
             \_ ->
                 let
                     offset =
@@ -2489,14 +2511,13 @@ executionTests =
                             | camera = { x = 4, y = 0 }
                             , camPos = { x = 4, y = 0 }
                             , interactive = True
-                            , queue = [ East ]
-                            , menu = Just { x = 1, y = 0 }
+                            , queue = [ East, Scan ]
                         }
 
-                    menu =
-                        (drawView offset).frame.menu
+                    marks =
+                        List.map (\m -> { col = m.col, row = m.row }) (drawView offset).frame.marks
                 in
-                Expect.equal ( Just (worldToViewport offset { x = 1, y = 0 }) ) (Maybe.map .anchor menu)
+                Expect.equal [ worldToViewport offset { x = 1, y = 0 } ] marks
         , test "cues clear when the turn finishes" <|
             \_ ->
                 let
@@ -2668,12 +2689,24 @@ gameFlowTests =
                     joined =
                         Maybe.map (String.join " " << .lines) screen |> Maybe.withDefault ""
                 in
-                Expect.equal
-                    ( Just ( "help", [ "Back" ], True ), True, True )
-                    ( Maybe.map (\s -> ( s.kind, List.map .label s.buttons, List.length s.lines > 0 )) screen
-                    , String.contains "SALVAGE PARTS" joined
-                    , String.contains "REFUEL" joined
-                    )
+                Expect.all
+                    [ \_ ->
+                        Expect.equal
+                            ( Just ( "help", [ "Back" ], True ) )
+                            (Maybe.map (\s -> ( s.kind, List.map .label s.buttons, List.length s.lines > 0 )) screen)
+                    , \_ ->
+                        Expect.equal ( True, True )
+                            ( String.contains "SALVAGE PARTS" joined
+                            , String.contains "REFUEL" joined
+                            )
+                    , \_ ->
+                        Expect.equal ( True, True, True )
+                            ( String.contains "TILES" joined
+                            , String.contains "1-4" joined
+                            , String.contains "SPACE" joined
+                            )
+                    ]
+                    ()
         , test "game input is ignored on the title screen" <|
             \_ ->
                 let
@@ -2683,20 +2716,53 @@ gameFlowTests =
                     after =
                         [ stepMsg (AddAction East) initialModel
                         , stepMsg Submit initialModel
-                        , stepMsg (HudAction "N") initialModel
+                        , stepMsg (HudAction "1") initialModel
+                        , stepMsg (KeyAction "1") initialModel
+                        , stepMsg (KeyAction "submit") initialModel
                         , stepMsg (TapTile vp) initialModel
                         , stepMsg (HoverTile (Just vp)) initialModel
                         ]
                 in
-                Expect.equal True (List.all (\m -> m.queue == [] && m.screen == ScreenTitle && m.hovered == Nothing) after)
+                Expect.equal True (List.all (\m -> m.queue == [] && m.screen == ScreenTitle && m.hovered == Nothing && m.armed == Nothing) after)
         , test "game input is ignored on the help screen" <|
             \_ ->
                 let
                     help =
                         stepMsg (ScreenAction "How to play") initialModel
+
+                    after =
+                        [ stepMsg (AddAction East) help
+                        , stepMsg Submit help
+                        , stepMsg (KeyAction "1") help
+                        , stepMsg (KeyAction "submit") help
+                        ]
                 in
-                Expect.equal ( [], ScreenHelp )
-                    ( (stepMsg (AddAction East) help).queue, (stepMsg Submit help).screen )
+                Expect.equal True
+                    (List.all (\m -> m.queue == [] && m.screen == ScreenHelp && m.armed == Nothing && m.exec == Nothing) after)
+        , test "keyboard shortcuts are ignored on the result screen" <|
+            \_ ->
+                let
+                    finished =
+                        runUntilExecEnd (stepMsg Submit loseRun)
+
+                    after =
+                        [ stepMsg (KeyAction "1") finished
+                        , stepMsg (KeyAction "submit") finished
+                        ]
+                in
+                Expect.equal True
+                    (List.all (\m -> m.screen == ScreenResult && m.armed == Nothing && m.exec == Nothing && m.queue == []) after)
+        , test "interactive mode returns after a turn finishes while playing" <|
+            \_ ->
+                let
+                    done =
+                        runExecution (stepMsg Submit { base | queue = [ East ] })
+
+                    lost =
+                        runExecution (stepMsg Submit { base | fuel = 1 })
+                in
+                Expect.equal ( True, Playing, ( False, Lost ) )
+                    ( done.interactive, done.status, ( lost.interactive, lost.status ) )
         , test "docking shows the station screen only after execution finishes" <|
             \_ ->
                 let
@@ -2991,9 +3057,46 @@ dialogueTests =
                         Maybe.withDefault initialDialogue advanced.dialogue
                 in
                 Expect.equal ( 1, 0 ) ( d.line, revealedCount d )
+        , test "Space advances the dialogue like a tap" <|
+            \_ ->
+                let
+                    complete =
+                        revealFrames 80 started
+
+                    advanced =
+                        stepMsg (KeyAction "submit") complete
+
+                    early =
+                        stepMsg (KeyAction "submit") (revealFrames 5 started)
+
+                    d =
+                        Maybe.withDefault initialDialogue advanced.dialogue
+
+                    e =
+                        Maybe.withDefault initialDialogue early.dialogue
+                in
+                Expect.equal ( 1, True, 0 ) ( d.line, dialogueComplete e, e.line )
         , test "the final tap closes the dialogue" <|
             \_ ->
                 Expect.equal Nothing (tapUntilClosed (revealFrames 60 started)).dialogue
+        , test "interaction is off during the dialogue and returns after it" <|
+            \_ ->
+                let
+                    during =
+                        drawView started
+
+                    open =
+                        tapUntilClosed (revealFrames 60 started)
+
+                    after =
+                        drawView open
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( False, False, False ) ( started.interactive, started.armed /= Nothing, during.frame.interactive )
+                    , \_ -> Expect.equal ( True, True, True ) ( open.interactive, open.dialogue == Nothing, after.frame.interactive )
+                    , \_ -> Expect.equal ( True, True, True ) ( List.isEmpty during.frame.borders, List.isEmpty during.frame.queuePath, List.isEmpty during.frame.hoverPath )
+                    ]
+                    ()
         , test "HUD, tile and submit input are ignored during the dialogue" <|
             \_ ->
                 let
@@ -3003,13 +3106,15 @@ dialogueTests =
                     after =
                         [ stepMsg (AddAction East) started
                         , stepMsg Submit started
-                        , stepMsg (HudAction "N") started
+                        , stepMsg (HudAction "1") started
+                        , stepMsg (KeyAction "1") started
+                        , stepMsg (KeyAction "submit") started
                         , stepMsg (TapTile vp) started
                         , stepMsg (HoverTile (Just vp)) started
                         ]
                 in
                 Expect.equal True
-                    (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.turn == 0) after)
+                    (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.turn == 0 && m.armed == Nothing) after)
         , test "input works again after the dialogue ends" <|
             \_ ->
                 let
@@ -3017,9 +3122,9 @@ dialogueTests =
                         tapUntilClosed (revealFrames 60 started)
 
                     queued =
-                        stepMsg (HudAction "N") open
+                        stepMsg (HudAction "1") open
                 in
-                Expect.equal ( Nothing, [ North ] ) ( open.dialogue, queued.queue )
+                Expect.equal ( Nothing, Just Scan ) ( open.dialogue, queued.armed )
         , test "drawView reports the dialogue and keeps animating while active" <|
             \_ ->
                 let
@@ -3027,7 +3132,7 @@ dialogueTests =
                         drawView started
                 in
                 Expect.equal ( True, True, True )
-                    ( view.frame.dialogue /= Nothing, view.frame.animating, view.frame.menu == Nothing )
+                    ( view.frame.dialogue /= Nothing, view.frame.animating, List.isEmpty view.frame.marks )
         , test "drawView reports revealed count and completion" <|
             \_ ->
                 let

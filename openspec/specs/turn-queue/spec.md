@@ -48,11 +48,11 @@ After the final queued action resolves, the world SHALL advance by exactly one t
 - **THEN** the world tick executes once and the turn ends
 
 ### Requirement: Input is locked while a turn executes
-While a submitted turn is executing, the player SHALL NOT be able to edit the queue, add actions, undo, submit again, toggle interactive mode, or open the tile action menu. The action controls SHALL remain disabled until execution finishes.
+While a submitted turn is executing, the player SHALL NOT be able to edit the queue, add actions, arm an ability, undo, submit again, toggle interactive mode, or use the `1`-`4` and `Space` keyboard shortcuts. The action controls SHALL remain disabled until execution finishes.
 
 #### Scenario: Controls disabled during execution
 - **WHEN** a submitted turn is still executing
-- **THEN** action buttons, Undo and Submit are disabled and ignore input
+- **THEN** ability slots, Undo and Submit are disabled and ignore input, and keyboard shortcuts do nothing
 
 #### Scenario: Controls re-enabled after execution
 - **WHEN** the turn's final phase (the world tick) completes
@@ -60,7 +60,7 @@ While a submitted turn is executing, the player SHALL NOT be able to edit the qu
 
 #### Scenario: Tile input ignored during execution
 - **WHEN** the player taps or hovers a tile while a turn is executing
-- **THEN** no interactive mode toggle, preview, commit or menu change occurs
+- **THEN** no interactive mode toggle, preview or commit occurs
 
 ### Requirement: Turn limit N
 The turn's action limit N SHALL be a fixed value for the PoC that is the same for every turn.

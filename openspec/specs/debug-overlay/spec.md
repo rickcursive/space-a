@@ -60,7 +60,7 @@ While the overlay is enabled and a run exists, the canvas SHALL draw a debug pan
 - **THEN** no debug panel is drawn
 
 ### Requirement: Debug overlay is non-interactive
-The debug panel SHALL NOT capture or alter pointer input: clicks and pointer movement over it SHALL behave as world input, and it SHALL NOT change HUD, tile menu or screen hit-testing.
+The debug panel SHALL NOT capture or alter pointer input: clicks and pointer movement over it SHALL behave as world input, and it SHALL NOT change HUD or screen hit-testing.
 
 #### Scenario: Pointer over the panel acts on the world
 - **WHEN** the overlay is enabled and the player clicks or moves the pointer over the panel area
