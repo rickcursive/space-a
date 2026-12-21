@@ -12,3 +12,6 @@ devenv.local.yaml
 # Elm
 elm-stuff/
 elm.js
+
+# Worktrees
+.worktrees/
