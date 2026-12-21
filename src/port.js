@@ -586,22 +586,28 @@
     var rowGap = 2;
     var minW = tall ? 24 : 0;
 
-    // Top row: fuel gauge, oxygen gauge, turn counter (relative to block left).
+    // Top row: fuel gauge, oxygen gauge, salvage parts, turn counter (relative to block left).
     var topW = 0;
+    var labelGap = w.width < 240 ? 3 : 4;
+    var valueGap = w.width < 240 ? 4 : 8;
     var fuelLabel = 0;
-    topW += textWidth("FUEL") + 4;
+    topW += textWidth("FUEL") + labelGap;
     var fuelGauge = topW;
-    topW += gaugeW + 4;
+    topW += gaugeW + labelGap;
     var fuelValue = topW;
-    topW += textWidth(String(f.hud.fuel)) + 8;
+    topW += textWidth(String(f.hud.fuel)) + valueGap;
     var o2Label = topW;
-    topW += textWidth("O2") + 4;
+    topW += textWidth("O2") + labelGap;
     var o2Gauge = topW;
-    topW += gaugeW + 4;
+    topW += gaugeW + labelGap;
     var o2Value = topW;
-    topW += textWidth(String(f.hud.oxygen)) + 8;
+    topW += textWidth(String(f.hud.oxygen)) + valueGap;
+    var partsLabel = topW;
+    topW += textWidth("SAL") + labelGap;
+    var partsValue = topW;
+    topW += textWidth(String(f.hud.parts)) + valueGap;
     var turnLabel = topW;
-    topW += textWidth("TURN") + 4;
+    topW += textWidth("TURN") + labelGap;
     var turnValue = topW;
     topW += textWidth(String(f.hud.turn));
 
@@ -676,6 +682,8 @@
       o2LabelX: left + o2Label,
       o2GaugeX: left + o2Gauge,
       o2ValueX: left + o2Value,
+      partsLabelX: left + partsLabel,
+      partsValueX: left + partsValue,
       turnLabelX: left + turnLabel,
       turnValueX: left + turnValue,
       slotLabelX: left,
@@ -780,7 +788,7 @@
     if (!s || !layout) {
       return;
     }
-    if (s.kind === "result") {
+    if (s.kind === "result" || s.kind === "station") {
       ctx.fillStyle = "rgba(5, 6, 10, 0.72)";
       ctx.fillRect(0, 0, world.width, world.height);
     } else {
@@ -796,10 +804,12 @@
     ctx.fillRect(layout.x + layout.w - 1, layout.y, 1, layout.h);
     var titleColor =
       s.kind === "result"
-        ? s.title === "DOCKED"
+        ? s.title === "GAME OVER"
+          ? hudColors.statusLost
+          : hudColors.statusWon
+        : s.kind === "station"
           ? hudColors.statusWon
-          : hudColors.statusLost
-        : hudColors.menuBorder;
+          : hudColors.menuBorder;
     drawText(s.title || "", layout.titleX, layout.titleY, titleColor);
     var lines = s.lines || [];
     for (var i = 0; i < lines.length; i++) {
@@ -1086,7 +1096,7 @@
       drawScreen(world, frame);
       return;
     }
-    lastScreen = screenKind === "result" ? screenLayout(world, frame) : null;
+    lastScreen = screenKind === "result" || screenKind === "station" ? screenLayout(world, frame) : null;
 
     var s = world.tileSize;
     var ox = -Math.round(world.camFracX * s);
@@ -1199,6 +1209,9 @@
     drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
     drawText(String(frame.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
 
+    drawText("SAL", layout.partsLabelX, topY, hudColors.text);
+    drawText(String(frame.hud.parts), layout.partsValueX, topY, hudColors.text);
+
     drawText("TURN", layout.turnLabelX, topY, hudColors.text);
     drawText(String(frame.hud.turn), layout.turnValueX, topY, hudColors.text);
 
@@ -1230,9 +1243,7 @@
     }
 
     if (frame.hud.status) {
-      var statusColor =
-        frame.hud.status === "DOCKED" ? hudColors.statusWon : hudColors.statusLost;
-      drawText(frame.hud.status, layout.statusX, layout.slotY + 1, statusColor);
+      drawText(frame.hud.status, layout.statusX, layout.slotY + 1, hudColors.statusLost);
     }
 
     // Tile action menu

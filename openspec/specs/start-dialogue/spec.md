@@ -7,7 +7,7 @@ Defines the starting dialogue that plays inside the bottom HUD container at the 
 ## Requirements
 
 ### Requirement: Starting dialogue opens with every new run
-When a run starts (from `START` or `PLAY AGAIN`), a dialogue SHALL be active before the player can act: it SHALL present a short sequence of lines in the bottom HUD container. The sequence SHALL open with a short prologue that wakes the player in their ship (a loud regular noise, a flashing red light, waking in space, a strange signal on the command screen) followed by station-radio lines. The lines SHALL be written in-world and SHALL NOT name HUD controls directly; they SHALL convey the goal (reach the station before the tanks run out), that lost supplies can be found and used on the way, and a closing farewell. The dialogue SHALL replay on every new run, including `PLAY AGAIN`.
+When a run starts (from `START` or `PLAY AGAIN`), a dialogue SHALL be active before the player can act: it SHALL present a short sequence of lines in the bottom HUD container. The sequence SHALL open with a short prologue that wakes the player in their ship (a loud regular noise, a flashing red light, waking in space, a strange signal on the command screen) followed by station-radio lines. The lines SHALL be written in-world and SHALL NOT name HUD controls directly; they SHALL convey that the station is the home base to reach and refuel at before the tanks run out, that salvage pickups can be found and used on the way (and yield salvage parts), and a closing farewell. The dialogue SHALL replay on every new run, including `PLAY AGAIN`.
 
 #### Scenario: Dialogue opens on start
 - **WHEN** the player activates `START` and a run begins
@@ -19,7 +19,7 @@ When a run starts (from `START` or `PLAY AGAIN`), a dialogue SHALL be active bef
 
 #### Scenario: Dialogue content stays in-world and states the goal
 - **WHEN** the player reads through all dialogue lines
-- **THEN** the lines open with a prologue that wakes the player in space and then station-radio messages that mention reaching the station, tanks running out, lost supplies to pick up and a farewell, and do not name HUD controls such as queue or submit
+- **THEN** the lines open with a prologue that wakes the player in space and then station-radio messages that mention reaching the station to refuel, tanks running out, lost supplies to pick up (and salvage parts), and a farewell, and do not name HUD controls such as queue or submit
 
 #### Scenario: Dialogue is not shown on the title or help screens
 - **WHEN** the title screen or the how-to-play panel is shown

@@ -70,7 +70,7 @@ station coordinates only.
 - **THEN** a non-blocking corridor still connects start and station, and
   non-corridor tiles keep their seeded tile kinds
 
-### Requirement: Corridor salvage supports a full-pace crossing
+### Requirement: Corridor salvage reaches the station at full pace
 Fuel and oxygen salvage SHALL be placed along the corridor so that a ship
 following the corridor at the full action limit per turn reaches the station
 before either resource reaches zero, for any corridor length and any resource
@@ -87,14 +87,15 @@ amounts. Salvage outside the corridor SHALL keep its seeded placement.
   resource would reach zero, and following the corridor at full pace collects
   them in time
 
-#### Scenario: Full-pace corridor crossing wins
+#### Scenario: Full-pace corridor crossing reaches the station
 - **WHEN** a ship moves along the corridor at the full action limit per turn
-- **THEN** it docks at the station and the game is won before fuel or oxygen
-  reaches zero
+- **THEN** it reaches the station before fuel or oxygen reaches zero and docks
+  with the station screen shown
 
 #### Scenario: Station tile is never a salvage pickup
 - **WHEN** a scheduled salvage position coincides with the station tile
-- **THEN** no salvage is placed there and the corridor crossing still wins
+- **THEN** no salvage is placed there and the corridor crossing still reaches
+  the station
 
 ### Requirement: Starting ring is cleared and stocked
 The eight tiles adjacent to the ship's starting tile SHALL contain no debris and no seeded salvage. Exactly two distinct ring tiles SHALL hold salvage: one fuel canister and one oxygen pickup. Their ring positions SHALL be chosen deterministically from the world seed, so the same seed places them identically and different seeds may place them differently. No corridor salvage SHALL be scheduled on a ring tile.

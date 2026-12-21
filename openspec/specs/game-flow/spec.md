@@ -41,7 +41,7 @@ Activating `START` on the title screen SHALL begin a new run on a fresh world se
 - **THEN** both generate identical tile content at every coordinate
 
 ### Requirement: How-to-play panel
-Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (dock at the station before fuel or oxygen runs out) and the basic controls (queue up to four actions, tap tiles to navigate, submit the turn). The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
+Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station to refuel before fuel or oxygen runs out, then keep exploring) and the basic controls (queue up to four actions, tap tiles to navigate, submit the turn). The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
 
 #### Scenario: How to play opens the panel
 - **WHEN** the player activates `HOW TO PLAY` on the title screen
@@ -51,16 +51,16 @@ Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canv
 - **WHEN** the help panel is shown and the player activates `BACK`
 - **THEN** the title screen is shown again and no run has started
 
-### Requirement: Result screen when a run ends
-When a run's turn resolution ends in `Won` or `Lost`, the game SHALL enter the result screen. The frozen world SHALL remain drawn behind a dim overlay and a centered panel SHALL show the outcome (`DOCKED` or `GAME OVER`) and the turns taken, with `PLAY AGAIN` and `TITLE` buttons. Game input SHALL be ignored while the result screen is shown, except for those two buttons.
-
-#### Scenario: Win shows the DOCKED result
-- **WHEN** a turn resolves with the ship docked at the station
-- **THEN** the result screen is shown with `DOCKED`, the turns taken, and `PLAY AGAIN` and `TITLE` buttons
+### Requirement: Result screen on run end
+When a run ends — lost (fuel or oxygen reaches zero away from the station) or ended voluntarily from the station screen — the game SHALL enter the result screen. The frozen world SHALL remain drawn behind a dim overlay and a centered panel SHALL show the outcome (`GAME OVER` when lost, `RUN ENDED` when ended voluntarily), the turns taken and the salvage parts held, with `PLAY AGAIN` and `TITLE` buttons. Game input SHALL be ignored while the result screen is shown, except for those two buttons.
 
 #### Scenario: Loss shows the GAME OVER result
 - **WHEN** a turn resolves with fuel or oxygen at zero away from the station
-- **THEN** the result screen is shown with `GAME OVER`, the turns taken, and `PLAY AGAIN` and `TITLE` buttons
+- **THEN** the result screen is shown with `GAME OVER`, the turns taken, the salvage parts held, and `PLAY AGAIN` and `TITLE` buttons
+
+#### Scenario: Voluntary end shows the RUN ENDED result
+- **WHEN** the player activates `END RUN` on the station screen
+- **THEN** the result screen is shown with `RUN ENDED`, the turns taken, the salvage parts held, and `PLAY AGAIN` and `TITLE` buttons
 
 #### Scenario: World input is ignored on the result screen
 - **WHEN** the result screen is shown and the player taps or hovers a world tile or presses a HUD action

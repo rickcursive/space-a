@@ -24,6 +24,7 @@ suite =
         , gameFlowTests
         , dialogueTests
         , debugTests
+        , stationTests
         ]
 
 
@@ -460,7 +461,7 @@ worldGridTests =
                                 done =
                                     go (init seed) allMoves
                             in
-                            done.status == Won && done.ship == stationCoord && done.fuel > 0 && done.oxygen > 0
+                            done.screen == ScreenStation && done.ship == stationCoord && done.fuel > 0 && done.oxygen > 0
                 in
                 Expect.equal True (List.all walk [ 37, 42, 80, 1581, 3906, 2733 ])
         , test "every seed connects start to station" <|
@@ -796,7 +797,7 @@ pocTests =
                         { base | ship = { x = coord.x - 1, y = coord.y } }
                 in
                 Expect.equal (startOxygen + salvageAmount) (resolve { m | queue = [ East ] }).oxygen
-        , test "docking with resources wins" <|
+        , test "docking opens the station screen" <|
             \_ ->
                 let
                     base =
@@ -804,9 +805,12 @@ pocTests =
 
                     m =
                         { base | ship = { x = stationCoord.x - 1, y = stationCoord.y } }
+
+                    docked =
+                        submit { m | queue = [ East ] }
                 in
-                Expect.equal Won (submit { m | queue = [ East ] }).status
-        , test "docking wins even when the tick empties resources" <|
+                Expect.equal ( Playing, ScreenStation ) ( docked.status, docked.screen )
+        , test "docking is safe even when the tick empties resources" <|
             \_ ->
                 let
                     base =
@@ -814,8 +818,12 @@ pocTests =
 
                     m =
                         { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, fuel = 1, oxygen = 1 }
+
+                    docked =
+                        submit { m | queue = [ East ] }
                 in
-                Expect.equal Won (submit { m | queue = [ East ] }).status
+                Expect.equal ( Playing, ScreenStation, startOxygen )
+                    ( docked.status, docked.screen, docked.oxygen )
         , test "queue stops at the station" <|
             \_ ->
                 let
@@ -828,7 +836,7 @@ pocTests =
                     ended =
                         submit { m | queue = [ South, South, South ] }
                 in
-                Expect.equal ( stationCoord, Won ) ( ended.ship, ended.status )
+                Expect.equal ( stationCoord, ScreenStation ) ( ended.ship, ended.screen )
         , test "depleting fuel loses" <|
             \_ ->
                 let
@@ -843,6 +851,206 @@ pocTests =
                         init 42
                 in
                 Expect.equal Lost (submit { base | oxygen = 1 }).status
+        , test "fuel pickup grants a salvage part" <|
+            \_ ->
+                let
+                    coord =
+                        firstTile 7 (\t -> t == Salvage Fuel)
+
+                    base =
+                        init 7
+
+                    m =
+                        { base | ship = { x = coord.x - 1, y = coord.y } }
+
+                    after =
+                        resolve { m | queue = [ East ] }
+                in
+                Expect.equal ( startFuel + salvageAmount, 1 ) ( after.fuel, after.parts )
+        , test "oxygen pickup grants a salvage part" <|
+            \_ ->
+                let
+                    coord =
+                        firstTile 7 (\t -> t == Salvage Oxygen)
+
+                    base =
+                        init 7
+
+                    m =
+                        { base | ship = { x = coord.x - 1, y = coord.y } }
+
+                    after =
+                        resolve { m | queue = [ East ] }
+                in
+                Expect.equal ( startOxygen + salvageAmount, 1 ) ( after.oxygen, after.parts )
+        ]
+
+
+stationTests : Test
+stationTests =
+    let
+        base =
+            init 42
+
+        docked =
+            { base | ship = stationCoord, screen = ScreenStation, fuel = 5, oxygen = 3, parts = 5 }
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        arrive =
+            { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
+    in
+    describe "station hub"
+        [ test "docking restores oxygen and leaves fuel unchanged" <|
+            \_ ->
+                let
+                    start =
+                        { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, fuel = 3, oxygen = 2, queue = [ East ] }
+
+                    done =
+                        submit start
+                in
+                Expect.equal ( ScreenStation, startOxygen, 2 ) ( done.screen, done.oxygen, done.fuel )
+        , test "a docking tick that empties a tank is not lost" <|
+            \_ ->
+                let
+                    start =
+                        { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, fuel = 1, oxygen = 1, queue = [ East ] }
+
+                    done =
+                        submit start
+                in
+                Expect.equal ( Playing, ScreenStation, startOxygen )
+                    ( done.status, done.screen, done.oxygen )
+        , test "refuel fills fuel and costs 3 salvage parts" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "Refuel") docked
+                in
+                Expect.equal ( startFuel, 2, ScreenStation ) ( after.fuel, after.parts, after.screen )
+        , test "refuel is disabled when fuel is full" <|
+            \_ ->
+                let
+                    full =
+                        { docked | fuel = startFuel, parts = 9 }
+
+                    after =
+                        stepMsg (ScreenAction "Refuel") full
+
+                    button =
+                        (drawView full).frame.screen
+                            |> Maybe.andThen (\s -> List.head s.buttons)
+                in
+                Expect.equal ( Just False, 9 ) ( Maybe.map .enabled button, after.parts )
+        , test "refuel is disabled without enough parts" <|
+            \_ ->
+                let
+                    poor =
+                        { docked | parts = 2 }
+
+                    after =
+                        stepMsg (ScreenAction "Refuel") poor
+
+                    button =
+                        (drawView poor).frame.screen
+                            |> Maybe.andThen (\s -> List.head s.buttons)
+                in
+                Expect.equal ( Just False, 5, 2 ) ( Maybe.map .enabled button, after.fuel, after.parts )
+        , test "refuel leaves oxygen, turn and position untouched" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "Refuel") docked
+                in
+                Expect.equal ( 3, 0, stationCoord ) ( after.oxygen, after.turn, after.ship )
+        , test "undock returns to play with the ship on the station" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "Undock") docked
+                in
+                Expect.equal ( ScreenPlaying, stationCoord, ( 5, 3, 5 ) )
+                    ( after.screen, after.ship, ( after.fuel, after.oxygen, after.parts ) )
+        , test "moves off the station execute after undocking" <|
+            \_ ->
+                let
+                    undocked =
+                        stepMsg (ScreenAction "Undock") docked
+
+                    moved =
+                        submit { undocked | queue = [ East ] }
+                in
+                Expect.equal { x = stationCoord.x + 1, y = stationCoord.y } moved.ship
+        , test "End run shows RUN ENDED with turns and salvage parts" <|
+            \_ ->
+                let
+                    ended =
+                        stepMsg (ScreenAction "End run") { docked | turn = 4, parts = 6 }
+
+                    screen =
+                        (drawView ended).frame.screen
+                in
+                Expect.equal
+                    ( ScreenResult, Just ( "result", "RUN ENDED", [ "TURNS TAKEN 4", "SALVAGE 6" ] ) )
+                    ( ended.screen, Maybe.map (\s -> ( s.kind, s.title, s.lines )) screen )
+        , test "world input is ignored on the station screen" <|
+            \_ ->
+                let
+                    vp =
+                        worldToViewport docked stationCoord
+
+                    after =
+                        [ stepMsg (AddAction East) docked
+                        , stepMsg Submit docked
+                        , stepMsg (HudAction "N") docked
+                        , stepMsg (TapTile vp) docked
+                        , stepMsg (HoverTile (Just vp)) docked
+                        ]
+                in
+                Expect.equal True (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.screen == ScreenStation) after)
+        , test "station screen buttons are disabled while not at the station" <|
+            \_ ->
+                let
+                    after =
+                        [ stepMsg (ScreenAction "Refuel") base
+                        , stepMsg (ScreenAction "Undock") base
+                        , stepMsg (ScreenAction "End run") base
+                        ]
+                in
+                Expect.equal True (List.all (\m -> m == base) after)
+        , test "execution docking opens the station screen with refilled oxygen" <|
+            \_ ->
+                let
+                    start =
+                        { arrive | oxygen = 2 }
+
+                    done =
+                        runUntilExecEnd (stepMsg Submit start)
+                in
+                Expect.equal ( ScreenStation, startOxygen ) ( done.screen, done.oxygen )
+        , test "a queue that lands on the station stops and skips remaining actions" <|
+            \_ ->
+                let
+                    start =
+                        { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East, North ] }
+
+                    done =
+                        runUntilExecEnd (stepMsg Submit start)
+                in
+                Expect.equal ( stationCoord, ScreenStation, 1 ) ( done.ship, done.screen, done.turn )
         ]
 
 
@@ -1311,7 +1519,7 @@ navigationTests =
             \_ ->
                 let
                     ended =
-                        { base | status = Won }
+                        { base | status = Lost, screen = ScreenResult }
 
                     tapped =
                         tapAt (tapAt ended startCoord) { x = 2, y = 0 }
@@ -1697,12 +1905,18 @@ hudTests =
                     view =
                         drawView base
                 in
-                Expect.equal ( startFuel, startOxygen, ( 0, "" ) )
-                    ( view.frame.hud.fuel, view.frame.hud.oxygen, ( view.frame.hud.turn, view.frame.hud.status ) )
+                Expect.equal ( startFuel, startOxygen, ( 0, ( 0, "" ) ) )
+                    ( view.frame.hud.fuel, view.frame.hud.oxygen, ( view.frame.hud.parts, ( view.frame.hud.turn, view.frame.hud.status ) ) )
+        , test "HUD shows the salvage parts held" <|
+            \_ ->
+                Expect.equal ( 0, 4 )
+                    ( (drawView base).frame.hud.parts
+                    , (drawView { base | parts = 4 }).frame.hud.parts
+                    )
         , test "HUD shows end status" <|
             \_ ->
-                Expect.equal ( "DOCKED", "GAME OVER" )
-                    ( (drawView { base | status = Won }).frame.hud.status
+                Expect.equal ( "", "GAME OVER" )
+                    ( (drawView base).frame.hud.status
                     , (drawView { base | status = Lost }).frame.hud.status
                     )
         , test "action buttons are disabled when the queue is full" <|
@@ -2119,8 +2333,8 @@ executionTests =
                     timed =
                         runExecution (submitted prepared)
                 in
-                Expect.equal ( Won, ( sync.ship, sync.turn ) )
-                    ( timed.status, ( timed.ship, timed.turn ) )
+                Expect.equal ( ScreenStation, ( sync.ship, sync.turn ) )
+                    ( timed.screen, ( timed.ship, timed.turn ) )
         , test "large frame gaps are clamped" <|
             \_ ->
                 let
@@ -2394,7 +2608,7 @@ gameFlowTests =
             in
             go m
 
-        winRun =
+        dockRun =
             { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
 
         loseRun =
@@ -2450,10 +2664,16 @@ gameFlowTests =
                 let
                     screen =
                         (drawView (stepMsg (ScreenAction "How to play") initialModel)).frame.screen
+
+                    joined =
+                        Maybe.map (String.join " " << .lines) screen |> Maybe.withDefault ""
                 in
                 Expect.equal
-                    ( Just ( "help", [ "Back" ], True ) )
-                    (Maybe.map (\s -> ( s.kind, List.map .label s.buttons, List.length s.lines > 0 )) screen)
+                    ( Just ( "help", [ "Back" ], True ), True, True )
+                    ( Maybe.map (\s -> ( s.kind, List.map .label s.buttons, List.length s.lines > 0 )) screen
+                    , String.contains "SALVAGE PARTS" joined
+                    , String.contains "REFUEL" joined
+                    )
         , test "game input is ignored on the title screen" <|
             \_ ->
                 let
@@ -2477,11 +2697,11 @@ gameFlowTests =
                 in
                 Expect.equal ( [], ScreenHelp )
                     ( (stepMsg (AddAction East) help).queue, (stepMsg Submit help).screen )
-        , test "winning shows the result screen only after execution finishes" <|
+        , test "docking shows the station screen only after execution finishes" <|
             \_ ->
                 let
                     started =
-                        stepMsg Submit winRun
+                        stepMsg Submit dockRun
 
                     during =
                         stepFrame 16 started
@@ -2493,25 +2713,53 @@ gameFlowTests =
                         (drawView done).frame.screen
                 in
                 Expect.equal
-                    ( ScreenPlaying, ScreenResult )
+                    ( ScreenPlaying, ScreenStation )
                     ( during.screen, done.screen )
-        , test "the result screen shows the outcome and turns" <|
+        , test "the station screen shows the STATION title and its buttons" <|
             \_ ->
                 let
                     done =
-                        runUntilExecEnd (stepMsg Submit winRun)
+                        runUntilExecEnd (stepMsg Submit dockRun)
 
                     screen =
                         (drawView done).frame.screen
                 in
                 Expect.equal
-                    ( Won, Just ( "result", "DOCKED" ) )
-                    ( done.status, Maybe.map (\s -> ( s.kind, s.title )) screen )
+                    ( Just ( "station", "STATION" )
+                    , Just [ ( "Refuel", False ), ( "Undock", True ), ( "End run", True ) ]
+                    )
+                    ( Maybe.map (\s -> ( s.kind, s.title )) screen
+                    , Maybe.map (\s -> List.map (\b -> ( b.label, b.enabled )) s.buttons) screen
+                    )
+        , test "the station screen shows turns, salvage, fuel and oxygen" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit dockRun)
+
+                    screen =
+                        (drawView done).frame.screen
+                in
+                Expect.equal
+                    ( Just [ "TURNS 1", "SALVAGE 0", "FUEL 7", "OXYGEN 8" ] )
+                    (Maybe.map .lines screen)
+        , test "the result screen shows GAME OVER and the run stats after a loss" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit loseRun)
+
+                    screen =
+                        (drawView done).frame.screen
+                in
+                Expect.equal
+                    ( ScreenResult, Lost, Just ( "result", "GAME OVER" ) )
+                    ( done.screen, done.status, Maybe.map (\s -> ( s.kind, s.title )) screen )
         , test "the result screen shows the turns taken and both buttons" <|
             \_ ->
                 let
                     done =
-                        runUntilExecEnd (stepMsg Submit winRun)
+                        runUntilExecEnd (stepMsg Submit loseRun)
 
                     screen =
                         (drawView done).frame.screen
@@ -2521,19 +2769,40 @@ gameFlowTests =
                     ( Maybe.andThen (List.head << .lines) screen
                     , Maybe.map (List.map .label << .buttons) screen
                     )
-        , test "losing shows GAME OVER on the result screen" <|
+        , test "End run shows RUN ENDED on the result screen" <|
             \_ ->
                 let
-                    done =
-                        runUntilExecEnd (stepMsg Submit loseRun)
+                    docked =
+                        runUntilExecEnd (stepMsg Submit dockRun)
+
+                    ended =
+                        stepMsg (ScreenAction "End run") docked
+
+                    screen =
+                        (drawView ended).frame.screen
                 in
-                Expect.equal ( ScreenResult, Lost, Just "GAME OVER" )
-                    ( done.screen, done.status, Maybe.map .title (drawView done).frame.screen )
+                Expect.equal
+                    ( ScreenResult, Just ( "result", "RUN ENDED" ) )
+                    ( ended.screen, Maybe.map (\s -> ( s.kind, s.title )) screen )
+        , test "the result screen shows the salvage parts held" <|
+            \_ ->
+                let
+                    docked =
+                        runUntilExecEnd (stepMsg Submit dockRun)
+
+                    ended =
+                        stepMsg (ScreenAction "End run") { docked | parts = 5 }
+
+                    screen =
+                        (drawView ended).frame.screen
+                in
+                Expect.equal ( Just [ "TURNS TAKEN 1", "SALVAGE 5" ] )
+                    (Maybe.map .lines screen)
         , test "Play again requests a new seed" <|
             \_ ->
                 let
                     finished =
-                        runUntilExecEnd (stepMsg Submit winRun)
+                        runUntilExecEnd (stepMsg Submit loseRun)
 
                     ( waiting, cmd ) =
                         update (ScreenAction "Play again") finished
@@ -2543,7 +2812,7 @@ gameFlowTests =
             \_ ->
                 let
                     finished =
-                        runUntilExecEnd (stepMsg Submit winRun)
+                        runUntilExecEnd (stepMsg Submit loseRun)
 
                     waiting =
                         stepMsg (ScreenAction "Play again") finished
@@ -2553,6 +2822,14 @@ gameFlowTests =
                 in
                 Expect.equal ( ScreenPlaying, 7, ( startFuel, startOxygen, 0 ) )
                     ( restarted.screen, restarted.seed, ( restarted.fuel, restarted.oxygen, restarted.turn ) )
+
+        , test "a new run starts with zero salvage parts" <|
+            \_ ->
+                let
+                    restarted =
+                        stepMsg (SeedReceived 7) initialModel
+                in
+                Expect.equal ( 0, 0 ) ( restarted.parts, (init 42).parts )
         , test "Title returns from the result screen" <|
             \_ ->
                 let
@@ -2622,7 +2899,7 @@ dialogueTests =
             go m
 
         winRun =
-            { base | queue = [ East, East, East ] }
+            { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
     in
     describe "starting dialogue"
         [ test "dialogue lines stay in-world and state the goal" <|
@@ -2635,7 +2912,7 @@ dialogueTests =
                     ( List.all (\line -> String.length line <= 60) initialDialogue.lines
                     , ( ( String.contains "STATION" joined, String.contains "SUPPLIES" joined )
                       , ( String.contains "SPACE-A." joined
-                        , not (String.contains "QUEUE" joined) && not (String.contains "SUBMIT" joined)
+                        , String.contains "SALVAGE PART" joined && not (String.contains "QUEUE" joined) && not (String.contains "SUBMIT" joined)
                         )
                       )
                     )
@@ -2789,6 +3066,7 @@ dialogueTests =
 
                     finished =
                         runUntilExecEnd (stepMsg Submit winRun)
+                            |> stepMsg (ScreenAction "End run")
 
                     replay =
                         stepMsg (SeedReceived 9) (stepMsg (ScreenAction "Play again") finished)
