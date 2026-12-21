@@ -15,7 +15,7 @@ The game SHALL render into a single canvas that fills the entire browser viewpor
 
 #### Scenario: No DOM UI outside the canvas
 - **WHEN** the page is rendered in any game state
-- **THEN** all visible game UI (world, HUD, status text, tile menu) is drawn on the canvas and no HTML buttons or labels are visible over it
+- **THEN** all visible game UI (world, HUD, status text, screens) is drawn on the canvas and no HTML buttons or labels are visible over it
 
 ### Requirement: Low-resolution logical buffer with pixel scaling
 The canvas SHALL draw at a low-resolution logical pixel size and be CSS-upscaled by an integer scale (3 CSS px per logical px, or 2 CSS px when the window width is below 720 px) with smoothing disabled so pixels stay crisp. The logical buffer dimensions SHALL be derived from the window size divided by the scale, so the canvas fills the viewport and larger windows show more world tiles instead of letterboxing.
@@ -56,11 +56,15 @@ The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD b
 - **THEN** the camera tile does not change and the world tiles stay put while the ship moves across them
 
 ### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the turn counter, the game status, the queued actions with remaining action slots, and the action buttons (North, East, South, West, Scan) plus Undo and Submit. Text SHALL be rendered with a pixel bitmap font. In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall buttons, wrapping to a second row when needed) so they are usable as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box: the revealed text of the current line, room for a second line, and a blinking prompt when the line is complete, in the same pixel font and bar height, with the normal HUD controls hidden until the dialogue ends.
+A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden.
 
 #### Scenario: HUD shows current game state
 - **WHEN** the game state changes (resource change, queued action, turn resolved, status change)
 - **THEN** the HUD reflects the new fuel, oxygen, turn, status, queue and remaining slots
+
+#### Scenario: HUD shows the ability bar and round red Submit button
+- **WHEN** the playing HUD is drawn
+- **THEN** the ability slots `1` to `4` are drawn with slot `1` showing the Scan icon, the Submit button is drawn as a round red button with a submit arrow symbol instead of text, and the Undo button sits beside the queue slots
 
 #### Scenario: Status is visible when the game ends
 - **WHEN** the game status becomes won or lost
@@ -68,11 +72,11 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: Narrow layout uses larger touch controls
 - **WHEN** the window width is below 720 px
-- **THEN** the HUD bar is 88 logical px tall and its buttons are 24 logical px tall, wrapping onto another row if they do not fit the width
+- **THEN** the HUD bar is 88 logical px tall and its ability slots, Undo and Submit buttons are 24 logical px tall, wrapping onto another row if they do not fit the width
 
 #### Scenario: Dialogue replaces the HUD controls
 - **WHEN** the starting dialogue is active
-- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, turn, queue and action buttons
+- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, turn, queue, ability bar and Submit button
 
 #### Scenario: Dialogue text fits the bar
 - **WHEN** the dialogue is drawn in the wide or the narrow HUD bar
@@ -80,29 +84,29 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: HUD controls return after the dialogue
 - **WHEN** the starting dialogue ends
-- **THEN** the HUD bar draws the normal fuel, oxygen, turn, queue and action buttons again
+- **THEN** the HUD bar draws the normal fuel, oxygen, turn, queue, ability slots, Undo and Submit controls again
 
-### Requirement: HUD controls act on the game state
-Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (add action, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. Action buttons SHALL be disabled while the queue is full or the game is not playing. A HUD control that changes the queue SHALL enable interactive mode and SHALL NOT open the tile action menu.
+### Requirement: Cockpit controls act on the game state
+Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (arm or disarm an ability, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. The Scan slot SHALL be disabled while the queue is full or the game is not playing. A HUD control that changes the queue SHALL enable interactive mode.
 
-#### Scenario: Tapping an action button queues the action
-- **WHEN** the player taps the North button in the HUD while the queue has free slots and the game is playing
-- **THEN** one North action is appended to the queue
+#### Scenario: Tapping an ability slot arms the ability
+- **WHEN** the player taps the Scan slot in the HUD while the queue has free slots and the game is playing
+- **THEN** the Scan ability becomes armed or disarmed, and no queue action is added
 
 #### Scenario: Disabled control ignores taps
-- **WHEN** the queue holds the maximum number of actions and the player taps a movement or Scan button
-- **THEN** the queue is unchanged and the button is shown in the disabled style
+- **WHEN** the queue holds the maximum number of actions and the player taps the Scan slot
+- **THEN** the queue is unchanged, no ability is armed, and the slot is shown in the disabled style
 
 #### Scenario: Undo and Submit work from the HUD
 - **WHEN** the player taps Undo or Submit in the HUD
 - **THEN** the last queued action is removed or the turn is resolved, respectively
 
 #### Scenario: HUD queue edit shows the interactive preview
-- **WHEN** the player taps an action button or Undo in the HUD and the queue changes
+- **WHEN** the player taps Undo in the HUD and the queue changes
 - **THEN** interactive mode becomes enabled and the committed path arrows, reachable radius and hover preview are shown for that queue
 
-### Requirement: Canvas hit-testing routes pointer input
-Pointer events on the canvas SHALL be routed by screen region: over a HUD or menu control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen (title, help, result) is shown, pointer input SHALL only reach that screen's controls as defined by the menu screen hit-testing requirement. While the starting dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control, menu or world tile.
+### Requirement: Canvas pointer routing to cockpit and world
+Pointer events on the canvas SHALL be routed by screen region: over a HUD control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen is shown, pointer input SHALL only reach that screen's controls. While the starting dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control or world tile.
 
 #### Scenario: Pointer over the HUD does not tap a tile
 - **WHEN** the player clicks on the HUD bar outside any control
@@ -112,13 +116,13 @@ Pointer events on the canvas SHALL be routed by screen region: over a HUD or men
 - **WHEN** the player moves or clicks over a tile in the world area
 - **THEN** the event is handled as tile hover or tile tap using the tile under the pointer
 
-#### Scenario: Menu control clicks are not tile taps
-- **WHEN** the player clicks a button inside the open tile menu
-- **THEN** the menu option is chosen and no tile tap is processed
+#### Scenario: HUD control clicks are not tile taps
+- **WHEN** the player clicks an ability slot, Undo or Submit in the HUD
+- **THEN** that control's action is sent and no tile tap is processed
 
 #### Scenario: Menu screens take all pointer input
 - **WHEN** the title, help or result screen is shown and the player clicks or moves over the canvas
-- **THEN** only that screen's buttons respond and the world, HUD and tile menu receive no input
+- **THEN** only that screen's buttons respond and the world and HUD receive no input
 
 #### Scenario: Dialogue takes all pointer clicks
 - **WHEN** the starting dialogue is active and the player clicks anywhere on the canvas, over the world or the HUD bar
@@ -140,7 +144,7 @@ The title screen, the how-to-play panel and the end-of-run result screen SHALL b
 - **THEN** the menu screen is drawn at the narrow logical size with its buttons large enough to be tapped
 
 ### Requirement: Canvas hit-testing covers menu screens
-When the title screen, help panel or result screen is shown, pointer events on the canvas SHALL be routed to that screen's buttons only: a click inside a button activates it, and a click elsewhere, or any pointer movement, SHALL NOT act on the world, HUD or tile menu. Hover SHALL NOT highlight world tiles while a menu screen is shown.
+When the title screen, help panel or result screen is shown, pointer events on the canvas SHALL be routed to that screen's buttons only: a click inside a button activates it, and a click elsewhere, or any pointer movement, SHALL NOT act on the world or HUD. Hover SHALL NOT highlight world tiles while a menu screen is shown.
 
 #### Scenario: Clicking a title button activates it
 - **WHEN** the title screen is shown and the player clicks the `START` or `HOW TO PLAY` button
@@ -328,7 +332,7 @@ The station tile SHALL be drawn as a pixel-art wheel/ring station sprite (ring, 
 - **THEN** the station reads as a shaded object on its dark base, not as a flat filled square
 
 ### Requirement: Static world tile layer cached across frames
-The world tile grid SHALL be rendered into a reusable offscreen layer and SHALL be re-rasterized only when the visible tile content, camera fraction, tile size or viewport dimensions change. Per-frame draws SHALL composite that layer and draw the interactive overlays, ship, cues, HUD, tile menu and screens on top, so the visible result matches a full repaint.
+The world tile grid SHALL be rendered into a reusable offscreen layer and SHALL be re-rasterized only when the visible tile content, camera fraction, tile size or viewport dimensions change. Per-frame draws SHALL composite that layer and draw the interactive overlays, ship, cues, HUD and screens on top, so the visible result matches a full repaint.
 
 #### Scenario: Idle frames reuse the tile layer
 - **WHEN** several frames are drawn during execution without the tiles, camera or viewport changing
@@ -347,7 +351,7 @@ The world tile grid SHALL be rendered into a reusable offscreen layer and SHALL 
 - **THEN** the visible world tiles, overlays, ship, cues and HUD appear as a full repaint would show them
 
 ### Requirement: World and per-frame draw payloads are separate
-The draw data SHALL describe the static world (dimensions, camera fraction and a compact tile grid) separately from the per-frame visual state (overlays, ship, cues, HUD, dialogue, menu and screens). The tile grid SHALL be sent as a compact encoded string rather than one record per tile, so a frame update does not carry per-tile records.
+The draw data SHALL describe the static world (dimensions, camera fraction and a compact tile grid) separately from the per-frame visual state (overlays, ship, cues, HUD, dialogue and screens). The tile grid SHALL be sent as a compact encoded string rather than one record per tile, so a frame update does not carry per-tile records.
 
 #### Scenario: Tile grid is compact
 - **WHEN** the draw payload is produced for any viewport

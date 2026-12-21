@@ -6,49 +6,49 @@ Defines pointer-driven tile navigation: toggling an interactive mode on the canv
 
 ## Requirements
 
-### Requirement: Interactive mode toggles from the ship tile
-Tapping the ship's tile on the canvas SHALL enable interactive navigation mode, and tapping the ship's tile again SHALL disable it. Submitting a turn SHALL also disable interactive mode. Tile taps SHALL be ignored while a submitted turn is executing.
+### Requirement: Interactive movement mode is always on
+Interactive navigation mode SHALL be enabled whenever the player is playing a turn and no starting dialogue is active: at run start once the dialogue ends, and after each turn finishes while the game is still playing. Tapping the ship's tile SHALL NOT disable it: with an empty queue the tap clears the hover or commits an armed ability in place; with a non-empty queue it selects the ship tile as a destination. It SHALL be off during the dialogue, during execution, and after the run ends.
 
-#### Scenario: Tapping the ship enables the mode
-- **WHEN** interactive mode is off and the player taps the ship's tile
-- **THEN** interactive mode becomes enabled
+#### Scenario: Mode is on when a run starts
+- **WHEN** a run starts and the starting dialogue ends
+- **THEN** interactive mode is enabled with the reachable highlight shown without any tap
 
-#### Scenario: Tapping the ship again disables the mode
-- **WHEN** interactive mode is on and the player taps the ship's tile
-- **THEN** interactive mode becomes disabled and any hovered target is cleared
+#### Scenario: Mode is off during the starting dialogue
+- **WHEN** a run starts and the starting dialogue is still active
+- **THEN** interactive mode is off and no reachable outline, path arrows or target marker are drawn
 
-#### Scenario: Submitting disables the mode
-- **WHEN** the player submits a turn while interactive mode is on
-- **THEN** the turn resolves and interactive mode becomes disabled
+#### Scenario: Mode stays on after a turn finishes
+- **WHEN** a turn's execution finishes and the game is still playing
+- **THEN** interactive mode is enabled again for the next turn
+
+#### Scenario: Tapping the ship does not disable the mode
+- **WHEN** interactive mode is on, no ability is armed, the queue is empty, and the player taps the ship's tile
+- **THEN** the hovered target is cleared and interactive mode stays enabled
+
+#### Scenario: Tapping the ship with a non-empty queue queues the return path
+- **WHEN** the queue ends away from the ship tile and the player taps the ship's tile
+- **THEN** the path from the queue end back to the ship tile is appended to the queue (plus the armed ability when one is armed)
 
 #### Scenario: Taps are ignored during execution
 - **WHEN** a submitted turn is executing and the player taps the ship's tile or any other tile
-- **THEN** interactive mode, hover and menu state do not change
+- **THEN** interactive mode, hover and armed ability state do not change
 
-### Requirement: HUD queue edits enable interactive mode
-Tapping a bottom HUD action button (North, East, South, West, Scan) or HUD Undo SHALL enable interactive navigation mode whenever the action actually changes the queue, so the committed path preview, reachable radius and hover preview appear for the queue built from the HUD. An action rejected because the queue is full SHALL leave interactive mode unchanged.
+### Requirement: HUD Undo removes the last action
+Tapping the HUD Undo button SHALL remove the last queued action when the queue is non-empty and leave interactive mode on; with an empty queue it SHALL change nothing.
 
-#### Scenario: HUD action button enables interactive mode
-- **WHEN** interactive mode is off, the queue has free slots, and the player taps an HUD action button
-- **THEN** the action is appended to the queue and interactive mode becomes enabled
+#### Scenario: HUD Undo removes the last action
+- **WHEN** the queue is non-empty and the player taps HUD Undo
+- **THEN** the last action is removed and interactive mode stays enabled
 
-#### Scenario: HUD Undo enables interactive mode
-- **WHEN** interactive mode is off, the queue is non-empty, and the player taps HUD Undo
-- **THEN** the last action is removed and interactive mode becomes enabled
-
-#### Scenario: Rejected HUD action leaves interactive mode off
-- **WHEN** interactive mode is off and the player taps an HUD action button while the queue is full
-- **THEN** the queue and interactive mode are unchanged
-
-#### Scenario: HUD edit does not open the tile action menu
-- **WHEN** interactive mode is off and the player queues an action from the bottom HUD
-- **THEN** interactive mode becomes enabled and no tile action menu opens
+#### Scenario: HUD Undo on an empty queue changes nothing
+- **WHEN** the player taps HUD Undo while the queue is empty
+- **THEN** the queue is unchanged
 
 ### Requirement: Reachable radius highlight
-While interactive mode is on, every tile reachable from the end of the current queue by at most N moves SHALL be highlighted, where N is the number of action slots remaining in the turn's limit. Reachability considers only cardinal moves (north, east, south, west); `Scan` does not change position.
+While interactive mode is on, every tile reachable from the end of the current queue by at most N moves SHALL be highlighted, where N is the number of action slots remaining in the turn's limit minus one when an ability is armed. Reachability considers only cardinal moves (north, east, south, west); `Scan` does not change position.
 
 #### Scenario: Radius reflects remaining slots
-- **WHEN** interactive mode is on and the queue already holds k actions
+- **WHEN** interactive mode is on, no ability is armed, and the queue already holds k actions
 - **THEN** highlighted tiles are those reachable in at most (N - k) cardinal moves from the position after the queued moves
 
 #### Scenario: Full queue has only the origin highlighted
@@ -56,7 +56,7 @@ While interactive mode is on, every tile reachable from the end of the current q
 - **THEN** only the position at the end of the queue is highlighted
 
 ### Requirement: Path preview
-While interactive mode is on, the game SHALL preview the path the ship would take: the moves already committed by the queue, plus, when the hovered tile is reachable, the extra moves needed to reach it. The preview SHALL be rendered as directional arrows, each indicating the direction of the move that enters its tile. A hovered tile outside the reachable radius SHALL still be marked as a target but SHALL NOT show an appended path. Preview overlays SHALL be positioned relative to the camera tile, so they remain aligned with the world when the camera is not centred on the ship.
+While interactive mode is on, the game SHALL preview the path the ship would take: the moves already committed by the queue, plus, when the hovered tile is reachable, the extra moves needed to reach it. The preview SHALL be rendered as directional arrows, each indicating the direction of the move that enters its tile; an arrow SHALL NOT be drawn on a tile that carries an ability marker. A hovered tile outside the reachable radius SHALL still be marked as a target but SHALL NOT show an appended path. Preview overlays SHALL be positioned relative to the camera tile.
 
 #### Scenario: Hovering a reachable tile previews the path
 - **WHEN** the player hovers or taps a tile within the reachable radius
@@ -72,7 +72,11 @@ While interactive mode is on, the game SHALL preview the path the ship would tak
 
 #### Scenario: Overlays follow the camera
 - **WHEN** interactive mode is on while the camera is offset from the ship
-- **THEN** the reachable outline, queue path, hover path, target marker and menu anchor are drawn at the tiles' camera-relative screen positions
+- **THEN** the reachable outline, queue path, hover path, target marker and ability markers are drawn at the tiles' camera-relative screen positions
+
+#### Scenario: Arrow is skipped on a tile with an ability marker
+- **WHEN** a path arrow would enter a tile that carries a committed or hovered ability marker
+- **THEN** the ability marker is drawn on that tile and no arrow is drawn over it
 
 ### Requirement: Destination appends moves to the queue
 Selecting a reachable tile SHALL append the shortest cardinal path from the end of the current queue to that tile to the action queue, never exceeding the action limit N. The appended moves SHALL be ordinary queue actions (visible in the HUD, removable one step at a time with Undo) and SHALL resolve with the queue on submit according to the existing turn rules.
@@ -129,86 +133,4 @@ On a mouse device, moving over a tile SHALL set that tile as the hovered target 
 
 #### Scenario: Tile input is ignored during execution
 - **WHEN** the player hovers or taps a tile while a turn is executing
-- **THEN** the hovered target is not updated and no path is committed or menu opened
-
-### Requirement: Tile action menu opens on explicit tap
-While interactive mode is on, the tile action menu SHALL open only when the player explicitly taps the queue-end tile while the menu is closed, anchored beside that tile instead of committing a path. Committing a reachable tile SHALL append its moves to the queue without opening the menu. Opening the menu SHALL NOT change the ship, queue, or world state.
-
-#### Scenario: Committing a reachable tile leaves the menu closed
-- **WHEN** interactive mode is on and the player commits a reachable tile
-- **THEN** the path is appended to the queue and the tile action menu stays closed
-
-#### Scenario: Tapping the queue-end tile opens the menu
-- **WHEN** interactive mode is on, the queue is non-empty, and the menu is closed, and the player taps the queue-end tile
-- **THEN** the tile action menu opens beside that tile and the queue is unchanged
-
-#### Scenario: Committing an unreachable tile does not open the menu
-- **WHEN** interactive mode is on and the player taps an unreachable tile twice
-- **THEN** no tile action menu opens
-
-#### Scenario: Empty queue does not open the menu
-- **WHEN** interactive mode is on, the queue is empty, and the player taps the ship tile
-- **THEN** interactive mode toggles off and no tile action menu opens
-
-### Requirement: Tile action menu presentation
-The tile action menu SHALL offer `Scan`, `Undo` and `Submit`, SHALL be drawn on the canvas in the same pixel-art style as the HUD, and SHALL be clamped inside the world area. The menu anchor SHALL be positioned relative to the camera tile.
-
-#### Scenario: Menu is drawn on the canvas inside the world area
-- **WHEN** the tile action menu is open near the edge of the world area
-- **THEN** the menu is drawn on the canvas beside the anchor tile, flipped and clamped so it stays fully inside the world area above the HUD bar
-
-#### Scenario: Menu anchor follows the camera
-- **WHEN** the tile action menu is open while the camera is offset from the ship
-- **THEN** the menu is drawn beside the queue-end tile's camera-relative screen position
-
-### Requirement: Tile action menu closes
-An open tile action menu SHALL close when the player chooses an option, taps any other tile, taps the queue-end tile again, submits the turn, or turns interactive mode off.
-
-#### Scenario: Tapping the queue-end tile again closes the menu
-- **WHEN** the tile action menu is open and the player taps the queue-end tile
-- **THEN** the menu closes and the queue is unchanged
-
-#### Scenario: Tapping another tile closes the menu and acts on that tile
-- **WHEN** the tile action menu is open and the player taps a tile other than the queue-end tile
-- **THEN** the menu closes and that tap is processed normally (preview or commit)
-
-#### Scenario: Submit and mode exit close the menu
-- **WHEN** the menu is open and the player submits the turn from the HUD or turns interactive mode off
-- **THEN** the menu closes
-
-### Requirement: Tile action menu Scan option
-Choosing `Scan` in the tile action menu SHALL append one `Scan` action to the queue and close the menu. The option SHALL be disabled while the queue already holds N actions, and any disabled option in the menu SHALL be rendered with a visibly disabled style (muted colors, not-allowed cursor) so it is distinguishable from enabled options.
-
-#### Scenario: Choosing Scan appends a scan and closes the menu
-- **WHEN** the tile action menu is open, the queue has fewer than N actions, and the player chooses `Scan`
-- **THEN** one `Scan` action is appended to the queue and the menu closes
-
-#### Scenario: Scan is unavailable when the queue is full
-- **WHEN** the tile action menu is open and the queue already holds N actions
-- **THEN** the `Scan` option is disabled and choosing it does not change the queue
-
-#### Scenario: Disabled Scan looks disabled
-- **WHEN** the tile action menu is open and the queue already holds N actions
-- **THEN** the `Scan` option is shown with the disabled style, visually distinct from the enabled `Undo` and `Submit` options
-
-### Requirement: Tile action menu Undo option
-Choosing `Undo` in the tile action menu SHALL remove the last queued action and keep the menu open, moving it to the new queue end when the remaining queue is non-empty and its end differs from the ship tile. The menu SHALL close when the queue becomes empty or when the new queue end is the ship tile.
-
-#### Scenario: Choosing Undo removes the last action and moves the menu
-- **WHEN** the tile action menu is open, the queue holds more than one action, and the player chooses `Undo`
-- **THEN** the last action is removed and the menu moves to the new queue-end tile
-
-#### Scenario: Undo emptying the queue closes the menu
-- **WHEN** the tile action menu is open, the queue holds one action, and the player chooses `Undo`
-- **THEN** the action is removed and the menu closes
-
-#### Scenario: Undo ending at the ship tile closes the menu
-- **WHEN** the tile action menu is open and choosing `Undo` leaves the queue ending at the ship tile
-- **THEN** the last action is removed and the menu closes, because the ship tile toggles interactive mode
-
-### Requirement: Tile action menu Submit option
-Choosing `Submit` in the tile action menu SHALL submit the turn according to the existing turn rules and close the menu.
-
-#### Scenario: Choosing Submit submits the turn
-- **WHEN** the tile action menu is open and the player chooses `Submit`
-- **THEN** the turn resolves according to the turn rules and the menu closes
+- **THEN** the hovered target is not updated and no path or ability is committed

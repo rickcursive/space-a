@@ -1,0 +1,117 @@
+# Spec Delta
+
+## Purpose
+
+Defines the cockpit ability bar: four numbered ability slots that arm targeted abilities for the next tile selection, the action slot an armed ability reserves, the preview markers for armed and queued abilities, and the `1`-`4` and `Space` keyboard shortcuts.
+
+## ADDED Requirements
+
+### Requirement: Ability bar slots
+The cockpit SHALL provide four ability slots numbered `1` to `4`, each displaying its key number. Slot `1` SHALL hold the `Scan` ability and show its icon; slots `2` to `4` SHALL be empty reserved slots. Activating a slot holding an ability SHALL arm or disarm it, and activating an empty slot SHALL have no effect. The `Scan` slot SHALL be disabled while the queue holds N actions, a turn is executing, or the game is not playing.
+
+#### Scenario: Slot 1 holds Scan and the other slots are empty
+- **WHEN** the cockpit is drawn during play
+- **THEN** slot `1` shows the Scan icon, slots `2` to `4` are drawn empty with their numbers, and activating an empty slot changes nothing
+
+#### Scenario: Activating the Scan slot arms it
+- **WHEN** the game is playing, the queue has free slots, and the player clicks or taps slot `1`
+- **THEN** the Scan ability becomes armed, the slot is shown highlighted, and the queue, ship and world are unchanged
+
+#### Scenario: Activating the armed slot disarms it
+- **WHEN** the Scan ability is armed and the player clicks or taps slot `1` again
+- **THEN** the Scan ability is disarmed and the slot is no longer highlighted
+
+#### Scenario: Full queue disables the Scan slot
+- **WHEN** the queue already holds N actions and the player clicks slot `1`
+- **THEN** the slot is drawn disabled and the Scan ability is not armed
+
+### Requirement: Arming a targeted ability
+Arming an ability SHALL keep the current hovered tile, so the path and ability-marker preview stays visible while the pointer remains on a reachable tile, and SHALL enable interactive navigation mode. At most one ability SHALL be armed at a time. Arming SHALL NOT change the ship, queue or world state. Submitting the turn or turning interactive mode off SHALL disarm any armed ability. Arming SHALL be ignored while a turn is executing or while the starting dialogue is active.
+
+#### Scenario: Arming enables the preview
+- **WHEN** interactive mode is off and the player activates the Scan slot
+- **THEN** Scan becomes armed and interactive mode becomes enabled with the reachable highlight and hover preview shown
+
+#### Scenario: Arming keeps the hovered tile and preview
+- **WHEN** the player hovers a reachable tile and arms Scan with key `1` or the slot
+- **THEN** the hovered tile is unchanged and the hover path and scan marker are still shown for it
+
+#### Scenario: Arming changes no game state
+- **WHEN** the player arms Scan
+- **THEN** the ship position, queue, resources and world visibility are unchanged
+
+#### Scenario: Submit disarms the ability
+- **WHEN** Scan is armed and the player submits the turn
+- **THEN** the turn starts executing and no ability remains armed
+
+#### Scenario: Arming is ignored during execution
+- **WHEN** a submitted turn is executing and the player activates an ability slot or presses `1`-`4`
+- **THEN** no ability is armed and the slot remains disabled
+
+### Requirement: Armed ability reserves an action slot
+While an ability is armed, one action slot SHALL be reserved for that ability, so the movement budget SHALL be the remaining action slots minus one (`N` minus the queued actions minus one). The reachable tile highlight, the reachable outline and the pathfinding SHALL all use that reduced budget. A tile beyond the reduced budget SHALL be marked as a target only and SHALL NOT be committable.
+
+#### Scenario: Reachable highlight shrinks by one when armed
+- **WHEN** the queue holds k actions, N is the action limit, and the player arms Scan
+- **THEN** highlighted tiles are those reachable in at most `N - k - 1` cardinal moves from the end of the queue
+
+#### Scenario: No movement is reachable when only the ability slot is free
+- **WHEN** the queue holds `N - 1` actions and the player arms Scan
+- **THEN** only the queue-end tile is highlighted and no move can be committed until the ability is disarmed
+
+#### Scenario: Tile beyond the reduced budget is not committable
+- **WHEN** Scan is armed and the player clicks a tile beyond the reduced budget
+- **THEN** the tile is marked as a target only, no path or ability is appended, and the ability stays armed
+
+### Requirement: Armed and queued ability markers
+While an ability is armed and the hovered tile is within the reduced budget, the preview SHALL show the dim path arrows from the queue end to that tile together with the armed ability's marker on that tile; when the hovered tile is the queue end, only the marker SHALL be shown. Committed ability actions SHALL be drawn as their marker on the tile where they execute, in the bright committed style.
+
+#### Scenario: Hovering a reachable tile shows the ability marker
+- **WHEN** Scan is armed and the player hovers a tile reachable within the reduced budget
+- **THEN** the preview shows the dim path arrows to that tile and the scan marker on that tile
+
+#### Scenario: Hovering the queue end shows only the marker
+- **WHEN** Scan is armed and the player hovers the queue-end tile
+- **THEN** the scan marker is shown on the queue-end tile with no path arrows
+
+#### Scenario: Committed scan is marked where it runs
+- **WHEN** the queue holds `[East, Scan, East]`
+- **THEN** the scan marker is drawn on the tile one step east of the ship, the tile where the scan executes, and not on the final tile
+
+### Requirement: Committing an armed ability
+Clicking or tapping a reachable tile while an ability is armed SHALL append the shortest cardinal path from the queue end to that tile followed by the armed ability action, never exceeding the action limit N, and SHALL then disarm the ability. The appended actions SHALL be ordinary queue actions, removable with Undo and resolved in queue order on submit. Clicking the ship tile with an empty queue and an armed ability SHALL commit the ability there instead of toggling interactive mode off.
+
+#### Scenario: Clicking a distant tile queues path plus scan
+- **WHEN** Scan is armed and the player clicks a tile two moves away within the reduced budget
+- **THEN** the two move actions followed by `Scan` are appended to the queue and Scan is disarmed
+
+#### Scenario: Clicking the ship tile scans in place
+- **WHEN** the queue is empty, Scan is armed, and the player clicks the ship tile
+- **THEN** one `Scan` action is appended to the queue, Scan is disarmed, and interactive mode stays enabled
+
+#### Scenario: Committed ability is an ordinary queue action
+- **WHEN** the player commits a scan at a distant tile and then presses Undo once
+- **THEN** the `Scan` action is removed from the queue and the preceding moves remain
+
+#### Scenario: Committed ability resolves in queue order
+- **WHEN** the queue holds path moves followed by `Scan` and the player submits
+- **THEN** the ship moves along the path, then scans from the destination tile, then the world ticks
+
+### Requirement: Keyboard shortcuts for abilities and submit
+While the game is playing and no turn is executing, pressing a digit key `1` to `4` SHALL activate the matching ability slot exactly as clicking that slot does, and pressing `Space` SHALL submit the turn. While the starting dialogue is active, `Space` SHALL act as a dialogue advance. Keyboard shortcuts SHALL be ignored while the title, help or result screen is shown and while a turn is executing.
+
+#### Scenario: Digit key arms the matching slot
+- **WHEN** the game is playing and the player presses `1`
+- **THEN** the Scan slot is activated and Scan is armed or disarmed as a click would do
+
+#### Scenario: Digit key for an empty slot does nothing
+- **WHEN** the game is playing and the player presses `2`
+- **THEN** nothing changes
+
+#### Scenario: Space submits the turn
+- **WHEN** the game is playing and the player presses `Space`
+- **THEN** the turn is submitted through the same path as the Submit button
+
+#### Scenario: Shortcuts are ignored on screens
+- **WHEN** the title, help or result screen is shown and the player presses `1` to `4` or `Space`
+- **THEN** no ability is armed, no turn is submitted and the screen state does not change
