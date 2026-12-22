@@ -25,6 +25,7 @@ suite =
         , dialogueTests
         , debugTests
         , stationTests
+        , tutorialTests
         ]
 
 
@@ -3107,16 +3108,31 @@ dialogueTests =
                 in
                 Expect.equal True
                     (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.turn == 0 && m.armed == Nothing) after)
-        , test "input works again after the dialogue ends" <|
+        , test "input is handed over to the tutorial after the dialogue ends" <|
             \_ ->
                 let
                     open =
                         tapUntilClosed (revealFrames 60 started)
 
-                    queued =
+                    blockedSlot =
                         stepMsg (HudAction "1") open
+
+                    highlighted =
+                        Maybe.map .tiles (drawView open).frame.tutorial
+                            |> Maybe.withDefault []
+
+                    guided =
+                        case List.head highlighted of
+                            Just vp ->
+                                open
+                                    |> stepMsg (HoverTile (Just vp))
+                                    |> stepMsg (TapTile vp)
+
+                            Nothing ->
+                                open
                 in
-                Expect.equal ( Nothing, Just Scan ) ( open.dialogue, queued.armed )
+                Expect.equal ( ( Nothing, Just TutorialPath ), ( Nothing, True ) )
+                    ( ( open.dialogue, Maybe.map .step open.tutorial ), ( blockedSlot.armed, not (List.isEmpty guided.queue) ) )
         , test "drawView reports the dialogue and keeps animating while active" <|
             \_ ->
                 let
@@ -3300,6 +3316,934 @@ debugTests =
                 Expect.equal ( Just { seed = 2, x = 0, y = 0 } )
                     (drawView { finished | debug = True, screen = ScreenResult }).frame.debug
         ]
+
+
+tutorialTests : Test
+tutorialTests =
+    let
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        started seedValue =
+            startRun seedValue initialModel
+
+        dismissDialogue model =
+            let
+                go n m =
+                    if n <= 0 || m.dialogue == Nothing then
+                        m
+
+                    else
+                        go (n - 1) (stepMsg DialogueTap m)
+            in
+            go 40 model
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        -- advance frames until the cue's dialogue shows, then tap it away
+        runCue model =
+            let
+                go n m =
+                    if n <= 0 then
+                        m
+
+                    else if m.dialogue /= Nothing then
+                        go (n - 1) (dismissDialogue m)
+
+                    else
+                        case Maybe.andThen .cue m.tutorial of
+                            Just _ ->
+                                let
+                                    shown =
+                                        runUntil (\x -> x.dialogue /= Nothing) m
+                                in
+                                go (n - 1) shown
+
+                            Nothing ->
+                                m
+            in
+            go 20 model
+
+        seed =
+            42
+
+        tutorialModel =
+            dismissDialogue (started seed)
+
+        viewOf model =
+            (drawView model).frame
+
+        cockpitOf model =
+            (viewOf model).cockpit
+
+        tutorialStepOf model =
+            Maybe.map .step model.tutorial
+
+        tilesOf model =
+            Maybe.map .tiles (viewOf model).tutorial
+                |> Maybe.withDefault []
+
+        clickHighlighted model =
+            model
+                |> clickHighlightedStep
+                |> runCue
+
+        clickNoCue model =
+            clickHighlightedStep model
+
+        tutorialAction model =
+            case tutorialStepOf model of
+                Just TutorialPath ->
+                    clickNoCue model
+
+                Just TutorialScanSlot ->
+                    stepMsg (AbilitySlot 1) model
+
+                Just TutorialScanTarget ->
+                    clickNoCue model
+
+                Just TutorialSubmit ->
+                    stepMsg Submit model
+
+                Nothing ->
+                    model
+
+        runUntilTutorial pred model =
+            let
+                go n m =
+                    if n <= 0 || pred m then
+                        m
+
+                    else if m.exec /= Nothing || not (cameraSettled m) then
+                        go (n - 1) (runUntilExecEnd m)
+
+                    else if m.dialogue /= Nothing then
+                        go (n - 1) (dismissDialogue m)
+
+                    else if Maybe.andThen .cue m.tutorial /= Nothing then
+                        go (n - 1) (runCue m)
+
+                    else
+                        go (n - 1) (tutorialAction m)
+            in
+            go 160 model
+
+        runTutorial model =
+            runUntilTutorial (\m -> m.tutorial == Nothing) model
+    in
+    describe "interactive tutorial"
+        [ test "startRun has no tutorial during the dialogue and opens the path step after it" <|
+            \_ ->
+                let
+                    during =
+                        started seed
+
+                    open =
+                        dismissDialogue during
+                in
+                Expect.equal ( Nothing, ( Just TutorialPath, True ) )
+                    ( during.tutorial, ( tutorialStepOf open, not (List.isEmpty (tilesOf open)) ) )
+        , test "the cockpit starts empty and the rest is revealed step by step" <|
+            \_ ->
+                let
+                    beforeCockpit =
+                        cockpitOf tutorialModel
+
+                    afterClick =
+                        case List.head (tilesOf tutorialModel) of
+                            Just vp ->
+                                tutorialModel
+                                    |> stepMsg (HoverTile (Just vp))
+                                    |> stepMsg (TapTile vp)
+
+                            Nothing ->
+                                tutorialModel
+
+                    afterCue =
+                        runCue afterClick
+
+                    afterCueCockpit =
+                        cockpitOf afterCue
+
+                    scanStep =
+                        runUntilTutorial (\m -> Maybe.map .step m.tutorial == Just TutorialScanSlot) tutorialModel
+
+                    scanCockpit =
+                        cockpitOf scanStep
+                in
+                Expect.equal
+                    ( ( ( False, False, False ), ( False, False, False ) ), ( ( True, True, False ), ( True, False, False ) ), ( False, True ) )
+                    ( ( ( beforeCockpit.queue, beforeCockpit.submit, beforeCockpit.abilities ), ( beforeCockpit.fuel, beforeCockpit.oxygen, beforeCockpit.stats ) )
+                    , ( ( (cockpitOf afterClick).dim, (cockpitOf afterClick).queue, (cockpitOf afterClick).submit ), ( afterCueCockpit.queue, afterCueCockpit.oxygen, afterCueCockpit.fuel ) )
+                    , ( afterCueCockpit.abilities, scanCockpit.abilities )
+                    )
+        , test "the first click dims the screen, blinks the queue for 3s and shows the plan dialogue" <|
+            \_ ->
+                let
+                    clicked =
+                        case List.head (tilesOf tutorialModel) of
+                            Just vp ->
+                                tutorialModel
+                                    |> stepMsg (HoverTile (Just vp))
+                                    |> stepMsg (TapTile vp)
+
+                            Nothing ->
+                                tutorialModel
+
+                    early =
+                        stepFrame (clicked.prevFrame + 16) clicked
+
+                    shown =
+                        runUntil (\m -> m.dialogue /= Nothing) clicked
+
+                    dismissed =
+                        runCue shown
+
+                    text =
+                        Maybe.map .text (viewOf shown).dialogue
+                in
+                Expect.equal
+                    ( ( ( True, "queue" ), ( True, True ) ), ( ( List.head planDialogue, False ), ( True, False ) ) )
+                    ( ( ( (cockpitOf early).dim, (cockpitOf early).blink ), ( (cockpitOf early).blinkOn, (viewOf early).tutorial == Nothing ) )
+                    , ( ( text, (cockpitOf dismissed).dim ), ( (cockpitOf dismissed).queue, (cockpitOf dismissed).submit ) )
+                    )
+        , test "the plan dialogue is two lines and taps advance through both" <|
+            \_ ->
+                let
+                    clicked =
+                        case List.head (tilesOf tutorialModel) of
+                            Just vp ->
+                                tutorialModel
+                                    |> stepMsg (HoverTile (Just vp))
+                                    |> stepMsg (TapTile vp)
+
+                            Nothing ->
+                                tutorialModel
+
+                    shown =
+                        runUntil (\m -> m.dialogue /= Nothing) clicked
+
+                    afterFirstTap =
+                        stepMsg DialogueTap (revealed shown)
+
+                    afterSecondTap =
+                        stepMsg DialogueTap (revealed afterFirstTap)
+
+                    revealed m =
+                        let
+                            d =
+                                Maybe.withDefault { lines = [], line = 0, elapsed = 0 } m.dialogue
+                        in
+                        { m | dialogue = Just { d | elapsed = 100000 } }
+
+                    texts =
+                        ( Maybe.map .text (viewOf (revealed shown)).dialogue
+                        , Maybe.map .text (viewOf (revealed afterFirstTap)).dialogue
+                        )
+                in
+                Expect.equal
+                    ( [ "AS A SPACE-SHIP COMMANDER YOU HAVE TO PLAN YOUR MOVES AHEAD", "ONCE READY YOUR SHIP WILL EXECUTE THE PLAN STEP BY STEP" ]
+                    , ( Just "AS A SPACE-SHIP COMMANDER YOU HAVE TO PLAN YOUR MOVES AHEAD", Just "ONCE READY YOUR SHIP WILL EXECUTE THE PLAN STEP BY STEP" )
+                    , Nothing
+                    )
+                    ( planDialogue, texts, afterSecondTap.dialogue )
+        , test "the path step only accepts the next highlighted tile" <|
+            \_ ->
+                let
+                    highlighted =
+                        List.head (tilesOf tutorialModel)
+                            |> Maybe.withDefault { col = 0, row = 0 }
+
+                    otherTile =
+                        case tilesOf tutorialModel of
+                            [ first ] ->
+                                { col = first.col + 1, row = first.row }
+
+                            _ ->
+                                { col = 0, row = 0 }
+
+                    wrongTile =
+                        stepMsg (TapTile otherTile) tutorialModel
+
+                    wrongSlot =
+                        stepMsg (AbilitySlot 1) tutorialModel
+
+                    wrongSubmit =
+                        stepMsg Submit tutorialModel
+
+                    rightTile =
+                        tutorialModel
+                            |> stepMsg (HoverTile (Just highlighted))
+                            |> stepMsg (TapTile highlighted)
+                in
+                Expect.equal
+                    ( ( [], Nothing, Just TutorialPath ), True )
+                    ( ( wrongTile.queue, wrongSlot.armed, tutorialStepOf wrongSubmit ), not (List.isEmpty rightTile.queue) )
+        , test "tapping the highlighted tiles fills the queue and shows the pickup and submit dialogues" <|
+            \_ ->
+                let
+                    filled =
+                        runUntilTutorial (\m -> Maybe.map .step m.tutorial == Just TutorialSubmit) tutorialModel
+
+                    done =
+                        runUntilTutorial (\m -> Maybe.map (\t -> t.fuelShown && t.submitShown) m.tutorial == Just True) tutorialModel
+
+                    shownFlags model =
+                        Maybe.map (\t -> ( t.oxygenShown, t.fuelShown, t.submitShown )) model.tutorial
+                in
+                Expect.equal ( Just TutorialSubmit, maxActions, ( Just ( True, False, True ), Just ( True, True, True ) ) )
+                    ( tutorialStepOf filled, List.length filled.queue, ( shownFlags filled, shownFlags done ) )
+        , test "the oxygen and fuel pickups show their bar, blink and dialogue" <|
+            \_ ->
+                let
+                    o2Click =
+                        runUntilTutorial (\m -> Maybe.map .oxygenShown m.tutorial == Just True) tutorialModel
+
+                    fuelClick =
+                        runUntilTutorial (\m -> Maybe.map .fuelShown m.tutorial == Just True && Maybe.map .oxygenShown m.tutorial == Just True) o2Click
+
+                    afterO2 =
+                        runCue o2Click
+
+                    afterFuel =
+                        runCue fuelClick
+
+                    o2Text =
+                        runUntil (\m -> m.dialogue /= Nothing) o2Click
+                            |> (\m -> Maybe.map .text (viewOf m).dialogue)
+
+                    fuelText =
+                        runUntil (\m -> m.dialogue /= Nothing) fuelClick
+                            |> (\m -> Maybe.map .text (viewOf m).dialogue)
+                in
+                Expect.equal
+                    ( ( "oxygen", True )
+                    , ( "fuel", True )
+                    , ( Just oxygenDialogue, Just fuelDialogue, True )
+                    )
+                    ( ( (cockpitOf o2Click).blink, (cockpitOf o2Click).dim )
+                    , ( (cockpitOf fuelClick).blink, (cockpitOf fuelClick).dim )
+                    , ( o2Text, fuelText, (cockpitOf afterO2).oxygen && (cockpitOf afterFuel).fuel )
+                    )
+        , test "the submit cue blinks for 3s with its dialogue before the turn runs" <|
+            \_ ->
+                let
+                    filled =
+                        runUntilTutorial (\m -> Maybe.map .step m.tutorial == Just TutorialSubmit) tutorialModel
+
+                    ready =
+                        runCue filled
+
+                    submitCue =
+                        filled
+                            |> stepMsg Submit
+                            |> runUntil atSubmitCue
+
+                    dialog =
+                        runUntil (\m -> m.dialogue /= Nothing) submitCue
+
+                    text =
+                        Maybe.map .text (viewOf dialog).dialogue
+
+                    afterDialog =
+                        runCue dialog
+
+                    running =
+                        stepMsg Submit afterDialog
+                in
+                Expect.equal
+                    ( ( ( True, True ), False ), ( ( True, True ), ( Just submitDialogue, True ) ) )
+                    ( ( ( (cockpitOf submitCue).dim, (cockpitOf submitCue).blink == "submit" ), (viewOf submitCue).hud.submitEnabled )
+                    , ( ( not (executing afterDialog), executing running ), ( text, (viewOf ready).hud.submitEnabled ) )
+                    )
+        , test "undo is disabled during the tutorial" <|
+            \_ ->
+                let
+                    filled =
+                        runUntilTutorial (\m -> Maybe.map .step m.tutorial == Just TutorialSubmit) tutorialModel
+
+                    undone =
+                        stepMsg (HudAction "Undo") filled
+                in
+                Expect.equal ( False, maxActions )
+                    ( (viewOf filled).hud.undoEnabled, List.length undone.queue )
+        , test "the scan slot blinks in the next round, shows the scan dialogue and ends the tutorial on submit" <|
+            \_ ->
+                let
+                    afterFirst =
+                        runUntilTutorial (\m -> Maybe.map .step m.tutorial == Just TutorialScanSlot && (cockpitOf m).blink == "scan") tutorialModel
+
+                    scanSlotCockpit =
+                        cockpitOf afterFirst
+
+                    armed =
+                        runCue (stepMsg (AbilitySlot 1) afterFirst)
+
+                    scanned =
+                        clickHighlightedStep armed
+
+                    done =
+                        let
+                            ready =
+                                runCue scanned
+                        in
+                        runUntilExecEnd (stepMsg Submit ready)
+                in
+                Expect.equal
+                    ( ( Just TutorialScanSlot, "scan", False )
+                    , ( Just scanDialogue, False )
+                    , ( Nothing, False )
+                    )
+                    ( ( tutorialStepOf afterFirst, scanSlotCockpit.blink, scanSlotCockpit.dim )
+                    , ( Maybe.map .text (viewOf scanned).dialogue, (viewOf scanned).hud.submitEnabled )
+                    , ( done.tutorial, (viewOf scanned).screen /= Nothing )
+                    )
+        , test "input is ignored while a cue is blinking or its dialogue is open" <|
+            \_ ->
+                let
+                    clicked =
+                        case List.head (tilesOf tutorialModel) of
+                            Just vp ->
+                                tutorialModel
+                                    |> stepMsg (HoverTile (Just vp))
+                                    |> stepMsg (TapTile vp)
+
+                            Nothing ->
+                                tutorialModel
+
+                    shown =
+                        runUntil (\m -> m.dialogue /= Nothing) clicked
+
+                    attempts =
+                        [ TapTile { col = 1, row = 1 }
+                        , HudAction "Submit"
+                        , KeyAction "submit"
+                        , KeyAction "1"
+                        , AbilitySlot 1
+                        , HudAction "Undo"
+                        , RemoveAction
+                        , Submit
+                        ]
+
+                    applyAll m =
+                        List.foldl (\msg acc -> stepMsg msg acc) m attempts
+
+                    state m =
+                        ( ( m.queue, m.armed, tutorialStepOf m ), ( executing m, m.dialogue /= Nothing, m.turn ) )
+                in
+                Expect.equal ( state clicked, state shown )
+                    ( state (applyAll clicked), state (applyAll shown) )
+        , test "Submit is refused before the queue is full" <|
+            \_ ->
+                let
+                    tries =
+                        [ stepMsg Submit tutorialModel
+                        , stepMsg (KeyAction "submit") tutorialModel
+                        , stepMsg (HudAction "Submit") tutorialModel
+                        ]
+
+                    state m =
+                        ( executing m, m.queue, tutorialStepOf m )
+                in
+                Expect.equal (List.repeat 3 ( False, [], Just TutorialPath ))
+                    (List.map state tries)
+        , test "ability slots appear with the scan slot blink, not during turn execution" <|
+            \_ ->
+                let
+                    filled =
+                        runUntilTutorial (\m -> tutorialStepOf m == Just TutorialSubmit) tutorialModel
+
+                    ready =
+                        runCue filled
+
+                    submitted =
+                        stepMsg Submit ready
+
+                    go n m bad =
+                        if n <= 0 then
+                            ( bad, tutorialStepOf m, cockpitOf m )
+
+                        else if executing m then
+                            go (n - 1) (stepFrame (m.prevFrame + 16) m) (bad || (cockpitOf m).abilities)
+
+                        else if m.dialogue /= Nothing then
+                            go (n - 1) (dismissDialogue m) bad
+
+                        else if Maybe.andThen .cue m.tutorial /= Nothing then
+                            go (n - 1) (runCue m) bad
+
+                        else if tutorialStepOf m == Just TutorialScanSlot then
+                            ( bad, tutorialStepOf m, cockpitOf m )
+
+                        else
+                            go (n - 1) (tutorialAction m) bad
+
+                    ( duringExec, step, scanCockpit ) =
+                        go 4000 submitted False
+                in
+                Expect.equal ( False, ( Just TutorialScanSlot, True, "scan" ) )
+                    ( duringExec, ( step, scanCockpit.abilities, scanCockpit.blink ) )
+        , test "the scan slot is offered in the same round when it fits and next round otherwise" <|
+            \_ ->
+                let
+                    goToScan m =
+                        runUntilTutorial (\x -> tutorialStepOf x == Just TutorialScanSlot) m
+
+                    sameRound =
+                        goToScan (dismissDialogue (started 4))
+
+                    nextRound =
+                        goToScan tutorialModel
+                in
+                Expect.equal ( ( 0, 1, True ), True )
+                    ( ( sameRound.turn, nextRound.turn, List.length sameRound.queue < maxActions ), Maybe.map .scanQueued sameRound.tutorial == Just False )
+        , test "the scan slot step only accepts the scan slot" <|
+            \_ ->
+                let
+                    atSlot =
+                        runUntilTutorial (\m -> tutorialStepOf m == Just TutorialScanSlot && (cockpitOf m).blink == "scan") tutorialModel
+
+                    vp =
+                        worldToViewport atSlot atSlot.ship
+
+                    tries =
+                        [ TapTile vp
+                        , Submit
+                        , KeyAction "submit"
+                        , HudAction "Submit"
+                        , AbilitySlot 2
+                        , RemoveAction
+                        ]
+
+                    state m =
+                        ( m.queue, m.armed, tutorialStepOf m )
+
+                    armed =
+                        stepMsg (AbilitySlot 1) atSlot
+                in
+                Expect.equal
+                    ( List.repeat (List.length tries) (state atSlot), ( Just TutorialScanTarget, Just Scan ) )
+                    ( List.map (\msg -> state (stepMsg msg atSlot)) tries, ( tutorialStepOf armed, armed.armed ) )
+        , test "the scan target step only accepts an eligible tile" <|
+            \_ ->
+                let
+                    atSlot =
+                        runUntilTutorial (\m -> tutorialStepOf m == Just TutorialScanSlot && (cockpitOf m).blink == "scan") tutorialModel
+
+                    armed =
+                        stepMsg (AbilitySlot 1) atSlot
+
+                    tries =
+                        [ TapTile (worldToViewport armed armed.ship)
+                        , TapTile (worldToViewport armed stationCoord)
+                        , AbilitySlot 1
+                        , KeyAction "1"
+                        , Submit
+                        , HudAction "Submit"
+                        ]
+
+                    state m =
+                        ( ( m.queue, m.armed, tutorialStepOf m ), tilesOf m )
+
+                    unchanged =
+                        state armed
+                in
+                Expect.equal ( List.repeat (List.length tries) unchanged, True )
+                    ( List.map (\msg -> state (stepMsg msg armed)) tries, List.all (\m -> state m == unchanged) (List.map (\msg -> stepMsg msg armed) tries) )
+        , test "queuing the scan reveals the full cockpit" <|
+            \_ ->
+                let
+                    atSlot =
+                        runUntilTutorial (\m -> tutorialStepOf m == Just TutorialScanSlot && (cockpitOf m).blink == "scan") tutorialModel
+
+                    scanned =
+                        clickHighlightedStep (stepMsg (AbilitySlot 1) atSlot)
+
+                    afterDialogue =
+                        runCue scanned
+
+                    ck =
+                        cockpitOf afterDialogue
+                in
+                Expect.equal ( ( ( True, True ), ( True, True ) ), ( True, True, True ) )
+                    ( ( ( ck.queue, ck.submit ), ( ck.abilities, ck.fuel ) ), ( ck.oxygen, ck.stats, (viewOf afterDialogue).hud.submitEnabled ) )
+        , test "hover still works during a tutorial step" <|
+            \_ ->
+                let
+                    vp =
+                        { col = 3, row = 2 }
+
+                    hovered =
+                        stepMsg (HoverTile (Just vp)) tutorialModel
+                in
+                Expect.equal ( Just (viewportToWorld tutorialModel vp), Just TutorialPath )
+                    ( hovered.hovered, tutorialStepOf hovered )
+        , test "the guided path never highlights an already queued tile" <|
+            \_ ->
+                let
+                    go n m bad =
+                        if n <= 0 || m.tutorial == Nothing then
+                            bad
+
+                        else if m.dialogue /= Nothing then
+                            go (n - 1) (dismissDialogue m) bad
+
+                        else if Maybe.andThen .cue m.tutorial /= Nothing then
+                            go (n - 1) (runCue m) bad
+
+                        else if tutorialStepOf m == Just TutorialPath then
+                            let
+                                revisit =
+                                    case List.head (tilesOf m) of
+                                        Just vp ->
+                                            Set.member (key (viewportToWorld m vp)) (Set.fromList (List.map key (queuePositions m)))
+
+                                        Nothing ->
+                                            False
+                            in
+                            go (n - 1) (tutorialAction m) (bad || revisit)
+
+                        else
+                            go (n - 1) (tutorialAction m) bad
+
+                    seeds =
+                        [ 1, 2, 3, 5, 7, 8, 10, 42 ]
+
+                    results =
+                        List.map (\s -> ( s, go 400 (dismissDialogue (started s)) False )) seeds
+                in
+                Expect.equal [] (List.filter (\( _, bad ) -> bad) results)
+        , test "the guided route stays inside the visible cluster before the first scan and avoids queued tiles" <|
+            \_ ->
+                let
+                    check seedValue =
+                        let
+                            start =
+                                dismissDialogue (started seedValue)
+
+                            go n m bad =
+                                if n <= 0 || m.tutorial == Nothing then
+                                    bad
+
+                                else if m.dialogue /= Nothing then
+                                    go (n - 1) (dismissDialogue m) bad
+
+                                else if Maybe.andThen .cue m.tutorial /= Nothing then
+                                    go (n - 1) (runCue m) bad
+
+                                else if tutorialStepOf m == Just TutorialPath then
+                                    let
+                                        route =
+                                            tutorialRoute m
+
+                                        queued =
+                                            Set.fromList (List.map key (queuePositions m))
+
+                                        unseen =
+                                            List.any (\c -> not (Set.member (key c) m.known)) route
+
+                                        revisit =
+                                            List.any (\c -> Set.member (key c) queued || c == m.ship) route
+
+                                        repeated =
+                                            List.length (List.map key route) /= Set.size (Set.fromList (List.map key route))
+                                    in
+                                    go (n - 1) (tutorialAction m) (bad || unseen || revisit || repeated)
+
+                                else
+                                    go (n - 1) (tutorialAction m) bad
+                        in
+                        ( seedValue, go 400 start False )
+
+                    seeds =
+                        [ 1, 2, 3, 5, 7, 8, 10, 42 ]
+                in
+                Expect.equal [] (List.filter (\( _, bad ) -> bad) (List.map check seeds))
+        , test "the guided route ends as close to the station as walkable and prefers a pending pickup" <|
+            \_ ->
+                let
+                    stationDistance c =
+                        abs (c.x - stationCoord.x) + abs (c.y - stationCoord.y)
+
+                    allowedFor m c =
+                        not (blocked m c)
+                            && c /= m.ship
+                            && not (List.member c (queuePositions m))
+                            && (Maybe.map .scanQueued m.tutorial == Just True || Set.member (key c) m.known)
+
+                    allRoutes m =
+                        let
+                            origin =
+                                queueOrigin m
+
+                            budget =
+                                maxActions - List.length m.queue
+
+                            extend depth current path =
+                                if depth <= 0 then
+                                    [ List.reverse path ]
+
+                                else
+                                    List.concatMap
+                                        (\d ->
+                                            let
+                                                next =
+                                                    add current d
+                                            in
+                                            if allowedFor m next && not (List.member next path) then
+                                                extend (depth - 1) next (next :: path)
+
+                                            else
+                                                []
+                                        )
+                                        cardinalDeltas
+                        in
+                        extend budget origin []
+
+                    check seedValue =
+                        let
+                            m =
+                                dismissDialogue (started seedValue)
+
+                            route =
+                                tutorialRoute m
+
+                            routes =
+                                allRoutes m
+
+                            bestDistance =
+                                List.foldl
+                                    (\r acc ->
+                                        case List.reverse r of
+                                            end :: _ ->
+                                                min acc (stationDistance end)
+
+                                            [] ->
+                                                acc
+                                    )
+                                    999
+                                    routes
+
+                            pickups =
+                                List.filterMap identity [ ringOxygenCoord m.seed, ringFuelCoord m.seed ]
+
+                            routeEndDistance =
+                                case List.reverse route of
+                                    end :: _ ->
+                                        stationDistance end
+
+                                    [] ->
+                                        999
+
+                            pickupRoutes =
+                                List.filter (\r -> List.any (\p -> List.member p r) pickups) routes
+
+                            bestPickupDistance =
+                                List.foldl
+                                    (\r acc ->
+                                        case List.reverse r of
+                                            end :: _ ->
+                                                min acc (stationDistance end)
+
+                                            [] ->
+                                                acc
+                                    )
+                                    999
+                                    pickupRoutes
+
+                            chosenPickup =
+                                List.any (\p -> List.member p route) pickups
+
+                            pickupTie =
+                                bestPickupDistance == bestDistance
+
+                            longest =
+                                List.length route == maxActions
+                        in
+                        ( longest, routeEndDistance == bestDistance, not pickupTie || chosenPickup )
+
+                    seeds =
+                        [ 1, 2, 3, 5, 7, 8, 10, 42 ]
+
+                    results =
+                        List.map check seeds
+                in
+                Expect.equal True (List.all (\( longest, best, tie ) -> longest && best && tie) results)
+        , test "the guided route turns down to the fuel canister when it sits bottom-left" <|
+            \_ ->
+                let
+                    -- seed 50: fuel at (-1, 1), O2 at (1, -1); first step goes left, second step goes down
+                    m =
+                        dismissDialogue (started 50)
+
+                    firstStep =
+                        tutorialNextTile m
+
+                    secondStep =
+                        case firstStep of
+                            Just next ->
+                                tutorialNextTile (stepMsg (HoverTile (Just (worldToViewport m next))) m |> stepMsg (TapTile (worldToViewport m next)))
+
+                            Nothing ->
+                                Nothing
+                in
+                Expect.equal ( Just { x = -1, y = 0 }, Just { x = -1, y = 1 } )
+                    ( firstStep, secondStep )
+        , test "the whole tutorial completes for several seeds and never revisits a queued tile" <|
+            \_ ->
+                let
+                    revisits seedValue =
+                        let
+                            start =
+                                dismissDialogue (started seedValue)
+
+                            go n m acc =
+                                if n <= 0 || m.tutorial == Nothing then
+                                    acc
+
+                                else if m.exec /= Nothing || not (cameraSettled m) then
+                                    go (n - 1) (runUntilExecEnd m) acc
+
+                                else if m.dialogue /= Nothing then
+                                    go (n - 1) (dismissDialogue m) acc
+
+                                else if Maybe.andThen .cue m.tutorial /= Nothing then
+                                    go (n - 1) (runCue m) acc
+
+                                else if tutorialStepOf m == Just TutorialPath then
+                                    let
+                                        bad =
+                                            case List.head (tilesOf m) of
+                                                Just vp ->
+                                                    let
+                                                        coord =
+                                                            viewportToWorld m vp
+                                                    in
+                                                    Set.member (key coord) (Set.fromList (List.map key (queuePositions m)))
+
+                                                Nothing ->
+                                                    False
+                                    in
+                                    go (n - 1) (tutorialAction m) (acc || bad)
+
+                                else
+                                    go (n - 1) (tutorialAction m) acc
+
+                            done =
+                                go 400 start False
+
+                            final =
+                                runTutorial start
+                        in
+                        ( done, final.tutorial, (viewOf final).screen )
+
+                    results =
+                        List.map revisits [ 1, 2, 3, 5, 7, 8, 10, 42 ]
+                in
+                Expect.equal True
+                    (List.all (\( revisited, tut, scr ) -> not revisited && tut == Nothing && scr == Nothing) results)
+        , test "a run lost during the tutorial shows the result screen and clears the tutorial" <|
+            \_ ->
+                let
+                    base =
+                        init 42
+
+                    lost =
+                        { base
+                            | fuel = 1
+                            , queue = [ North, North, North, North ]
+                            , tutorial = Just { initialTutorial | step = TutorialSubmit }
+                        }
+                            |> stepMsg Submit
+                            |> runUntilExecEnd
+
+                    screen =
+                        (viewOf lost).screen
+                in
+                Expect.equal ( ( ScreenResult, Nothing ), ( Nothing, Just "result" ) )
+                    ( ( lost.screen, lost.tutorial ), ( (viewOf lost).tutorial, Maybe.map .kind screen ) )
+        , test "Play again re-arms the tutorial after the dialogue" <|
+            \_ ->
+                let
+                    finished =
+                        let
+                            base =
+                                init 42
+                        in
+                        { base
+                            | fuel = 1
+                            , queue = [ North ]
+                        }
+                            |> stepMsg Submit
+                            |> runUntilExecEnd
+
+                    replayed =
+                        finished
+                            |> stepMsg (ScreenAction "Play again")
+                            |> stepMsg (SeedReceived seed)
+
+                    open =
+                        dismissDialogue replayed
+                in
+                Expect.equal ( Nothing, Just TutorialPath )
+                    ( replayed.tutorial, tutorialStepOf open )
+        , test "the tutorial overlay hides during cues and dialogs and blinks over time" <|
+            \_ ->
+                let
+                    pathView =
+                        viewOf tutorialModel
+
+                    late =
+                        runFrames 40 tutorialModel
+
+                    ( _, cmd ) =
+                        update (Frame 1016) { tutorialModel | prevFrame = 1000, tutorial = Just { initialTutorial | elapsed = 490 } }
+
+                    ( _, idleCmd ) =
+                        update (Frame 1016) { tutorialModel | prevFrame = 1000, tutorial = Just { initialTutorial | elapsed = 100 } }
+
+                    clicked =
+                        clickHighlightedStep tutorialModel
+                in
+                Expect.equal
+                    ( ( ( True, True ), True )
+                    , ( ( True, True ), True )
+                    )
+                    ( ( ( pathView.animating, Maybe.map .blinkOn pathView.tutorial == Just True ), Maybe.map .blinkOn (viewOf late).tutorial == Just False )
+                    , ( ( cmd /= Cmd.none, idleCmd == Cmd.none ), (viewOf clicked).tutorial == Nothing )
+                    )
+        , test "the tutorial view names the step" <|
+            \_ ->
+                Expect.equal ( Just "path", Just "path" )
+                    ( Maybe.map .step (viewOf tutorialModel).tutorial
+                    , Maybe.map .step (viewOf (runCue (clickHighlightedStep tutorialModel))).tutorial
+                    )
+        ]
+
+
+clickHighlightedStep : Model -> Model
+clickHighlightedStep model =
+    case Maybe.map .tiles (drawView model).frame.tutorial |> Maybe.withDefault [] |> List.head of
+        Just vp ->
+            update (HoverTile (Just vp)) model |> Tuple.first
+                |> update (TapTile vp) |> Tuple.first
+
+        Nothing ->
+            model
+
+
+atSubmitCue : Model -> Bool
+atSubmitCue model =
+    Maybe.andThen .cue model.tutorial == Just CueSubmit
 
 
 firstClear : Seed -> Coord

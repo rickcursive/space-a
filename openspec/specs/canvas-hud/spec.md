@@ -106,7 +106,7 @@ Tapping or clicking a HUD control SHALL send the same semantic action to the gam
 - **THEN** interactive mode becomes enabled and the committed path arrows, reachable radius and hover preview are shown for that queue
 
 ### Requirement: Canvas pointer routing to cockpit and world
-Pointer events on the canvas SHALL be routed by screen region: over a HUD control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen (title, help, result, station) is shown, pointer input SHALL only reach that screen's controls. While the starting dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control or world tile.
+Pointer events on the canvas SHALL be routed by screen region: over a HUD control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While a menu screen (title, help, result, station) is shown, pointer input SHALL only reach that screen's controls. While the starting dialogue or a tutorial cue dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control or world tile.
 
 #### Scenario: Pointer over the HUD does not tap a tile
 - **WHEN** the player clicks on the HUD bar outside any control
@@ -125,7 +125,7 @@ Pointer events on the canvas SHALL be routed by screen region: over a HUD contro
 - **THEN** only that screen's buttons respond and the world and HUD receive no input
 
 #### Scenario: Dialogue takes all pointer clicks
-- **WHEN** the starting dialogue is active and the player clicks anywhere on the canvas, over the world or the HUD bar
+- **WHEN** the starting dialogue or a tutorial cue dialogue is active and the player clicks anywhere on the canvas, over the world or the HUD bar
 - **THEN** the click is handled as a dialogue advance and no HUD action, tile tap or tile hover is generated
 
 ### Requirement: Menu screens are drawn on the canvas
@@ -359,7 +359,7 @@ The world tile grid SHALL be rendered into a reusable offscreen layer and SHALL 
 - **THEN** the visible world tiles, overlays, ship, cues and HUD appear as a full repaint would show them
 
 ### Requirement: World and per-frame draw payloads are separate
-The draw data SHALL describe the static world (dimensions, camera fraction and a compact tile grid) separately from the per-frame visual state (overlays, ship, cues, HUD, dialogue and screens). The tile grid SHALL be sent as a compact encoded string rather than one record per tile, so a frame update does not carry per-tile records.
+The draw data SHALL describe the static world (dimensions, camera fraction and a compact tile grid) separately from the per-frame visual state (overlays, ship, cues, HUD, dialogue, tutorial overlay, cockpit and screens). The tile grid SHALL be sent as a compact encoded string rather than one record per tile, so a frame update does not carry per-tile records.
 
 #### Scenario: Tile grid is compact
 - **WHEN** the draw payload is produced for any viewport
@@ -372,3 +372,40 @@ The draw data SHALL describe the static world (dimensions, camera fraction and a
 #### Scenario: World change is reflected
 - **WHEN** a tile is revealed or collected, or the camera or viewport changes
 - **THEN** the world part describes the new tiles or camera and the renderer re-renders the tile layer
+
+### Requirement: Tutorial overlay drawn on the canvas
+While a tutorial step is active during play, the canvas SHALL draw the tutorial overlay in the HUD's pixel-art style above the world and HUD, with no DOM controls: a highlight outline around the highlighted HUD control or world tile (blinking border for the Scan slot, guided path tile and cockpit cues), and the tutorial's explanation text in the existing dialogue box. No overlay SHALL be drawn while the title, help or result screen is shown.
+
+#### Scenario: HUD control highlight
+- **WHEN** a tutorial step highlights the Scan slot, the Submit button, the queue bar or a resource bar
+- **THEN** that cockpit control is outlined in the highlight style and the highlighted control blinks when the step asks for it
+
+#### Scenario: Submit button is a big round red button
+- **WHEN** the cockpit is drawn
+- **THEN** the Submit button is a round red button two rows tall on the right side of the cockpit, spanning the ability row and the queue row, and its click hit area is its bounding square
+
+#### Scenario: World tile highlight
+- **WHEN** a tutorial step highlights the next guided path tile or the eligible unseen scan tiles
+- **THEN** each highlighted world tile is outlined at its camera-relative screen position, with the path tile's border blinking over time and no arrow drawn on it
+
+#### Scenario: No overlay on screens
+- **WHEN** the title, help or result screen is shown
+- **THEN** no tutorial highlight is drawn
+
+### Requirement: Tutorial blink is driven by the frame clock
+The tutorial's blinking highlight SHALL be driven by the frame clock and the game SHALL keep requesting frames while a tutorial step with a blink is shown.
+
+#### Scenario: Blink toggles over time
+- **WHEN** the Scan slot step is shown and frames advance
+- **THEN** the Scan slot's blinking border alternates between visible and hidden over time
+
+### Requirement: Cockpit dims around the highlighted control
+When a tutorial cue is active the canvas SHALL dim the whole frame except the highlighted cockpit control (queue bar, O2 bar, fuel bar or Submit button), keeping that control bright, and SHALL draw the cue's outline blinking for 3 seconds before the explanation appears in the dialogue box.
+
+#### Scenario: Dimming leaves the control bright
+- **WHEN** a cue is active on the queue bar, O2 bar, fuel bar or Submit button
+- **THEN** everything except that control is dimmed and the control itself is drawn undimmed and outlined
+
+#### Scenario: Cue ends when the dialogue closes
+- **WHEN** the player dismisses the cue's dialogue
+- **THEN** the dimming disappears and the tutorial view returns with the revealed cockpit parts

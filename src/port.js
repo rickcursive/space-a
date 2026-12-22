@@ -292,14 +292,15 @@
     ],
   };
 
-  function drawMask(mask, colors, x, y) {
+  function drawMask(mask, colors, x, y, scale) {
+    var s = scale || 1;
     for (var row = 0; row < mask.length; row++) {
       var line = mask[row];
       for (var col = 0; col < line.length; col++) {
         var color = colors[line[col]];
         if (color) {
           ctx.fillStyle = color;
-          ctx.fillRect(x + col, y + row, 1, 1);
+          ctx.fillRect(x + col * s, y + row * s, s, s);
         }
       }
     }
@@ -366,14 +367,9 @@
     slotBorder: "#5a6478",
     slotArmedBorder: "#7fd8ff",
     slotDisabledBg: "#1c2436",
-    submitBg: "#b3261e",
-    submitBorder: "#ff7f7f",
-    submitText: "#fff5f5",
-    submitDisabledBg: "#3a2222",
-    submitDisabledBorder: "#2a3a55",
-    submitDisabledText: "#465062",
     statusWon: "#7fffb0",
     statusLost: "#ff7f7f",
+    tutorial: "#ffd27a",
   };
 
   var scanIcon = [
@@ -400,54 +396,55 @@
     }
   }
 
-  var submitIcon = [
-    "........#",
-    ".......##",
-    "......##.",
-    "#....##..",
-    "##..##...",
-    ".####....",
-    "..##.....",
+  // 15x15 round red Submit button, pixel-art mask drawn at the button's scale.
+  var submitMask = [
+    "......ooo......",
+    "...ooohhhooo...",
+    "..oohhlllhmoo..",
+    ".oohHHlllllmoo.",
+    ".ohHHHlllllWmo.",
+    ".ohHHmmmmmWWdk.",
+    "ohmmmmmmmWWsmdk",
+    "ohmWmmmmWWsmmdk",
+    "ohmWWmmWWsmmmdk",
+    ".ohsWWWWsmdddk.",
+    ".omdsWWsdddddk.",
+    ".oomdssdddddkk.",
+    "..oomddddddkk..",
+    "...ookdddkkk...",
+    "......kkk......",
   ];
 
-  function drawSubmitIcon(x, y, color) {
-    ctx.fillStyle = color;
-    for (var row = 0; row < submitIcon.length; row++) {
-      var line = submitIcon[row];
-      for (var col = 0; col < line.length; col++) {
-        if (line[col] === "#") {
-          ctx.fillRect(x + col, y + row, 1, 1);
-        }
-      }
-    }
-  }
+  var submitEnabledColors = {
+    o: "#5a0d08",
+    k: "#3a0704",
+    h: "#ffc2b8",
+    H: "#ffe4de",
+    l: "#ff6b5a",
+    m: "#e03024",
+    d: "#a81810",
+    s: "#8a140c",
+    W: "#ffffff",
+  };
 
-  function drawSubmitButton(btn, colors) {
-    var cx = btn.x + (btn.w - 1) / 2;
-    var cy = btn.y + (btn.h - 1) / 2;
-    var radius = Math.min(btn.w, btn.h) / 2;
-    var bg = btn.enabled ? colors.bg : colors.bgDisabled;
-    var border = btn.enabled ? colors.border : colors.borderDisabled;
-    for (var row = 0; row < btn.h; row++) {
-      var dy = row - cy;
-      var half = Math.sqrt(Math.max(0, radius * radius - dy * dy));
-      var x0 = Math.ceil(cx - half);
-      var x1 = Math.floor(cx + half);
-      if (x1 < x0) {
-        continue;
-      }
-      var edge = row === 0 || row === btn.h - 1 || x1 - x0 <= 1;
-      ctx.fillStyle = edge ? border : bg;
-      ctx.fillRect(btn.x + x0, btn.y + row, x1 - x0 + 1, 1);
-      if (!edge) {
-        ctx.fillStyle = border;
-        ctx.fillRect(btn.x + x0, btn.y + row, 1, 1);
-        ctx.fillRect(btn.x + x1, btn.y + row, 1, 1);
-      }
-    }
-    var ix = btn.x + Math.floor((btn.w - 9) / 2);
-    var iy = btn.y + Math.floor((btn.h - 7) / 2);
-    drawSubmitIcon(ix, iy, btn.enabled ? colors.text : colors.textDisabled);
+  var submitDisabledColors = {
+    o: "#2a0a08",
+    k: "#200806",
+    h: "#7a3a32",
+    H: "#8a463e",
+    l: "#6a201a",
+    m: "#521814",
+    d: "#3c100c",
+    s: "#2e0c09",
+    W: "#b08a84",
+  };
+
+  function drawSubmitButton(btn) {
+    var n = submitMask.length;
+    var scale = Math.max(1, Math.floor(Math.min(btn.w, btn.h) / n));
+    var x = btn.x + Math.floor((btn.w - n * scale) / 2);
+    var y = btn.y + Math.floor((btn.h - n * scale) / 2);
+    drawMask(submitMask, btn.enabled ? submitEnabledColors : submitDisabledColors, x, y, scale);
   }
 
   // 5x7 bitmap font, uppercase letters, digits and space.
@@ -629,17 +626,6 @@
     };
   }
 
-  function submitColors() {
-    return {
-      bg: hudColors.submitBg,
-      bgDisabled: hudColors.submitDisabledBg,
-      border: hudColors.submitBorder,
-      borderDisabled: hudColors.submitDisabledBorder,
-      text: hudColors.submitText,
-      textDisabled: hudColors.submitDisabledText,
-    };
-  }
-
   function drawSlot(slot) {
     var bg = !slot.enabled ? hudColors.slotDisabledBg : slot.armed ? hudColors.slotArmedBg : hudColors.slotBg;
     var border = !slot.enabled
@@ -691,95 +677,97 @@
     var rowGap = 2;
 
     // Top row: fuel gauge, oxygen gauge, salvage parts, turn counter (relative to block left).
+    var ck = f.cockpit || { queue: true, submit: true, abilities: true, fuel: true, oxygen: true, stats: true };
     var topW = 0;
     var labelGap = w.width < 240 ? 3 : 4;
     var valueGap = w.width < 240 ? 4 : 8;
     var fuelLabel = 0;
-    topW += textWidth("FUEL") + labelGap;
+    var fuelShown = ck.fuel;
+    var oxygenShown = ck.oxygen;
+    var statsShown = ck.stats;
+    var fuelLabelW = fuelShown ? textWidth("FUEL") + labelGap : 0;
+    topW += fuelLabelW;
     var fuelGauge = topW;
-    topW += gaugeW + labelGap;
+    topW += fuelShown ? gaugeW + labelGap : 0;
     var fuelValue = topW;
-    topW += textWidth(String(f.hud.fuel)) + valueGap;
+    topW += fuelShown ? textWidth(String(f.hud.fuel)) + valueGap : 0;
     var o2Label = topW;
-    topW += textWidth("O2") + labelGap;
+    topW += oxygenShown ? textWidth("O2") + labelGap : 0;
     var o2Gauge = topW;
-    topW += gaugeW + labelGap;
+    topW += oxygenShown ? gaugeW + labelGap : 0;
     var o2Value = topW;
-    topW += textWidth(String(f.hud.oxygen)) + valueGap;
+    topW += oxygenShown ? textWidth(String(f.hud.oxygen)) + valueGap : 0;
     var partsLabel = topW;
-    topW += textWidth("SAL") + labelGap;
+    topW += statsShown ? textWidth("SAL") + labelGap : 0;
     var partsValue = topW;
-    topW += textWidth(String(f.hud.parts)) + valueGap;
+    topW += statsShown ? textWidth(String(f.hud.parts)) + valueGap : 0;
     var turnLabel = topW;
-    topW += textWidth("TURN") + labelGap;
+    topW += statsShown ? textWidth("TURN") + labelGap : 0;
     var turnValue = topW;
-    topW += textWidth(String(f.hud.turn));
+    topW += statsShown ? textWidth(String(f.hud.turn)) : 0;
 
-    // Action bar: four ability slots then the round red Submit button, wrapping when narrow.
+    // Action bar: four ability slots and the big round red Submit button. Submit is a
+    // round 2-row button on the right spanning the ability row and the queue row.
     var slotW = tall ? 24 : 20;
-    var submitW = bh;
-    var abilities = f.hud.abilities || [];
-    var actionItems = [];
+    var abilities = ck.abilities ? f.hud.abilities || [] : [];
+    var queueH = tall ? 24 : 12;
+    var actionRows = 0;
+    var rows = [[]];
+    var rowW = 0;
+    var items = [];
+    var reserveSubmit = ck.submit ? slotW * 2 + gap : 0;
+    var avail = Math.max(1, w.width - pad * 2 - reserveSubmit);
     for (var a = 0; a < abilities.length; a++) {
-      actionItems.push({
+      var placed = {
         kind: "slot",
         label: abilities[a].key,
         ability: abilities[a].ability,
         armed: abilities[a].armed,
         enabled: abilities[a].enabled,
+        row: rows.length - 1,
+        x: 0,
         w: slotW,
-      });
-    }
-    actionItems.push({ kind: "submit", label: "Submit", enabled: f.hud.submitEnabled, w: submitW });
-
-    var avail = Math.max(1, w.width - pad * 2);
-    var rows = [[]];
-    var rowW = 0;
-    var items = [];
-    for (var i = 0; i < actionItems.length; i++) {
-      var it = actionItems[i];
-      var need = (rows[rows.length - 1].length > 0 ? gap : 0) + it.w;
-      if (rows[rows.length - 1].length > 0 && rowW + need > avail) {
+        h: bh,
+      };
+      if (rows[rows.length - 1].length > 0 && rowW + gap + slotW > avail) {
         rows.push([]);
         rowW = 0;
+        placed.row = rows.length - 1;
       }
       if (rows[rows.length - 1].length > 0) {
         rowW += gap;
       }
-      var placed = {
-        kind: it.kind,
-        label: it.label,
-        ability: it.ability,
-        armed: it.armed,
-        enabled: it.enabled,
-        row: rows.length - 1,
-        x: rowW,
-        w: it.w,
-        h: bh,
-      };
+      placed.x = rowW;
       items.push(placed);
       rows[rows.length - 1].push(placed);
-      rowW += it.w;
+      rowW += slotW;
     }
     var actionW = 0;
     for (var r = 0; r < rows.length; r++) {
+      if (rows[r].length === 0) {
+        continue;
+      }
+      actionRows = r + 1;
       actionW = Math.max(actionW, rows[r][rows[r].length - 1].x + rows[r][rows[r].length - 1].w);
     }
+    var actionRowH = actionRows * (bh + rowGap) - rowGap;
+    var submitH = Math.max(bh * 2 + rowGap, actionRowH + (tall ? 2 : 3) + queueH);
+    var submitW = submitH;
 
     // Queue row: Q, queue slots, Undo button, status text (relative to block left).
     var slotStart = textWidth("Q") + 4;
     var qSlotW = tall ? 14 : 12;
     var qSlotH = tall ? 12 : 10;
     var qSlotGap = 2;
-    var slotsW = slotStart + f.hud.maxActions * (qSlotW + qSlotGap) - qSlotGap;
+    var slotsW = ck.queue ? slotStart + f.hud.maxActions * (qSlotW + qSlotGap) - qSlotGap : 0;
     var undoW = Math.max(tall ? 40 : 30, textWidth("UNDO") + 6);
     var undoX = slotsW + 4;
     var statusX = undoX + undoW + 8;
     var statusW = textWidth(f.hud.status || "");
-    var slotsRowW = statusW > 0 ? statusX + statusW : undoX + undoW;
-    var queueH = tall ? 24 : 12;
+    var slotsRowW = statusW > 0 ? statusX + statusW : ck.queue ? undoX + undoW : 0;
 
-    var blockW = Math.max(topW, actionW, slotsRowW);
+    var actionTotalW = ck.submit ? Math.max(actionW, slotsRowW) + gap + submitW : Math.max(actionW, slotsRowW);
+    var blockW = Math.max(topW, actionTotalW, 1);
     var left = Math.max(pad, Math.floor((w.width - blockW) / 2));
     var topY = barY + (tall ? 2 : 4);
     var actionY = topY + 9;
@@ -789,7 +777,23 @@
       items[b].y = actionY + items[b].row * (bh + rowGap);
     }
 
-    var queueY = actionY + rows.length * (bh + rowGap) - rowGap + (tall ? 2 : 3);
+    var queueY = actionY + (actionRows > 0 ? actionRowH + (tall ? 2 : 3) : 0);
+    if (ck.submit) {
+      // Submit spans the action and queue rows on the right, so the queue row
+      // never rises above its lower edge (and never clips the round button).
+      queueY = actionY + Math.max(queueY - actionY, submitH - queueH);
+    }
+    var submitButton = ck.submit
+      ? {
+          kind: "submit",
+          label: "Submit",
+          enabled: f.hud.submitEnabled,
+          x: left + Math.max(actionW, slotsRowW) + gap,
+          y: actionY,
+          w: submitW,
+          h: submitH,
+        }
+      : null;
     var undoButton = {
       kind: "undo",
       label: "Undo",
@@ -804,15 +808,27 @@
     for (var k = 0; k < items.length; k++) {
       buttons.push(items[k]);
     }
-    buttons.push(undoButton);
+    if (submitButton) {
+      buttons.push(submitButton);
+    }
+    if (ck.queue) {
+      buttons.push(undoButton);
+    }
 
     return {
       barY: barY,
       hudH: hudH,
       left: left,
+      blockW: blockW,
+      blockY: topY - 3,
+      blockH: queueY + queueH - topY + 6,
       buttons: buttons,
       topY: topY,
       cells: cells,
+      fuelShown: fuelShown,
+      oxygenShown: oxygenShown,
+      statsShown: statsShown,
+      queueShown: ck.queue,
       fuelLabelX: left + fuelLabel,
       fuelGaugeX: left + fuelGauge,
       fuelValueX: left + fuelValue,
@@ -867,7 +883,8 @@
     var x = Math.max(0, Math.floor((world.width - boxW) / 2));
     var y = Math.max(0, Math.floor((world.height - boxH) / 2));
     var buttons = [];
-    var by = y + pad + CHAR_H + 6 + lines.length * lineH;
+    var lineY = y + pad + CHAR_H + 6;
+    var by = lineY + lines.length * lineH;
     if (opts.length > 0) {
       by += gap;
     }
@@ -889,7 +906,7 @@
       titleX: x + pad + Math.floor((innerW - titleW) / 2),
       titleY: y + pad,
       lineX: x + pad + Math.floor((innerW - lineW) / 2),
-      lineY: y + pad + CHAR_H + 6,
+      lineY: lineY,
       lineH: lineH,
       buttons: buttons,
     };
@@ -958,6 +975,105 @@
     }
   }
 
+  function tutorialButton(layout, kind, ability) {
+    for (var i = 0; i < layout.buttons.length; i++) {
+      var b = layout.buttons[i];
+      if (b.kind === kind && (ability === undefined || b.ability === ability)) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  function cockpitHighlight(layout, world, frame) {
+    var ck = frame.cockpit || {};
+    var name = ck.blink || "";
+    if (name === "queue") {
+      var qx = layout.slotStart - textWidth("Q") - 4;
+      var qw = layout.slotStart + frame.hud.maxActions * (layout.slotW + layout.slotGap) - layout.slotGap - qx;
+      return { x: qx - 2, y: layout.slotY - 3, w: qw + 4, h: layout.slotH + 6 };
+    }
+    if (name === "oxygen") {
+      return {
+        x: layout.o2LabelX - 2,
+        y: layout.topY - 3,
+        w: layout.o2ValueX + textWidth(String(frame.hud.oxygen)) - layout.o2LabelX + 4,
+        h: 12,
+      };
+    }
+    if (name === "fuel") {
+      return {
+        x: layout.fuelLabelX - 2,
+        y: layout.topY - 3,
+        w: layout.fuelValueX + textWidth(String(frame.hud.fuel)) - layout.fuelLabelX + 4,
+        h: 12,
+      };
+    }
+    if (name === "submit") {
+      var submit = tutorialButton(layout, "submit");
+      return submit ? { x: submit.x - 1, y: submit.y - 1, w: submit.w + 2, h: submit.h + 2 } : null;
+    }
+    if (name === "scan") {
+      var slot = tutorialButton(layout, "slot", "scan");
+      return slot ? { x: slot.x - 1, y: slot.y - 1, w: slot.w + 2, h: slot.h + 2 } : null;
+    }
+    return null;
+  }
+
+  function dimExcept(world, rect) {
+    var w = world.width;
+    var h = world.height;
+    ctx.fillStyle = "rgba(5, 6, 10, 0.55)";
+    if (!rect) {
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+    ctx.fillRect(0, 0, w, rect.y);
+    ctx.fillRect(0, rect.y + rect.h, w, h - rect.y - rect.h);
+    ctx.fillRect(0, rect.y, rect.x, rect.h);
+    ctx.fillRect(rect.x + rect.w, rect.y, w - rect.x - rect.w, rect.h);
+  }
+
+  function outlineRect(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, 1);
+    ctx.fillRect(x, y + h - 1, w, 1);
+    ctx.fillRect(x, y, 1, h);
+    ctx.fillRect(x + w - 1, y, 1, h);
+  }
+
+  function drawCockpitCue(world, frame, layout) {
+    var ck = frame.cockpit || {};
+    var name = ck.blink || "";
+    if (!ck.blinkOn || (name !== "queue" && name !== "oxygen" && name !== "fuel" && name !== "submit" && name !== "scan")) {
+      return;
+    }
+    var rect = cockpitHighlight(layout, world, frame);
+    if (rect) {
+      outlineRect(rect.x, rect.y, rect.w, rect.h, hudColors.tutorial);
+    }
+  }
+
+  function drawTutorialOverlay(world, frame, layout) {
+    var t = frame.tutorial;
+    if (!t || frame.screen) {
+      return;
+    }
+    var color = hudColors.tutorial;
+    var s = world.tileSize;
+    var ox = -Math.round(world.camFracX * s);
+    var oy = -Math.round(world.camFracY * s);
+    var tiles = t.tiles || [];
+    for (var i = 0; i < tiles.length; i++) {
+      var tx = tiles[i].col * s + ox;
+      var ty = tiles[i].row * s + oy;
+      if (t.step === "path" && !t.blinkOn) {
+        continue;
+      }
+      outlineRect(tx + 1, ty + 1, s - 3, s - 3, color);
+    }
+  }
+
   var app = Elm.Main.init();
   if (!document.body.contains(canvas)) {
     document.body.appendChild(canvas);
@@ -968,7 +1084,7 @@
   function frameTick(ts) {
     rafId = null;
     app.ports.frame.send(ts);
-    if (needFrames) {
+    if (needFrames && rafId === null) {
       rafId = requestAnimationFrame(frameTick);
     }
   }
@@ -1317,57 +1433,65 @@
     }
 
     var topY = layout.topY;
-    drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
-    drawGauge(layout.fuelGaugeX, topY, frame.hud.fuel, frame.hud.fuelFlash ? flashColor(hudColors.fuelFill, frame.hud.flashProgress) : hudColors.fuelFill, layout.cells);
-    drawText(String(frame.hud.fuel), layout.fuelValueX, topY, hudColors.text);
+    if (layout.fuelShown) {
+      drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
+      drawGauge(layout.fuelGaugeX, topY, frame.hud.fuel, frame.hud.fuelFlash ? flashColor(hudColors.fuelFill, frame.hud.flashProgress) : hudColors.fuelFill, layout.cells);
+      drawText(String(frame.hud.fuel), layout.fuelValueX, topY, hudColors.text);
+    }
 
-    drawText("O2", layout.o2LabelX, topY, hudColors.text);
-    drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
-    drawText(String(frame.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
+    if (layout.oxygenShown) {
+      drawText("O2", layout.o2LabelX, topY, hudColors.text);
+      drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
+      drawText(String(frame.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
+    }
 
-    drawText("SAL", layout.partsLabelX, topY, hudColors.text);
-    drawText(String(frame.hud.parts), layout.partsValueX, topY, hudColors.text);
+    if (layout.statsShown) {
+      drawText("SAL", layout.partsLabelX, topY, hudColors.text);
+      drawText(String(frame.hud.parts), layout.partsValueX, topY, hudColors.text);
 
-    drawText("TURN", layout.turnLabelX, topY, hudColors.text);
-    drawText(String(frame.hud.turn), layout.turnValueX, topY, hudColors.text);
+      drawText("TURN", layout.turnLabelX, topY, hudColors.text);
+      drawText(String(frame.hud.turn), layout.turnValueX, topY, hudColors.text);
+    }
 
     for (var i = 0; i < layout.buttons.length; i++) {
       var button = layout.buttons[i];
       if (button.kind === "slot") {
         drawSlot(button);
       } else if (button.kind === "submit") {
-        drawSubmitButton(button, submitColors());
+        drawSubmitButton(button);
       } else {
         drawButton(button, buttonColors());
       }
     }
 
-    drawText("Q", layout.slotLabelX, layout.slotY + 1, hudColors.text);
-    for (var j = 0; j < frame.hud.maxActions; j++) {
-      var slotX = layout.slotStart + j * (layout.slotW + layout.slotGap);
-      var active = frame.hud.activeSlot === j;
-      ctx.fillStyle = active ? "#2a4a6a" : hudColors.gaugeEmpty;
-      ctx.fillRect(slotX, layout.slotY, layout.slotW, layout.slotH);
-      ctx.fillStyle = active ? hudColors.accent : hudColors.gaugeBorder;
-      ctx.fillRect(slotX, layout.slotY, layout.slotW, 1);
-      ctx.fillRect(slotX, layout.slotY + layout.slotH - 1, layout.slotW, 1);
-      ctx.fillRect(slotX, layout.slotY, 1, layout.slotH);
-      ctx.fillRect(slotX + layout.slotW - 1, layout.slotY, 1, layout.slotH);
-      var label = frame.hud.queue[j];
-      if (label === "Scan") {
-        drawScanIcon(
-          slotX + Math.floor((layout.slotW - 9) / 2),
-          layout.slotY + Math.floor((layout.slotH - 9) / 2),
-          hudColors.text
-        );
-      } else if (label) {
-        var lw = textWidth(label);
-        drawText(
-          label,
-          slotX + Math.floor((layout.slotW - lw) / 2),
-          layout.slotY + 1,
-          hudColors.text
-        );
+    if (layout.queueShown) {
+      drawText("Q", layout.slotLabelX, layout.slotY + 1, hudColors.text);
+      for (var j = 0; j < frame.hud.maxActions; j++) {
+        var slotX = layout.slotStart + j * (layout.slotW + layout.slotGap);
+        var active = frame.hud.activeSlot === j;
+        ctx.fillStyle = active ? "#2a4a6a" : hudColors.gaugeEmpty;
+        ctx.fillRect(slotX, layout.slotY, layout.slotW, layout.slotH);
+        ctx.fillStyle = active ? hudColors.accent : hudColors.gaugeBorder;
+        ctx.fillRect(slotX, layout.slotY, layout.slotW, 1);
+        ctx.fillRect(slotX, layout.slotY + layout.slotH - 1, layout.slotW, 1);
+        ctx.fillRect(slotX, layout.slotY, 1, layout.slotH);
+        ctx.fillRect(slotX + layout.slotW - 1, layout.slotY, 1, layout.slotH);
+        var label = frame.hud.queue[j];
+        if (label === "Scan") {
+          drawScanIcon(
+            slotX + Math.floor((layout.slotW - 9) / 2),
+            layout.slotY + Math.floor((layout.slotH - 9) / 2),
+            hudColors.text
+          );
+        } else if (label) {
+          var lw = textWidth(label);
+          drawText(
+            label,
+            slotX + Math.floor((layout.slotW - lw) / 2),
+            layout.slotY + 1,
+            hudColors.text
+          );
+        }
       }
     }
 
@@ -1377,7 +1501,14 @@
       drawText(frame.hud.status, layout.statusX, layout.statusY, statusColor);
     }
 
+    var ck = frame.cockpit || {};
+    if (ck.dim) {
+      dimExcept(world, cockpitHighlight(layout, world, frame));
+    }
+
     drawDebugPanel(world, frame);
+    drawTutorialOverlay(world, frame, layout);
+    drawCockpitCue(world, frame, layout);
 
     if (lastScreen) {
       drawScreen(world, frame);

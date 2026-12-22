@@ -89,6 +89,7 @@ type alias HudView =
 
 type alias ScreenView =
     { kind : String
+    , resource : String
     , title : String
     , lines : List String
     , turns : Int
@@ -144,6 +145,42 @@ type alias FrameView =
     , cue : Maybe CueView
     , executing : Bool
     , animating : Bool
+    , tutorial : Maybe TutorialView
+    , cockpit : CockpitView
+    }
+
+
+type alias TutorialView =
+    { step : String
+    , blinkOn : Bool
+    , tiles : List TilePos
+    }
+
+
+type alias CockpitView =
+    { queue : Bool
+    , submit : Bool
+    , abilities : Bool
+    , fuel : Bool
+    , oxygen : Bool
+    , stats : Bool
+    , blink : String
+    , blinkOn : Bool
+    , dim : Bool
+    }
+
+
+fullCockpit : CockpitView
+fullCockpit =
+    { queue = True
+    , submit = True
+    , abilities = True
+    , fuel = True
+    , oxygen = True
+    , stats = True
+    , blink = ""
+    , blinkOn = True
+    , dim = False
     }
 
 
@@ -350,6 +387,34 @@ ringTileAt seed c =
 
         [] ->
             Nothing
+
+
+ringFuelCoord : Seed -> Maybe Coord
+ringFuelCoord seed =
+    startingRing seed
+        |> List.filterMap
+            (\( c, tile ) ->
+                if tile == Salvage Fuel then
+                    Just c
+
+                else
+                    Nothing
+            )
+        |> List.head
+
+
+ringOxygenCoord : Seed -> Maybe Coord
+ringOxygenCoord seed =
+    startingRing seed
+        |> List.filterMap
+            (\( c, tile ) ->
+                if tile == Salvage Oxygen then
+                    Just c
+
+                else
+                    Nothing
+            )
+        |> List.head
 
 
 tileAtWithIndex : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
@@ -702,6 +767,48 @@ type alias Dialogue =
     }
 
 
+type Tutorial
+    = TutorialPath
+    | TutorialScanSlot
+    | TutorialScanTarget
+    | TutorialSubmit
+
+
+type TutorialCue
+    = CueQueue
+    | CueOxygen
+    | CueFuel
+    | CueSubmit
+    | CueScan
+
+
+type alias TutorialState =
+    { step : Tutorial
+    , elapsed : Float
+    , scanQueued : Bool
+    , queueShown : Bool
+    , oxygenShown : Bool
+    , fuelShown : Bool
+    , submitShown : Bool
+    , scanShown : Bool
+    , cue : Maybe TutorialCue
+    }
+
+
+initialTutorial : TutorialState
+initialTutorial =
+    { step = TutorialPath
+    , elapsed = 0
+    , scanQueued = False
+    , queueShown = False
+    , oxygenShown = False
+    , fuelShown = False
+    , submitShown = False
+    , scanShown = False
+    , cue = Nothing
+    }
+
+
 type alias Model =
     { seed : Seed
     , ship : Coord
@@ -729,6 +836,7 @@ type alias Model =
     , corridorPath : List Coord
     , corridorIndex : Dict ( Int, Int ) Int
     , debug : Bool
+    , tutorial : Maybe TutorialState
     }
 
 
@@ -775,6 +883,38 @@ initialSeed =
 dialogueCharMs : Float
 dialogueCharMs =
     40
+
+
+tutorialCueMs : Float
+tutorialCueMs =
+    3000
+
+
+planDialogue : List String
+planDialogue =
+    [ "AS A SPACE-SHIP COMMANDER YOU HAVE TO PLAN YOUR MOVES AHEAD"
+    , "ONCE READY YOUR SHIP WILL EXECUTE THE PLAN STEP BY STEP"
+    ]
+
+
+oxygenDialogue : String
+oxygenDialogue =
+    "OXYGEN IS A RARE RESOURCE, NEVER RUN OUT OF IT"
+
+
+fuelDialogue : String
+fuelDialogue =
+    "FUEL IS NECESSARY TO NOT GET STRANDED IN SPACE"
+
+
+scanDialogue : String
+scanDialogue =
+    "SCANNING REVEALS NEARBY OBSTACLES AND RESOURCES"
+
+
+submitDialogue : String
+submitDialogue =
+    "COMMANDER YOU ARE READY TO SUBMIT YOUR ORDERS"
 
 
 initialDialogue : Dialogue
@@ -830,10 +970,538 @@ advanceDialogue model =
                 { model | dialogue = Just { dialogue | line = dialogue.line + 1, elapsed = 0 } }
 
             else
-                { model | dialogue = Nothing, interactive = model.status == Playing }
+                { model
+                    | dialogue = Nothing
+                    , interactive = model.status == Playing
+                    , tutorial =
+                        case model.tutorial of
+                            Just state ->
+                                Just state
+
+                            Nothing ->
+                                if model.status == Playing then
+                                    Just initialTutorial
+
+                                else
+                                    Nothing
+                }
+                    |> finishTutorialDialogue
 
         Nothing ->
             model
+
+
+finishTutorialDialogue : Model -> Model
+finishTutorialDialogue model =
+    case model.tutorial of
+        Just state ->
+            if state.cue /= Nothing then
+                { model
+                    | tutorial = Just { state | cue = Nothing, elapsed = 0 }
+                    , interactive = model.status == Playing
+                }
+                    |> nextCue
+
+            else
+                model
+
+        Nothing ->
+            model
+
+
+nextCue : Model -> Model
+nextCue model =
+    case model.tutorial of
+        Nothing ->
+            model
+
+        Just state ->
+            if model.dialogue /= Nothing then
+                model
+
+            else if not state.queueShown && not (List.isEmpty model.queue) then
+                startCue CueQueue { state | queueShown = True } model
+
+            else if pickupPending model (ringOxygenCoord model.seed) && not state.oxygenShown then
+                startCue CueOxygen { state | oxygenShown = True } model
+
+            else if pickupPending model (ringFuelCoord model.seed) && not state.fuelShown then
+                startCue CueFuel { state | fuelShown = True } model
+
+            else if state.step == TutorialSubmit && not state.scanQueued && not state.submitShown then
+                startCue CueSubmit { state | submitShown = True } model
+
+            else if state.step == TutorialScanSlot && not state.scanShown then
+                { model | tutorial = Just { state | scanShown = True } }
+
+            else
+                model
+
+
+startCue : TutorialCue -> TutorialState -> Model -> Model
+startCue cue state model =
+    { model
+        | tutorial = Just { state | cue = Just cue, elapsed = 0 }
+        , interactive = False
+        , hovered = Nothing
+    }
+
+
+pickupPending : Model -> Maybe Coord -> Bool
+pickupPending model maybeCoord =
+    case maybeCoord of
+        Just c ->
+            Set.member (key c) model.collected || List.any (\p -> key p == key c) (queuePositions model)
+
+        Nothing ->
+            False
+
+
+cueText : TutorialCue -> List String
+cueText cue =
+    case cue of
+        CueQueue ->
+            planDialogue
+
+        CueOxygen ->
+            [ oxygenDialogue ]
+
+        CueFuel ->
+            [ fuelDialogue ]
+
+        CueSubmit ->
+            [ submitDialogue ]
+
+        CueScan ->
+            [ scanDialogue ]
+
+
+timedCue : TutorialCue -> Bool
+timedCue cue =
+    case cue of
+        CueScan ->
+            False
+
+        _ ->
+            True
+
+
+tutorialAfter : Msg -> Model -> Model -> Model
+tutorialAfter msg before after =
+    if before.screen /= ScreenPlaying || before.dialogue /= Nothing || executing before then
+        after
+
+    else
+        case after.tutorial of
+            Nothing ->
+                after
+
+            Just state ->
+                if state.cue == Just CueScan then
+                    after
+
+                else
+                    case state.step of
+                        TutorialPath ->
+                            if state.cue /= Nothing then
+                                after
+
+                            else if List.length after.queue >= maxActions then
+                                nextCue (setTutorialStep TutorialSubmit after)
+
+                            else if pickupsQueued after && not state.scanQueued && scanFitsSameRound after then
+                                nextCue (setTutorialStep TutorialScanSlot after)
+
+                            else
+                                nextCue after
+
+                        TutorialScanSlot ->
+                            if after.armed == Just Scan then
+                                setTutorialStep TutorialScanTarget after
+
+                            else
+                                after
+
+                        TutorialScanTarget ->
+                            if lastQueuedScanOnUnseen after then
+                                { after
+                                    | tutorial =
+                                        Just
+                                            { state
+                                                | scanQueued = True
+                                                , step =
+                                                    if List.length after.queue >= maxActions then
+                                                        TutorialSubmit
+
+                                                    else
+                                                        TutorialPath
+                                                , elapsed = 0
+                                                , cue = Just CueScan
+                                            }
+                                    , dialogue = Just { lines = [ scanDialogue ], line = 0, elapsed = 0 }
+                                    , interactive = False
+                                    , hovered = Nothing
+                                }
+
+                            else
+                                after
+
+                        TutorialSubmit ->
+                            if isSubmitMsg msg && state.scanQueued then
+                                { after | tutorial = Nothing }
+
+                            else
+                                after
+
+
+tutorialAllows : Msg -> Model -> Bool
+tutorialAllows msg model =
+    case model.tutorial of
+        Nothing ->
+            True
+
+        Just state ->
+            if model.screen /= ScreenPlaying || model.dialogue /= Nothing || executing model then
+                True
+
+            else
+                case msg of
+                    Frame _ ->
+                        True
+
+                    Resize _ _ ->
+                        True
+
+                    HoverTile _ ->
+                        True
+
+                    _ ->
+                        if state.cue /= Nothing then
+                            False
+
+                        else
+                            case state.step of
+                                TutorialPath ->
+                                    tapOnNextPathTile msg model
+
+                                TutorialScanSlot ->
+                                    isSlotOneMsg msg
+
+                                TutorialScanTarget ->
+                                    tapOnEligible msg model
+
+                                TutorialSubmit ->
+                                    isSubmitMsg msg && List.length model.queue >= maxActions
+
+
+isSubmitMsg : Msg -> Bool
+isSubmitMsg msg =
+    case msg of
+        Submit ->
+            True
+
+        KeyAction "submit" ->
+            True
+
+        HudAction "Submit" ->
+            True
+
+        _ ->
+            False
+
+
+isSlotOneMsg : Msg -> Bool
+isSlotOneMsg msg =
+    case msg of
+        AbilitySlot 1 ->
+            True
+
+        KeyAction "1" ->
+            True
+
+        HudAction "1" ->
+            True
+
+        _ ->
+            False
+
+
+tapOnNextPathTile : Msg -> Model -> Bool
+tapOnNextPathTile msg model =
+    case msg of
+        TapTile pos ->
+            case tutorialNextTile model of
+                Just next ->
+                    viewportToWorld model pos == next
+
+                Nothing ->
+                    False
+
+        _ ->
+            False
+
+
+tapOnEligible : Msg -> Model -> Bool
+tapOnEligible msg model =
+    case msg of
+        TapTile pos ->
+            model.armed == Just Scan && scanTargetFits model (viewportToWorld model pos)
+
+        _ ->
+            False
+
+
+scanTargetFits : Model -> Coord -> Bool
+scanTargetFits model c =
+    not (Set.member (key c) model.known)
+        && (case pathActions model c of
+                Just moves ->
+                    List.length model.queue + List.length moves + 1 == maxActions
+
+                Nothing ->
+                    False
+           )
+
+
+-- Tutorial path: the tiles the player walks through this turn, in order.
+
+
+tutorialNextTile : Model -> Maybe Coord
+tutorialNextTile model =
+    List.head (tutorialRoute model)
+
+
+tutorialRoute : Model -> List Coord
+tutorialRoute model =
+    if List.length model.queue >= maxActions then
+        []
+
+    else
+        let
+            origin =
+                queueOrigin model
+
+            budget =
+                maxActions - List.length model.queue
+
+            visited =
+                Set.fromList (key model.ship :: List.map key (queuePositions model))
+
+            beforeFirstScan =
+                Maybe.map .scanQueued model.tutorial /= Just True
+
+            allowed n =
+                not (blocked model n)
+                    && not (Set.member (key n) visited)
+                    && (not beforeFirstScan || Set.member (key n) model.known)
+
+            pendingPickups =
+                List.filterMap identity [ ringOxygenCoord model.seed, ringFuelCoord model.seed ]
+                    |> List.filter (\c -> not (Set.member (key c) model.collected) && not (Set.member (key c) visited))
+
+            pickupsVisited route =
+                List.length (List.filter (\c -> List.member c route) pendingPickups)
+
+            firstPickupIndex route =
+                List.indexedMap Tuple.pair route
+                    |> List.filter (\( _, c ) -> List.member c pendingPickups)
+                    |> List.head
+                    |> Maybe.map Tuple.first
+                    |> Maybe.withDefault 999
+
+            stationDistance c =
+                abs (c.x - stationCoord.x) + abs (c.y - stationCoord.y)
+
+            routeEnd route =
+                Maybe.withDefault origin (List.reverse route |> List.head)
+
+            rank a b =
+                let
+                    byLength =
+                        compare (List.length b) (List.length a)
+
+                    byStation =
+                        compare (stationDistance (routeEnd a)) (stationDistance (routeEnd b))
+
+                    byPickups =
+                        compare (pickupsVisited b) (pickupsVisited a)
+
+                    byPickupStep =
+                        compare (firstPickupIndex a) (firstPickupIndex b)
+
+                    byPath =
+                        compare (List.map key a) (List.map key b)
+                in
+                if byLength /= EQ then
+                    byLength
+
+                else if byStation /= EQ then
+                    byStation
+
+                else if byPickups /= EQ then
+                    byPickups
+
+                else if byPickupStep /= EQ then
+                    byPickupStep
+
+                else
+                    byPath
+
+            routes =
+                routesFrom budget allowed origin
+        in
+        routes
+            |> List.sortWith rank
+            |> List.head
+            |> Maybe.withDefault []
+
+
+-- The guided route fills the remaining action slots: among walkable routes that
+-- avoid blocked and already queued tiles, it ends closest to the station and
+-- prefers routes that pass a pending ring pickup (and reach one earliest).
+-- Before the first Scan is queued it stays inside the known cluster.
+
+
+routesFrom : Int -> (Coord -> Bool) -> Coord -> List (List Coord)
+routesFrom budget allowed origin =
+    let
+        extend depth current path seen =
+            let
+                here =
+                    List.reverse path
+
+                further =
+                    if depth <= 0 then
+                        []
+
+                    else
+                        List.concatMap
+                            (\d ->
+                                let
+                                    next =
+                                        add current d
+                                in
+                                if allowed next && not (Set.member (key next) seen) then
+                                    extend (depth - 1) next (next :: path) (Set.insert (key next) seen)
+
+                                else
+                                    []
+                            )
+                            cardinalDeltas
+            in
+            here :: further
+    in
+    extend budget origin [] (Set.singleton (key origin))
+
+
+-- end path helpers
+
+
+setTutorialStep : Tutorial -> Model -> Model
+setTutorialStep nextStep model =
+    { model
+        | tutorial =
+            Maybe.map
+                (\t ->
+                    { t
+                        | step = nextStep
+                        , elapsed = 0
+                        , scanShown = t.scanShown || nextStep == TutorialScanSlot
+                    }
+                )
+                model.tutorial
+    }
+
+
+tutorialStepIs : Tutorial -> Model -> Bool
+tutorialStepIs wanted model =
+    case model.tutorial of
+        Just state ->
+            state.step == wanted
+
+        Nothing ->
+            False
+
+
+lastQueuedScanOnUnseen : Model -> Bool
+lastQueuedScanOnUnseen model =
+    case List.reverse model.queue of
+        Scan :: _ ->
+            not (Set.member (key (queueOrigin model)) model.known)
+
+        _ ->
+            False
+
+
+pickupsQueued : Model -> Bool
+pickupsQueued model =
+    let
+        visited =
+            Set.fromList (List.map key (queuePositions model))
+
+        done c =
+            Set.member (key c) model.collected || Set.member (key c) visited
+    in
+    case ( ringOxygenCoord model.seed, ringFuelCoord model.seed ) of
+        ( Just oxygen, Just fuel ) ->
+            done oxygen && done fuel
+
+        _ ->
+            True
+
+
+scanFitsSameRound : Model -> Bool
+scanFitsSameRound model =
+    let
+        armed =
+            { model | armed = Just Scan }
+    in
+    Dict.keys (reachableCells armed)
+        |> List.any (\( x, y ) -> scanTargetFits armed (unkey ( x, y )))
+
+
+oxygenDone : Model -> Bool
+oxygenDone model =
+    case ringOxygenCoord model.seed of
+        Just oxygen ->
+            Set.member (key oxygen) model.collected
+
+        Nothing ->
+            True
+
+
+fuelDone : Model -> Bool
+fuelDone model =
+    case ringFuelCoord model.seed of
+        Just fuel ->
+            Set.member (key fuel) model.collected
+
+        Nothing ->
+            True
+
+
+tutorialAfterTurn : Model -> Model
+tutorialAfterTurn model =
+    case model.tutorial of
+        Nothing ->
+            { model | interactive = True }
+
+        Just state ->
+            if state.step == TutorialSubmit then
+                if pickupsLeft model then
+                    { model | interactive = True, tutorial = Just { state | step = TutorialPath, elapsed = 0, cue = Nothing } }
+
+                else
+                    { model | interactive = True, tutorial = Just { state | step = TutorialScanSlot, elapsed = 0, cue = Nothing, scanShown = True } }
+
+            else
+                { model | interactive = True }
+
+
+pickupsLeft : Model -> Bool
+pickupsLeft model =
+    List.any (\c -> not (Set.member (key c) model.collected))
+        (List.filterMap identity [ ringOxygenCoord model.seed, ringFuelCoord model.seed ])
 
 
 init : Seed -> Model
@@ -868,6 +1536,7 @@ init seed =
     , corridorPath = path
     , corridorIndex = corridorIndexFrom path
     , debug = False
+    , tutorial = Nothing
     }
 
 
@@ -890,6 +1559,7 @@ startRun seed model =
         | screen = ScreenPlaying
         , dialogue = Just initialDialogue
         , interactive = False
+        , tutorial = Nothing
         , viewport = model.viewport
         , prevFrame = model.prevFrame
         , debug = model.debug
@@ -1280,9 +1950,38 @@ stepFrame t model =
     in
     { model | prevFrame = t }
         |> advanceDialogueTime dt
+        |> advanceTutorialTime dt
         |> advanceExec dt
         |> recenter
         |> stepCamera dt
+
+
+advanceTutorialTime : Float -> Model -> Model
+advanceTutorialTime dt model =
+    case model.tutorial of
+        Just state ->
+            let
+                elapsed =
+                    state.elapsed + dt
+            in
+            case state.cue of
+                Just cue ->
+                    if timedCue cue && elapsed >= tutorialCueMs && model.dialogue == Nothing then
+                        { model
+                            | tutorial = Just { state | elapsed = elapsed }
+                            , dialogue = Just { lines = cueText cue, line = 0, elapsed = 0 }
+                            , interactive = False
+                            , hovered = Nothing
+                        }
+
+                    else
+                        { model | tutorial = Just { state | elapsed = elapsed } }
+
+                Nothing ->
+                    { model | tutorial = Just { state | elapsed = elapsed } }
+
+        Nothing ->
+            model
 
 
 cameraOmega : Float
@@ -1522,6 +2221,7 @@ finishPhase model =
                                     , interactive = False
                                     , hovered = Nothing
                                     , armed = Nothing
+                                    , tutorial = Nothing
                                 }
 
                             else if model.ship == stationCoord then
@@ -1531,10 +2231,11 @@ finishPhase model =
                                     , interactive = False
                                     , hovered = Nothing
                                     , armed = Nothing
+                                    , tutorial = Nothing
                                 }
 
                             else
-                                { cleared | interactive = True }
+                                tutorialAfterTurn cleared
 
                         _ ->
                             { model | exec = Just { exec | phase = Nothing, elapsed = 0 } }
@@ -1954,7 +2655,7 @@ updateScreen label model =
             ( { model | screen = ScreenTitle }, Cmd.none )
 
         "Title" ->
-            ( { model | screen = ScreenTitle }, Cmd.none )
+            ( { model | screen = ScreenTitle, tutorial = Nothing }, Cmd.none )
 
         "Refuel" ->
             ( refuel model, Cmd.none )
@@ -1970,7 +2671,7 @@ updateScreen label model =
 
         "End run" ->
             ( if model.screen == ScreenStation then
-                leaveStation { model | screen = ScreenResult, endReason = RunEnded }
+                leaveStation { model | screen = ScreenResult, endReason = RunEnded, tutorial = Nothing }
 
               else
                 model
@@ -2009,7 +2710,11 @@ updateGame msg model =
             model.screen == ScreenPlaying && model.dialogue == Nothing
 
         next =
-            case msg of
+            if not (tutorialAllows msg model) then
+                model
+
+            else
+                case msg of
                 AddAction a ->
                     if not playing || executing model then
                         model
@@ -2113,7 +2818,7 @@ updateGame msg model =
         ( next, Cmd.none )
 
     else
-        ( next, drawCmd next )
+        ( tutorialAfter msg model next, drawCmd (tutorialAfter msg model next) )
 
 
 isIdleFrame : Msg -> Model -> Model -> Bool
@@ -2123,19 +2828,45 @@ isIdleFrame msg next before =
             if next.exec /= Nothing || not (cameraSettled next) || before.exec /= Nothing || not (cameraSettled before) then
                 False
 
+            else if next.tutorial /= Nothing || before.tutorial /= Nothing || next.dialogue /= Nothing || before.dialogue /= Nothing then
+                tutorialVisual next == tutorialVisual before && dialogueVisual next == dialogueVisual before
+
             else
-                case ( before.dialogue, next.dialogue ) of
-                    ( Nothing, Nothing ) ->
-                        True
-
-                    ( Just _, Just _ ) ->
-                        dialogueVisual next == dialogueVisual before
-
-                    _ ->
-                        False
+                True
 
         _ ->
             False
+
+
+type alias TutorialVisual =
+    { step : Tutorial
+    , cue : Maybe TutorialCue
+    , blink : Bool
+    , dialogue : Bool
+    , queueShown : Bool
+    , oxygenShown : Bool
+    , fuelShown : Bool
+    , submitShown : Bool
+    , scanShown : Bool
+    }
+
+
+tutorialVisual : Model -> Maybe TutorialVisual
+tutorialVisual model =
+    Maybe.map
+        (\t ->
+            { step = t.step
+            , cue = t.cue
+            , blink = model.dialogue == Nothing && modBy 1000 (floor t.elapsed) < 500
+            , dialogue = model.dialogue /= Nothing
+            , queueShown = t.queueShown
+            , oxygenShown = t.oxygenShown
+            , fuelShown = t.fuelShown
+            , submitShown = t.submitShown
+            , scanShown = t.scanShown
+            }
+        )
+        model.tutorial
 
 
 dialogueVisual : Model -> Maybe ( Int, Bool, Bool )
@@ -2588,6 +3319,12 @@ drawView model =
             canAdd =
                 playing && not (executing model) && List.length model.queue < maxActions
 
+            slotEnabled =
+                canAdd
+                    && (model.tutorial == Nothing
+                            || (tutorialCueIdle model && (tutorialStepIs TutorialScanSlot model || tutorialStepIs TutorialScanTarget model))
+                       )
+
             statusLabel =
                 case model.status of
                     Playing ->
@@ -2612,9 +3349,9 @@ drawView model =
                 , status = statusLabel
                 , queue = displayQueue
                 , maxActions = maxActions
-                , abilities = abilitySlots model canAdd
-                , undoEnabled = playing && not (executing model) && not (List.isEmpty model.queue)
-                , submitEnabled = playing && not (executing model)
+                , abilities = abilitySlots model slotEnabled
+                , undoEnabled = playing && not (executing model) && not (List.isEmpty model.queue) && model.tutorial == Nothing
+                , submitEnabled = playing && not (executing model) && (model.tutorial == Nothing || submitReady model)
                 , activeSlot = activeSlot
                 , fuelFlash = fuelFlash
                 , oxygenFlash = oxygenFlash
@@ -2639,6 +3376,7 @@ drawView model =
                     ScreenTitle ->
                         Just
                             { kind = "title"
+                            , resource = ""
                             , title = "SPACE-A"
                             , lines = []
                             , turns = 0
@@ -2651,6 +3389,7 @@ drawView model =
                     ScreenHelp ->
                         Just
                             { kind = "help"
+                            , resource = ""
                             , title = "HOW TO PLAY"
                             , lines =
                                 [ "DOCK AT THE STATION TO REFUEL"
@@ -2675,6 +3414,7 @@ drawView model =
                     ScreenStation ->
                         Just
                             { kind = "station"
+                            , resource = ""
                             , title = "STATION"
                             , lines =
                                 [ "TURNS " ++ String.fromInt model.turn
@@ -2693,6 +3433,7 @@ drawView model =
                     ScreenResult ->
                         Just
                             { kind = "result"
+                            , resource = ""
                             , title = resultTitle
                             , lines =
                                 [ "TURNS TAKEN " ++ String.fromInt model.turn
@@ -2707,6 +3448,52 @@ drawView model =
 
                     ScreenPlaying ->
                         Nothing
+
+            tutorial =
+                case model.tutorial of
+                    Just state ->
+                        if model.dialogue /= Nothing || model.screen /= ScreenPlaying || executing model || state.cue /= Nothing then
+                            Nothing
+
+                        else
+                            let
+                                eligible =
+                                    if state.step == TutorialPath then
+                                        case tutorialNextTile model of
+                                            Just next ->
+                                                [ worldToViewport model next ]
+
+                                            Nothing ->
+                                                []
+
+                                    else if state.step == TutorialScanTarget && model.armed == Just Scan then
+                                        Dict.keys parents
+                                            |> List.filter (\( x, y ) -> scanTargetFits model (unkey ( x, y )))
+                                            |> List.map (worldToViewport model << unkey)
+
+                                    else
+                                        []
+                            in
+                            Just
+                                { step = tutorialStepName state.step
+                                , blinkOn = modBy 1000 (floor state.elapsed) < 500
+                                , tiles = eligible
+                                }
+
+                    Nothing ->
+                        Nothing
+
+            cockpit =
+                case model.tutorial of
+                    Just state ->
+                        if model.screen /= ScreenPlaying then
+                            fullCockpit
+
+                        else
+                            tutorialCockpit state
+
+                    Nothing ->
+                        fullCockpit
 
             debug =
                 if model.debug && (model.screen == ScreenPlaying || model.screen == ScreenResult) then
@@ -2795,10 +3582,101 @@ drawView model =
                             False
                 , cue = cue
                 , executing = executing model
-                , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing
+                , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing || model.tutorial /= Nothing
+                , tutorial = tutorial
+                , cockpit = cockpit
                 }
         in
         { world = world, frame = frameView }
+
+
+tutorialStepName : Tutorial -> String
+tutorialStepName tutorialStep =
+    case tutorialStep of
+        TutorialPath ->
+            "path"
+
+        TutorialScanSlot ->
+            "scan-slot"
+
+        TutorialScanTarget ->
+            "scan-target"
+
+        TutorialSubmit ->
+            "submit"
+
+
+tutorialCueIdle : Model -> Bool
+tutorialCueIdle model =
+    case model.tutorial of
+        Just state ->
+            state.cue == Nothing
+
+        Nothing ->
+            True
+
+
+tutorialCockpit : TutorialState -> CockpitView
+tutorialCockpit state =
+    let
+        blinkName =
+            case state.cue of
+                Just CueQueue ->
+                    "queue"
+
+                Just CueOxygen ->
+                    "oxygen"
+
+                Just CueFuel ->
+                    "fuel"
+
+                Just CueSubmit ->
+                    "submit"
+
+                Nothing ->
+                    if state.step == TutorialScanSlot then
+                        "scan"
+
+                    else if state.step == TutorialSubmit then
+                        "submit"
+
+                    else
+                        ""
+
+                Just CueScan ->
+                    ""
+
+        dim =
+            case state.cue of
+                Just CueScan ->
+                    False
+
+                Just _ ->
+                    True
+
+                Nothing ->
+                    False
+    in
+    { queue = state.queueShown
+    , submit = state.step == TutorialSubmit
+    , abilities = state.scanShown
+    , fuel = state.fuelShown
+    , oxygen = state.oxygenShown
+    , stats = state.scanQueued
+    , blink = blinkName
+    , blinkOn = modBy 1000 (floor state.elapsed) < 500
+    , dim = dim
+    }
+
+
+submitReady : Model -> Bool
+submitReady model =
+    case model.tutorial of
+        Just state ->
+            state.step == TutorialSubmit && List.length model.queue >= maxActions && state.cue == Nothing
+
+        Nothing ->
+            False
 
 
 drawCmd : Model -> Cmd Msg
