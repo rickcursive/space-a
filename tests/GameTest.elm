@@ -2974,24 +2974,16 @@ dialogueTests =
                     joined =
                         String.join " " initialDialogue.lines
                 in
-                Expect.equal ( True, ( ( True, True ), ( True, True ) ) )
-                    ( List.all (\line -> String.length line <= 60) initialDialogue.lines
-                    , ( ( String.contains "STATION" joined, String.contains "SUPPLIES" joined )
-                      , ( String.contains "SPACE-A." joined
-                        , String.contains "SALVAGE PART" joined && not (String.contains "QUEUE" joined) && not (String.contains "SUBMIT" joined)
-                        )
-                      )
-                    )
-        , test "the dialogue opens with the prologue before the station radio" <|
-            \_ ->
-                let
-                    firstFive =
-                        String.join " " (List.take 5 initialDialogue.lines)
-                in
                 Expect.equal ( True, True, True )
-                    ( String.contains "NOISE" firstFive
-                    , String.contains "IN SPACE" firstFive
-                    , String.contains "STATION CONTROL" (Maybe.withDefault "" (List.head (List.drop 5 initialDialogue.lines)))
+                    ( initialDialogue.lines == [ "YOU WAKE UP IN SPACE", "DOCK AT THE SPACE STATION" ]
+                    , String.contains "SPACE STATION" joined
+                    , not (String.contains "QUEUE" joined) && not (String.contains "SUBMIT" joined)
+                    )
+        , test "the dialogue opens with the wake line then the dock line" <|
+            \_ ->
+                Expect.equal ( Just "YOU WAKE UP IN SPACE", Just "DOCK AT THE SPACE STATION" )
+                    ( List.head initialDialogue.lines
+                    , List.head (List.drop 1 initialDialogue.lines)
                     )
         , test "startRun opens the dialogue while init stays dialogue-free" <|
             \_ ->

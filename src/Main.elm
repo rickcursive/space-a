@@ -780,18 +780,8 @@ dialogueCharMs =
 initialDialogue : Dialogue
 initialDialogue =
     { lines =
-        [ "YOU HEAR A LOUD, REGULAR NOISE."
-        , "IT GETS LOUDER AS YOUR EYES OPEN."
-        , "A BIG RED LIGHT FLASHES."
-        , "YOU FIND YOURSELF IN SPACE."
-        , "A STRANGE SIGNAL CALLS FROM THE COMMAND SCREEN."
-        , "STATION CONTROL TO SPACE-A."
-        , "HEAD FOR THE STATION BEFORE YOUR TANKS RUN DRY."
-        , "IT IS YOUR BASE OUT HERE. DOCK TO REFUEL."
-        , "WE LOST SOME SUPPLIES OUT THERE."
-        , "EACH PICKUP ALSO YIELDS A SALVAGE PART."
-        , "FUEL COSTS PARTS AT THE STATION."
-        , "SEE YOU SOON, SPACE-A."
+        [ "YOU WAKE UP IN SPACE"
+        , "DOCK AT THE SPACE STATION"
         ]
     , line = 0
     , elapsed = 0
