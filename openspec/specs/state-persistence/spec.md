@@ -19,7 +19,7 @@ The game SHALL persist the active run in browser local storage after each turn h
 
 #### Scenario: Restored world matches the seed
 - **WHEN** a saved run is restored
-- **THEN** world tiles, corridor and known/collected tiles match the run before the reload
+- **THEN** world tiles, corridor, the station anchor and cleared footprint, and known/collected tiles match the run before the reload
 
 #### Scenario: Saved resources and progress are restored
 - **WHEN** a saved run is restored
@@ -35,6 +35,10 @@ The game SHALL save only stable run state: not while a turn is executing, not th
 #### Scenario: Station actions are saved
 - **WHEN** the player activates `REFUEL`, buys an upgrade, or activates `UNDOCK` on the station screen
 - **THEN** the updated run state is written to local storage
+
+#### Scenario: Station glide is saved when undock completes
+- **WHEN** the player activates `UNDOCK` to start the station glide
+- **THEN** the moved station anchor and cleared footprint are written to local storage when the undock completes, without waiting for the visual glide animation
 
 #### Scenario: Unturned run saves only its seed
 - **WHEN** a new run is started and no turn has resolved yet

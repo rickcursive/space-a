@@ -362,18 +362,28 @@ stationCoord =
     add startCoord stationOffset
 
 
+stationCellsAt : Coord -> List Coord
+stationCellsAt anchor =
+    [ anchor
+    , add anchor { x = 1, y = 0 }
+    , add anchor { x = 0, y = 1 }
+    , add anchor { x = 1, y = 1 }
+    ]
+
+
+onStationAt : Coord -> Coord -> Bool
+onStationAt anchor c =
+    List.member c (stationCellsAt anchor)
+
+
 stationCells : List Coord
 stationCells =
-    [ stationCoord
-    , add stationCoord { x = 1, y = 0 }
-    , add stationCoord { x = 0, y = 1 }
-    , add stationCoord { x = 1, y = 1 }
-    ]
+    stationCellsAt stationCoord
 
 
 onStation : Coord -> Bool
 onStation c =
-    List.member c stationCells
+    onStationAt stationCoord c
 
 
 add : Coord -> Coord -> Coord
@@ -502,8 +512,16 @@ ringOxygenCoord seed =
 
 tileAtWithIndex : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
 tileAtWithIndex index seed c =
-    if onStation c then
+    tileAtWithIndexAt stationCoord Set.empty index seed c
+
+
+tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+tileAtWithIndexAt anchor cleared index seed c =
+    if onStationAt anchor c then
         Station
+
+    else if Set.member (key c) cleared then
+        Empty
 
     else if c == startCoord then
         Empty
@@ -902,6 +920,8 @@ type alias Model =
     , queue : List Action
     , known : Set ( Int, Int )
     , collected : Set ( Int, Int )
+    , stationAnchor : Coord
+    , cleared : Set ( Int, Int )
     , turn : Int
     , parts : Int
     , upgrades : Upgrades
@@ -917,6 +937,7 @@ type alias Model =
     , camPos : { x : Float, y : Float }
     , camVel : { x : Float, y : Float }
     , exec : Maybe Exec
+    , glide : Maybe Glide
     , prevFrame : Float
     , corridorPath : List Coord
     , corridorIndex : Dict ( Int, Int ) Int
@@ -2182,6 +2203,8 @@ init seed =
     , queue = []
     , known = Set.union (neighbours startCoord) (Set.fromList (key startCoord :: List.map key stationCells))
     , collected = Set.empty
+    , stationAnchor = stationCoord
+    , cleared = Set.empty
     , turn = 0
     , parts = 0
     , upgrades = noUpgrades
@@ -2197,6 +2220,7 @@ init seed =
     , camPos = { x = toFloat startCoord.x, y = toFloat startCoord.y }
     , camVel = { x = 0, y = 0 }
     , exec = Nothing
+    , glide = Nothing
     , prevFrame = 0
     , corridorPath = path
     , corridorIndex = corridorIndexFrom path
@@ -2259,6 +2283,8 @@ type alias SavedRun =
     , upgrades : Upgrades
     , known : Set ( Int, Int )
     , collected : Set ( Int, Int )
+    , stationAnchor : Coord
+    , cleared : Set ( Int, Int )
     , status : Status
     , endReason : RunEnd
     , screen : Screen
@@ -2268,7 +2294,7 @@ type alias SavedRun =
 
 saveVersion : Int
 saveVersion =
-    1
+    2
 
 
 seedOnly : Seed -> SavedRun
@@ -2287,6 +2313,8 @@ seedOnly seed =
     , upgrades = base.upgrades
     , known = base.known
     , collected = base.collected
+    , stationAnchor = base.stationAnchor
+    , cleared = base.cleared
     , status = base.status
     , endReason = base.endReason
     , screen = ScreenPlaying
@@ -2322,7 +2350,7 @@ restoreTutorial saved =
 
 snapshot : Model -> Maybe SavedRun
 snapshot model =
-    if executing model then
+    if model.exec /= Nothing then
         Nothing
 
     else
@@ -2352,6 +2380,8 @@ snapshot model =
                         , upgrades = model.upgrades
                         , known = model.known
                         , collected = model.collected
+                        , stationAnchor = model.stationAnchor
+                        , cleared = model.cleared
                         , status = model.status
                         , endReason = model.endReason
                         , screen = model.screen
@@ -2382,6 +2412,8 @@ restoreRun saved current =
             , upgrades = saved.upgrades
             , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
             , collected = saved.collected
+            , stationAnchor = saved.stationAnchor
+            , cleared = saved.cleared
             , status = saved.status
             , endReason = saved.endReason
             , screen = saved.screen
@@ -2421,6 +2453,8 @@ encodeSave saved =
                 , ( "upgrades", upgradesEncoder saved.upgrades )
                 , ( "known", coordsEncoder saved.known )
                 , ( "collected", coordsEncoder saved.collected )
+                , ( "stationAnchor", coordEncoder saved.stationAnchor )
+                , ( "cleared", coordsEncoder saved.cleared )
                 , ( "status", E.string (statusName saved.status) )
                 , ( "endReason", E.string (endReasonName saved.endReason) )
                 , ( "screen", E.string (screenName saved.screen) )
@@ -2573,23 +2607,33 @@ fullSaveDecoder seed turn =
                                                                                                                                 |> JD.andThen
                                                                                                                                     (\screen ->
                                                                                                                                         JD.field "tutorial" (JD.nullable tutorialDecoder)
-                                                                                                                                            |> JD.map
+                                                                                                                                            |> JD.andThen
                                                                                                                                                 (\tutorial ->
-                                                                                                                                                    { seed = seed
-                                                                                                                                                    , turn = turn
-                                                                                                                                                    , ship = ship
-                                                                                                                                                    , heading = heading
-                                                                                                                                                    , fuel = fuel
-                                                                                                                                                    , oxygen = oxygen
-                                                                                                                                                    , parts = parts
-                                                                                                                                                    , upgrades = upgrades
-                                                                                                                                                    , known = known
-                                                                                                                                                    , collected = collected
-                                                                                                                                                    , status = status
-                                                                                                                                                    , endReason = endReason
-                                                                                                                                                    , screen = screen
-                                                                                                                                                    , tutorial = tutorial
-                                                                                                                                                    }
+                                                                                                                                                    JD.field "stationAnchor" coordDecoder
+                                                                                                                                                        |> JD.andThen
+                                                                                                                                                            (\stationAnchor ->
+                                                                                                                                                                JD.field "cleared" coordsDecoder
+                                                                                                                                                                    |> JD.map
+                                                                                                                                                                        (\cleared ->
+                                                                                                                                                                            { seed = seed
+                                                                                                                                                                            , turn = turn
+                                                                                                                                                                            , ship = ship
+                                                                                                                                                                            , heading = heading
+                                                                                                                                                                            , fuel = fuel
+                                                                                                                                                                            , oxygen = oxygen
+                                                                                                                                                                            , parts = parts
+                                                                                                                                                                            , upgrades = upgrades
+                                                                                                                                                                            , known = known
+                                                                                                                                                                            , collected = collected
+                                                                                                                                                                            , stationAnchor = stationAnchor
+                                                                                                                                                                            , cleared = cleared
+                                                                                                                                                                            , status = status
+                                                                                                                                                                            , endReason = endReason
+                                                                                                                                                                            , screen = screen
+                                                                                                                                                                            , tutorial = tutorial
+                                                                                                                                                                            }
+                                                                                                                                                                        )
+                                                                                                                                                            )
                                                                                                                                                 )
                                                                                                                                     )
                                                                                                                         )
@@ -2946,7 +2990,7 @@ moveWithEvents d model =
                 Empty
 
             else
-                tileAtWithIndex model.corridorIndex model.seed target
+                tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed target
 
         moved =
             { model | ship = target, heading = heading, fuel = max 0 (model.fuel - 1), known = Set.insert (key target) model.known }
@@ -3038,7 +3082,7 @@ undoAction model =
 
 arrivedAtStation : Model -> Model -> Bool
 arrivedAtStation before after =
-    onStation after.ship && before.ship /= after.ship
+    onStationAt after.stationAnchor after.ship && before.ship /= after.ship
 
 
 resolve : Model -> Model
@@ -3072,7 +3116,7 @@ tick model =
 
 evaluate : Model -> Status
 evaluate model =
-    if onStation model.ship then
+    if onStationAt model.stationAnchor model.ship then
         Playing
 
     else if model.fuel <= 0 || model.oxygen <= 0 then
@@ -3108,7 +3152,7 @@ submit model =
         if evaluated == Lost then
             { base | screen = ScreenResult, endReason = RunLost, interactive = False }
 
-        else if onStation base.ship then
+        else if onStationAt base.stationAnchor base.ship then
             { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False }
 
         else
@@ -3132,6 +3176,12 @@ type alias Exec =
     , current : Maybe Action
     , phase : Maybe Phase
     , followUp : Maybe Phase
+    , elapsed : Float
+    }
+
+
+type alias Glide =
+    { path : List Coord
     , elapsed : Float
     }
 
@@ -3208,7 +3258,7 @@ beginExecution model =
 
 executing : Model -> Bool
 executing model =
-    model.exec /= Nothing
+    model.exec /= Nothing || model.glide /= Nothing
 
 
 deadZoneMargin : Model -> ( Int, Int )
@@ -3266,9 +3316,50 @@ stepFrame t model =
     { model | prevFrame = t }
         |> advanceDialogueTime dt
         |> advanceTutorialTime dt
+        |> advanceGlide dt
         |> advanceExec dt
         |> recenter
         |> stepCamera dt
+
+
+advanceGlide : Float -> Model -> Model
+advanceGlide dt model =
+    case model.glide of
+        Nothing ->
+            model
+
+        Just glide ->
+            let
+                elapsed =
+                    glide.elapsed + dt
+
+                total =
+                    toFloat (max 0 (List.length glide.path - 1)) * moveDuration
+            in
+            if elapsed >= total then
+                { model | glide = Nothing, interactive = model.screen == ScreenPlaying }
+
+            else
+                { model | glide = Just { glide | elapsed = elapsed } }
+
+
+stationVisualAnchor : Model -> Coord
+stationVisualAnchor model =
+    -- Logical anchor is the destination during a glide; drawing follows this
+    -- visual anchor while docking, blocking and saves use stationAnchor.
+    case model.glide of
+        Nothing ->
+            model.stationAnchor
+
+        Just glide ->
+            let
+                steps =
+                    max 0 (List.length glide.path - 1)
+
+                index =
+                    min steps (floor (glide.elapsed / moveDuration))
+            in
+            Maybe.withDefault model.stationAnchor (List.head (List.drop index glide.path))
 
 
 advanceTutorialTime : Float -> Model -> Model
@@ -3542,7 +3633,7 @@ finishPhase model =
                                     , tutorial = Nothing
                                 }
 
-                            else if onStation model.ship then
+                            else if onStationAt model.stationAnchor model.ship then
                                 { cleared
                                     | oxygen = max model.oxygen (tankOxygen model)
                                     , screen = ScreenStation
@@ -3657,7 +3748,7 @@ blocked : Model -> Coord -> Bool
 blocked model c =
     not (Set.member (key c) model.collected)
         && Set.member (key c) model.known
-        && blocksMovement (tileAtWithIndex model.corridorIndex model.seed c)
+        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed c)
 
 
 previewMove : Coord -> Model -> Model
@@ -3835,6 +3926,119 @@ pathActions model target =
                     (List.drop 1 coords)
                     |> Tuple.second
             )
+
+
+-- STATION GLIDE
+
+
+stationReach : Int
+stationReach =
+    32
+
+
+clusterSize : Model -> Coord -> Int
+clusterSize model start =
+    let
+        isObstacle c =
+            blocksMovement (tileAtWithIndexAt stationCoord Set.empty model.corridorIndex model.seed c)
+
+        flood frontier seen count =
+            case frontier of
+                [] ->
+                    count
+
+                c :: rest ->
+                    let
+                        next =
+                            List.filter
+                                (\n -> not (Set.member (key n) seen) && isObstacle n)
+                                (List.map (add c) cardinalDeltas)
+                    in
+                    if count + 1 >= 3 then
+                        3
+
+                    else
+                        flood (rest ++ next) (List.foldl (\n acc -> Set.insert (key n) acc) seen next) (count + 1)
+    in
+    if isObstacle start then
+        flood [ start ] (Set.singleton (key start)) 0
+
+    else
+        0
+
+
+stationBlocked : Model -> Coord -> Bool
+stationBlocked model c =
+    Set.member (key c) model.known
+        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed c)
+        && clusterSize model c >= 3
+
+
+stationGlidePath : Model -> List Coord
+stationGlidePath model =
+    let
+        origin =
+            model.stationAnchor
+
+        expand frontier parents =
+            List.foldl
+                (\c ( next, ps ) ->
+                    List.foldl
+                        (\d ( nextAcc, psAcc ) ->
+                            let
+                                n =
+                                    add c d
+                            in
+                            if Dict.member (key n) psAcc || stationBlocked model n then
+                                ( nextAcc, psAcc )
+
+                            else
+                                ( n :: nextAcc, Dict.insert (key n) (Just (key c)) psAcc )
+                        )
+                        ( next, ps )
+                        cardinalDeltas
+                )
+                ( [], parents )
+                frontier
+
+        loop depth frontier parents =
+            if depth >= stationReach || List.isEmpty frontier then
+                ( depth, List.sort (List.map key frontier), parents )
+
+            else
+                let
+                    ( next, ps ) =
+                        expand frontier parents
+                in
+                if List.isEmpty next then
+                    ( depth, List.sort (List.map key frontier), parents )
+
+                else
+                    loop (depth + 1) next ps
+
+        ( reached, frontierKeys, stationParents ) =
+            loop 0 [ origin ] (Dict.singleton (key origin) Nothing)
+    in
+    if reached == 0 || List.isEmpty frontierKeys then
+        []
+
+    else
+        let
+            count =
+                List.length frontierKeys
+
+            index =
+                modBy count (hash model.seed model.turn 7331)
+
+            chosen =
+                unkey (Maybe.withDefault (key origin) (List.head (List.drop index frontierKeys)))
+        in
+        Maybe.withDefault [] (pathCoords chosen stationParents)
+
+
+stationDestination : Model -> Maybe Coord
+stationDestination model =
+    List.reverse (stationGlidePath model) |> List.head
 
 
 viewportToWorld : Model -> TilePos -> Coord
@@ -4016,7 +4220,27 @@ updateScreen action model =
 
         "undock" ->
             ( if model.screen == ScreenStation then
-                leaveStation { model | screen = ScreenPlaying }
+                if model.stationAnchor == stationCoord then
+                    let
+                        path =
+                            stationGlidePath model
+                    in
+                    if List.isEmpty path then
+                        leaveStation { model | screen = ScreenPlaying }
+
+                    else
+                        { model
+                            | screen = ScreenPlaying
+                            , cleared = Set.union model.cleared (Set.fromList (List.map key (stationCellsAt model.stationAnchor)))
+                            , stationAnchor = Maybe.withDefault model.stationAnchor (List.reverse path |> List.head)
+                            , glide = Just { path = path, elapsed = 0 }
+                            , interactive = False
+                            , hovered = Nothing
+                            , armed = Nothing
+                        }
+
+                else
+                    leaveStation { model | screen = ScreenPlaying }
 
               else
                 model
@@ -4251,7 +4475,7 @@ isIdleFrame : Msg -> Model -> Model -> Bool
 isIdleFrame msg next before =
     case msg of
         Frame _ ->
-            if next.exec /= Nothing || not (cameraSettled next) || before.exec /= Nothing || not (cameraSettled before) then
+            if next.exec /= Nothing || next.glide /= Nothing || before.exec /= Nothing || before.glide /= Nothing || not (cameraSettled next) || not (cameraSettled before) then
                 False
 
             else if next.tutorial /= Nothing || before.tutorial /= Nothing || next.dialogue /= Nothing || before.dialogue /= Nothing then
@@ -4412,28 +4636,31 @@ tileCodeAt model cols rows col row =
 
         variant =
             String.fromInt (rockVariant c)
+
+        anchor =
+            stationVisualAnchor model
     in
     if not (Set.member (key c) model.known) then
         "0" ++ variant
 
-    else if onStation c then
-        "5" ++ String.fromInt (stationQuadrant c)
+    else if onStationAt anchor c then
+        "5" ++ String.fromInt (stationQuadrant anchor c)
 
     else if Set.member (key c) model.collected then
         "1" ++ variant
 
     else
-        tileCode (tileAtWithIndex model.corridorIndex model.seed c) ++ variant
+        tileCode (tileAtWithIndexAt anchor model.cleared model.corridorIndex model.seed c) ++ variant
 
 
-stationQuadrant : Coord -> Int
-stationQuadrant c =
+stationQuadrant : Coord -> Coord -> Int
+stationQuadrant anchor c =
     let
         bx =
-            modBy 2 (c.x - stationCoord.x)
+            modBy 2 (c.x - anchor.x)
 
         by =
-            modBy 2 (c.y - stationCoord.y)
+            modBy 2 (c.y - anchor.y)
     in
     bx + by * 2
 
