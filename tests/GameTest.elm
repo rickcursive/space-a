@@ -664,6 +664,32 @@ fogTests =
                             ]
                 in
                 Expect.equal 8 (List.length ring)
+        , test "scan reveals the diamond sized by scanner level" <|
+            \_ ->
+                let
+                    base =
+                        init 42
+
+                    moved =
+                        { base | ship = { x = 5, y = 0 }, known = Set.empty }
+
+                    countFor scanner =
+                        let
+                            m =
+                                submit { moved | queue = [ Scan ], upgrades = { noUpgrades | scanner = scanner } }
+
+                            revealed =
+                                Set.diff m.known moved.known
+
+                            ringAtLevel1 =
+                                Set.diff (submit { moved | queue = [ Scan ] }).known moved.known
+                        in
+                        ( Set.size revealed
+                        , Set.member ( 5, -1 ) ringAtLevel1 && Set.member ( 4, 0 ) ringAtLevel1 && Set.member ( 6, 1 ) ringAtLevel1
+                        , Set.member ( 5, 0 ) revealed == False && Set.member ( 5, -3 ) revealed == (scanner >= 1) && Set.member ( 5, -5 ) revealed == (scanner == 3)
+                        )
+                in
+                Expect.equal [ ( 12, True, True ), ( 24, True, True ), ( 40, True, True ), ( 60, True, True ) ] (List.map countFor [ 0, 1, 2, 3 ])
         , test "scanned tiles stay visible when the ship leaves" <|
             \_ ->
                 let
@@ -1277,7 +1303,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0 } }
+                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0, scanner = 0 } }
 
                     after =
                         buy "upgrade:fuel-tank" maxed
@@ -1293,7 +1319,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 0, oxygenTank = 5, actionSlots = 0 } }
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 5, actionSlots = 0, scanner = 0 } }
                 in
                 Expect.equal ( 18, False ) ( tankOxygen maxed, canBuyUpgrade OxygenTank maxed )
         , test "action slots raise the turn limit to 5 and then 6" <|
@@ -1314,7 +1340,10 @@ upgradeTests =
                     )
         , test "prices double per level: 3, 6, 12, 24, 48" <|
             \_ ->
-                Expect.equal [ 3, 6, 12, 24, 48 ] (List.map upgradeCost [ 0, 1, 2, 3, 4 ])
+                Expect.equal [ 3, 6, 12, 24, 48 ] (List.map (upgradeCost FuelTank) [ 0, 1, 2, 3, 4 ])
+        , test "scanner prices are 5, 15 and 40" <|
+            \_ ->
+                Expect.equal [ 5, 15, 40 ] (List.map (upgradeCost Scanner) [ 0, 1, 2 ])
         , test "buying a level deducts its price and raises the level" <|
             \_ ->
                 let
@@ -1339,7 +1368,7 @@ upgradeTests =
                         rowsOf poor
                 in
                 Expect.equal ( True, poor, True )
-                    ( after == poor, poor, List.length rows == 3 && List.all (\r -> r.enabled == False) rows )
+                    ( after == poor, poor, List.length rows == 4 && List.all (\r -> r.enabled == False) rows )
         , test "buying is disabled away from the station" <|
             \_ ->
                 let
@@ -1395,7 +1424,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2 } }
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2, scanner = 0 } }
 
                     row =
                         rowById "upgrade:action-slots" (rowsOf maxed)
@@ -1406,7 +1435,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2 } }
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2, scanner = 0 } }
 
                     row =
                         rowById "upgrade:action-slots" (rowsOf maxed)
@@ -1422,12 +1451,52 @@ upgradeTests =
                         rowById "upgrade:fuel-tank" (rowsOf after)
                 in
                 Expect.equal ( Just ( 1, ( 6, 197 ) ) ) (Maybe.map (\r -> ( r.level, ( r.cost, after.parts ) )) row)
+        , test "scanner row shows its starting level and price" <|
+            \_ ->
+                let
+                    row =
+                        rowById "upgrade:scanner" (rowsOf docked)
+                in
+                Expect.equal ( Just ( 1, ( 4, ( 5, "+1 RADIUS" ) ) ) )
+                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, ( r.cost, r.effect ) ) )) row)
+        , test "buying scanner levels deducts 5, 15 and 40 and then stops" <|
+            \_ ->
+                let
+                    once =
+                        buy "upgrade:scanner" docked
+
+                    twice =
+                        buy "upgrade:scanner" once
+
+                    thrice =
+                        buy "upgrade:scanner" twice
+
+                    row =
+                        rowById "upgrade:scanner" (rowsOf thrice)
+                in
+                Expect.equal
+                    ( ( ( 1, 195 ), ( 2, 180 ), ( 3, 140 ) )
+                    , Just ( 4, ( 4, ( 0, False ) ) )
+                    )
+                    ( ( ( once.upgrades.scanner, once.parts ), ( twice.upgrades.scanner, twice.parts ), ( thrice.upgrades.scanner, thrice.parts ) )
+                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, ( r.cost, r.enabled ) ) )) row
+                    )
+        , test "scanner buy is disabled without enough parts" <|
+            \_ ->
+                let
+                    poor =
+                        { docked | parts = 4 }
+
+                    after =
+                        buy "upgrade:scanner" poor
+                in
+                Expect.equal ( True, False ) ( after == poor, canBuyUpgrade Scanner poor )
         , test "upgraded maximum fuel is used by refuel and docking uses upgraded oxygen" <|
             \_ ->
                 let
                     upgraded =
                         { docked
-                            | upgrades = { fuelTank = 1, oxygenTank = 1, actionSlots = 0 }
+                            | upgrades = { fuelTank = 1, oxygenTank = 1, actionSlots = 0, scanner = 0 }
                             , fuel = 5
                             , oxygen = 2
                             , parts = 10
@@ -1450,14 +1519,14 @@ upgradeTests =
             \_ ->
                 let
                     upgraded =
-                        { docked | upgrades = { fuelTank = 1, oxygenTank = 0, actionSlots = 0 }, fuel = 46 }
+                        { docked | upgrades = { fuelTank = 1, oxygenTank = 0, actionSlots = 0, scanner = 0 }, fuel = 46 }
                 in
                 Expect.equal False (canRefuel upgraded)
         , test "HUD reports upgraded maxima and action limit" <|
             \_ ->
                 let
                     upgraded =
-                        { docked | upgrades = { fuelTank = 2, oxygenTank = 1, actionSlots = 2 } }
+                        { docked | upgrades = { fuelTank = 2, oxygenTank = 1, actionSlots = 2, scanner = 0 } }
 
                     hud =
                         (drawView upgraded).frame.hud
@@ -1468,7 +1537,7 @@ upgradeTests =
                 let
                     upgraded =
                         { docked
-                            | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1 }
+                            | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1, scanner = 0 }
                             , screen = ScreenPlaying
                             , interactive = True
                         }
@@ -1536,7 +1605,7 @@ upgradeTests =
                       , Maybe.map (\l -> l.box.w <= view.world.width) layout == Just True
                       )
                     , ( Maybe.map (\l -> List.all inBounds l.buttons && rowsInside l) layout == Just True
-                      , Maybe.map (\l -> List.length l.buttons == 6) layout == Just True
+                      , Maybe.map (\l -> List.length l.buttons == 7) layout == Just True
                       )
                     )
         , test "station layout keeps buy and footer buttons tappable at a short window" <|
@@ -1562,7 +1631,7 @@ upgradeTests =
                 in
                 Expect.equal
                     ( True, True, True )
-                    ( List.length buyButtons == 3 && List.all (\b -> b.h >= 9 && inBounds b) buyButtons
+                    ( List.length buyButtons == 4 && List.all (\b -> b.h >= 9 && inBounds b) buyButtons
                     , List.length footerButtons == 3 && List.all (\b -> b.h >= 9 && inBounds b) footerButtons
                     , List.all (\b -> List.all (\o -> b.id == o.id || not (overlaps b o)) buttons) buttons
                     )
@@ -1648,7 +1717,7 @@ upgradeTests =
                     ( ( allSame labelsX, allSame levelsX )
                     , ( allSame effectsX
                       , ( allSame buyXs
-                        , List.length labelsX == 3 && gapOk labelsX levelsX && gapOk levelsX effectsX
+                        , List.length labelsX == 4 && gapOk labelsX levelsX && gapOk levelsX effectsX
                         )
                       )
                     )
@@ -1706,7 +1775,7 @@ upgradeTests =
                 Expect.equal
                     ( ScreenStation, True, True )
                     ( resized.screen
-                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 6) layout == Just True
+                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 7) layout == Just True
                     , Maybe.map (\l -> List.all (\b -> b.h >= 9) l.buttons) layout == Just True
                     )
         ]
@@ -5228,7 +5297,7 @@ persistenceTests =
                 , oxygen = 4
                 , parts = 7
                 , turn = 3
-                , upgrades = { fuelTank = 1, oxygenTank = 2, actionSlots = 0 }
+                , upgrades = { fuelTank = 1, oxygenTank = 2, actionSlots = 0, scanner = 2 }
             }
 
         roundTrip saved =
@@ -5298,6 +5367,18 @@ persistenceTests =
                     , decodeSave wrongVersion
                     , decodeSave "{}"
                     ]
+        , test "a pre-scanner save decodes with the scanner at its starting level" <|
+            \_ ->
+                let
+                    legacy =
+                        payloadOf finishedTurn
+                            |> String.replace ",\"scanner\":0" ""
+
+                    decoded =
+                        decodeSave legacy
+                in
+                Expect.equal ( True, False, Just 0 )
+                    ( decoded /= Nothing, String.contains "scanner" legacy, Maybe.map (.upgrades >> .scanner) decoded )
         , test "snapshot is Nothing on title, help and result screens and while executing" <|
             \_ ->
                 let

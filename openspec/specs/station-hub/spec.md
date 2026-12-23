@@ -22,11 +22,11 @@ Every run SHALL start with zero salvage parts. Entering a fuel or oxygen salvage
 - **THEN** oxygen increases by 2 and salvage parts increase by 1
 
 ### Requirement: Station screen on docking
-When a turn's execution finishes with the ship on any tile of the station footprint and the run not lost, the game SHALL show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), three upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays, so a move between two station tiles always re-opens the station screen after that turn's tick.
+When a turn's execution finishes with the ship on any tile of the station footprint and the run not lost, the game SHALL show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays, so a move between two station tiles always re-opens the station screen after that turn's tick.
 
 #### Scenario: Docking opens the station screen
 - **WHEN** a turn's tick phase completes with the ship on any tile of the station footprint
-- **THEN** the station screen is shown with the title `STATION`, the stat strip, the fuel tank, oxygen tank and action slots upgrade rows, and the `REFUEL`, `UNDOCK` and `END RUN` buttons
+- **THEN** the station screen is shown with the title `STATION`, the stat strip, the fuel tank, oxygen tank, action slots and scanner upgrade rows, and the `REFUEL`, `UNDOCK` and `END RUN` buttons
 
 #### Scenario: Each station tile triggers docking
 - **WHEN** the ship moves onto any of the four station footprint tiles
@@ -131,6 +131,10 @@ The station screen SHALL show one row per upgrade track with the track name, its
 - **WHEN** the station screen is shown with the fuel tank at level 1 and 10 salvage parts
 - **THEN** the fuel tank row shows level `1/5`, the next effect `+4 FUEL`, and an enabled buy button priced at 6 parts
 
+#### Scenario: Scanner row shows its own level and price
+- **WHEN** the station screen is shown with the scanner at its starting level and 6 salvage parts
+- **THEN** the scanner row shows level `1/4`, the next effect for one more radius, and an enabled buy button priced at 5 parts
+
 #### Scenario: Upgrade row disables when unaffordable
 - **WHEN** the station screen is shown with 2 salvage parts
 - **THEN** every upgrade row's buy button is disabled at its next price
@@ -138,6 +142,10 @@ The station screen SHALL show one row per upgrade track with the track name, its
 #### Scenario: Upgrade row shows maximum level
 - **WHEN** the action slots track has both levels and the station screen is shown
 - **THEN** the action slots row shows `2/2` and its buy button is disabled
+
+#### Scenario: Scanner row shows maximum level
+- **WHEN** the scanner is at level 4 and the station screen is shown
+- **THEN** the scanner row shows `4/4` and its buy button is disabled
 
 #### Scenario: Buying from the station screen updates the row
 - **WHEN** the player activates an enabled upgrade buy button
