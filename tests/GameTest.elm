@@ -27,6 +27,7 @@ suite =
         , stationTests
         , upgradeTests
         , tutorialTests
+        , persistenceTests
         ]
 
 
@@ -4974,3 +4975,378 @@ findDetour =
 
         Nothing ->
             { seed = 37, d = { x = 999, y = 999 }, left = { x = 0, y = 0 }, right = { x = 998, y = 999 } }
+
+
+persistenceTests : Test
+persistenceTests =
+    let
+        base =
+            init 42
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        finishedTurn =
+            runUntilExecEnd (stepMsg Submit { base | queue = [ East ] })
+
+        midTurn =
+            stepFrame 16 (stepMsg Submit { base | queue = [ East ] })
+
+        lostRun =
+            runUntilExecEnd (stepMsg Submit { base | oxygen = 1, queue = [ North ] })
+
+        tutorialRun =
+            { base
+                | turn = 2
+                , fuel = 41
+                , ship = { x = 1, y = 0 }
+                , known = Set.insert ( 1, 0 ) base.known
+                , tutorial =
+                    Just
+                        { initialTutorial
+                            | step = TutorialScanSlot
+                            , queueShown = True
+                            , oxygenShown = True
+                            , fuelShown = True
+                        }
+            }
+
+        dockedRun =
+            { base
+                | ship = stationCoord
+                , screen = ScreenStation
+                , fuel = 20
+                , oxygen = 4
+                , parts = 7
+                , turn = 3
+                , upgrades = { fuelTank = 1, oxygenTank = 2, actionSlots = 0 }
+            }
+
+        roundTrip saved =
+            Maybe.andThen decodeSave (Maybe.map encodeSave saved)
+
+        durableFields m =
+            ( ( ( m.seed, m.turn, m.ship ), ( m.heading, m.fuel, m.oxygen ) )
+            , ( m.parts, m.upgrades, ( m.known, m.collected ) )
+            , ( m.status, m.endReason, m.screen )
+            )
+
+        titleLabels m =
+            (drawView m).frame.screen
+                |> Maybe.map (\s -> List.map .label s.buttons)
+
+        payloadOf m =
+            Maybe.map encodeSave (snapshot m) |> Maybe.withDefault ""
+
+        savedModel m =
+            { initialModel | saved = snapshot m }
+    in
+    describe "state persistence"
+        [ test "a playing run round-trips through encode/decode" <|
+            \_ ->
+                let
+                    saved =
+                        snapshot finishedTurn
+                in
+                Expect.equal ( True, True ) ( saved /= Nothing, roundTrip saved == saved )
+        , test "a station run round-trips with upgrades, parts and screen" <|
+            \_ ->
+                let
+                    saved =
+                        snapshot dockedRun
+                in
+                Expect.equal ( True, True ) ( saved /= Nothing, roundTrip saved == saved )
+        , test "a mid-tutorial run round-trips its step and shown flags" <|
+            \_ ->
+                let
+                    saved =
+                        snapshot tutorialRun
+                in
+                Expect.equal ( True, True ) ( saved /= Nothing, roundTrip saved == saved )
+        , test "a seed-only run round-trips with turn 0" <|
+            \_ ->
+                let
+                    saved =
+                        snapshot base
+
+                    decoded =
+                        roundTrip saved
+                in
+                Expect.equal [ True, True, True, True ]
+                    [ saved /= Nothing, decoded == saved, Maybe.map .turn decoded == Just 0, Maybe.map .seed decoded == Just 42 ]
+        , test "malformed, missing-field, wrong-version and empty saves decode to Nothing" <|
+            \_ ->
+                let
+                    valid =
+                        payloadOf finishedTurn
+
+                    wrongVersion =
+                        String.replace "\"version\":1" "\"version\":2" valid
+                in
+                Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
+                    [ decodeSave ""
+                    , decodeSave "not json"
+                    , decodeSave wrongVersion
+                    , decodeSave "{}"
+                    ]
+        , test "snapshot is Nothing on title, help and result screens and while executing" <|
+            \_ ->
+                let
+                    help =
+                        stepMsg (ScreenAction "how-to-play") initialModel
+                in
+                Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
+                    [ snapshot initialModel
+                    , snapshot help
+                    , snapshot lostRun
+                    , snapshot midTurn
+                    ]
+        , test "restoring a snapshot reproduces the durable fields and the world tiles" <|
+            \_ ->
+                let
+                    moved =
+                        runUntilExecEnd (stepMsg Submit { base | ship = { x = -1, y = 0 }, queue = [ East, East ] })
+
+                    snapped =
+                        snapshot moved
+
+                    restored =
+                        Maybe.map (\s -> restoreRun s base) snapped
+
+                    tiled m =
+                        (drawView { m | camera = m.ship, camPos = { x = toFloat m.ship.x, y = toFloat m.ship.y } }).world.tiles
+                in
+                Expect.equal ( True, True, True )
+                    ( snapped /= Nothing
+                    , Maybe.map durableFields restored == Just (durableFields moved)
+                    , Maybe.map tiled restored == Just (tiled moved)
+                    )
+        , test "restore keeps the current viewport but resets debug" <|
+            \_ ->
+                let
+                    restored =
+                        restoreRun (Maybe.withDefault (seedOnly 42) (snapshot finishedTurn)) { base | debug = True, viewport = { width = 800, height = 600 } }
+                in
+                Expect.equal ( False, { width = 800, height = 600 } )
+                    ( restored.debug, restored.viewport )
+        , test "the debug overlay is not part of the save" <|
+            \_ ->
+                let
+                    debugged =
+                        { finishedTurn | debug = True }
+
+                    restored =
+                        snapshot debugged
+                            |> Maybe.map (\s -> restoreRun s base)
+                in
+                Expect.equal ( True, Just False )
+                    ( snapshot debugged == snapshot finishedTurn, Maybe.map .debug restored )
+        , test "title shows Continue only with a save" <|
+            \_ ->
+                Expect.equal ( Just [ "Start", "How to play" ], Just [ "Start", "Continue", "How to play" ] )
+                    ( titleLabels initialModel, titleLabels (savedModel finishedTurn) )
+        , test "StateLoaded populates the save and an empty string clears it" <|
+            \_ ->
+                let
+                    withSave =
+                        stepMsg (StateLoaded (payloadOf finishedTurn)) initialModel
+
+                    empty =
+                        stepMsg (StateLoaded "") initialModel
+                in
+                Expect.equal ( True, Just [ "Start", "How to play" ] )
+                    ( withSave.saved /= Nothing, titleLabels empty )
+        , test "Continue resumes a saved playing run" <|
+            \_ ->
+                let
+                    resumed =
+                        stepMsg (ScreenAction "continue") (savedModel finishedTurn)
+                in
+                Expect.equal ( ScreenPlaying, durableFields finishedTurn, True )
+                    ( resumed.screen, durableFields resumed, resumed.saved /= Nothing )
+        , test "Continue resumes a saved station run with working refuel and undock" <|
+            \_ ->
+                let
+                    resumed =
+                        stepMsg (ScreenAction "continue") (savedModel dockedRun)
+
+                    refueled =
+                        stepMsg (ScreenAction "refuel") resumed
+
+                    undocked =
+                        stepMsg (ScreenAction "undock") resumed
+                in
+                Expect.equal ( ScreenStation, tankFuel dockedRun, ( dockedRun.parts - refuelCost, ScreenPlaying ) )
+                    ( resumed.screen, refueled.fuel, ( refueled.parts, undocked.screen ) )
+        , test "Continue resumes a mid-tutorial run at its saved step and flags" <|
+            \_ ->
+                let
+                    resumed =
+                        stepMsg (ScreenAction "continue") (savedModel tutorialRun)
+
+                    flags m =
+                        Maybe.map (\t -> ( t.step, ( t.queueShown, t.oxygenShown, t.fuelShown ), ( t.submitShown, t.scanShown, t.scanQueued ) )) m.tutorial
+                in
+                Expect.equal
+                    ( Just ( TutorialScanSlot, ( True, True, True ), ( False, False, False ) ), True )
+                    ( flags resumed, (drawView resumed).frame.tutorial /= Nothing )
+        , test "a seed-only save resumes the intro dialogue and tutorial" <|
+            \_ ->
+                let
+                    resumed =
+                        stepMsg (ScreenAction "continue") (savedModel base)
+                in
+                Expect.equal [ True, True, True ]
+                    [ resumed.screen == ScreenPlaying
+                    , resumed.seed == 42
+                    , resumed.dialogue /= Nothing && resumed.turn == 0
+                    ]
+        , test "a resolved turn persists its snapshot, a lost run persists an empty payload" <|
+            \_ ->
+                let
+                    lostPayload =
+                        persistValue (Frame 16) (stepMsg Submit { base | oxygen = 1, queue = [ North ] }) lostRun
+
+                    turnPayload =
+                        persistValue (Frame 16) midTurn finishedTurn
+
+                    decoded =
+                        Maybe.andThen decodeSave turnPayload
+                in
+                Expect.equal [ True, True, True ]
+                    [ lostPayload == Just ""
+                    , decoded /= Nothing
+                    , decoded |> Maybe.map (\s -> s.turn == 1 && s.ship == finishedTurn.ship) |> Maybe.withDefault False
+                    ]
+        , test "Frame updates never persist (mid-turn and idle)" <|
+            \_ ->
+                Expect.equal [ True, True ]
+                    [ persistValue (Frame 16) { base | queue = [ East ] } (stepMsg Submit { base | queue = [ East ] }) == Nothing
+                    , persistValue (Frame 16) base (stepFrame 16 base) == Nothing
+                    ]
+        , test "station actions persist only when they change the run" <|
+            \_ ->
+                let
+                    refueled =
+                        stepMsg (ScreenAction "refuel") dockedRun
+
+                    bought =
+                        stepMsg (ScreenAction "upgrade:fuel-tank") dockedRun
+
+                    undocked =
+                        stepMsg (ScreenAction "undock") dockedRun
+
+                    ended =
+                        stepMsg (ScreenAction "end-run") dockedRun
+
+                    disabledRefuelModel =
+                        { dockedRun | fuel = tankFuel dockedRun }
+
+                    disabledRefuel =
+                        stepMsg (ScreenAction "refuel") disabledRefuelModel
+
+                    poorModel =
+                        { dockedRun | parts = 0 }
+
+                    poor =
+                        stepMsg (ScreenAction "upgrade:fuel-tank") poorModel
+
+                    endOutside =
+                        stepMsg (ScreenAction "end-run") base
+
+                    undockOutside =
+                        stepMsg (ScreenAction "undock") base
+
+                    refuelOutside =
+                        stepMsg (ScreenAction "refuel") base
+                in
+                Expect.equal [ True, True, True, True, True, True, True, True, True ]
+                    [ persistValue (ScreenAction "refuel") dockedRun refueled /= Nothing
+                    , persistValue (ScreenAction "refuel") disabledRefuelModel disabledRefuel == Nothing
+                    , persistValue (ScreenAction "upgrade:fuel-tank") dockedRun bought /= Nothing
+                    , persistValue (ScreenAction "upgrade:fuel-tank") poorModel poor == Nothing
+                    , persistValue (ScreenAction "undock") dockedRun undocked /= Nothing
+                    , persistValue (ScreenAction "end-run") dockedRun ended == Just ""
+                    , persistValue (ScreenAction "end-run") base endOutside == Nothing
+                    , persistValue (ScreenAction "undock") base undockOutside == Nothing
+                    , persistValue (ScreenAction "refuel") base refuelOutside == Nothing
+                    ]
+        , test "a new run writes its seed and title/end-run/start clear the save" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg (SeedReceived 7) initialModel
+
+                    titled =
+                        stepMsg (ScreenAction "title") { finishedTurn | screen = ScreenResult, saved = snapshot finishedTurn }
+
+                    ended =
+                        stepMsg (ScreenAction "end-run") { dockedRun | saved = snapshot finishedTurn }
+
+                    startFrom =
+                        stepMsg (ScreenAction "start") (savedModel finishedTurn)
+
+                    playAgainFrom =
+                        stepMsg (ScreenAction "play-again") { base | screen = ScreenResult, saved = snapshot finishedTurn }
+                in
+                Expect.equal [ True, True, True, True, True ]
+                    [ started.saved /= Nothing
+                    , decodeSave (payloadOf started) |> Maybe.map (\s -> s.seed == 7 && s.turn == 0) |> Maybe.withDefault False
+                    , titled.saved == Nothing && titled.screen == ScreenTitle
+                    , ended.saved == Nothing && ended.screen == ScreenResult
+                    , startFrom.saved == Nothing && playAgainFrom.saved == Nothing
+                    ]
+        , test "reloading with a seed-only save shows Continue on the title" <|
+            \_ ->
+                let
+                    started =
+                        stepMsg (SeedReceived 7) initialModel
+
+                    reloaded =
+                        stepMsg (StateLoaded (payloadOf started)) initialModel
+                in
+                Expect.equal ( Just [ "Start", "Continue", "How to play" ], ScreenTitle )
+                    ( titleLabels reloaded, reloaded.screen )
+        , test "reloading with a finished-turn save shows Continue and resumes the run" <|
+            \_ ->
+                let
+                    reloaded =
+                        stepMsg (StateLoaded (payloadOf finishedTurn)) initialModel
+
+                    resumed =
+                        stepMsg (ScreenAction "continue") reloaded
+                in
+                Expect.equal
+                    ( Just [ "Start", "Continue", "How to play" ], ScreenTitle, ( ScreenPlaying, durableFields finishedTurn ) )
+                    ( titleLabels reloaded, reloaded.screen, ( resumed.screen, durableFields resumed ) )
+        , test "a corrupt or wrong-version save loaded from storage leaves the title without Continue" <|
+            \_ ->
+                let
+                    wrongVersion =
+                        String.replace "\"version\":1" "\"version\":2" (payloadOf finishedTurn)
+
+                    malformed =
+                        stepMsg (StateLoaded "not json") initialModel
+
+                    incompatible =
+                        stepMsg (StateLoaded wrongVersion) initialModel
+                in
+                Expect.all
+                    [ \_ -> Expect.equal True (malformed.saved == Nothing)
+                    , \_ -> Expect.equal True (incompatible.saved == Nothing)
+                    , \_ -> Expect.equal (Just [ "Start", "How to play" ]) (titleLabels malformed)
+                    , \_ -> Expect.equal (Just [ "Start", "How to play" ]) (titleLabels incompatible)
+                    ]
+                    ()
+        ]

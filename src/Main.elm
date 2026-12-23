@@ -2,6 +2,8 @@ port module Main exposing (..)
 
 import Bitwise
 import Dict exposing (Dict)
+import Json.Decode as JD
+import Json.Encode as E
 import Set exposing (Set)
 
 
@@ -39,6 +41,15 @@ port requestSeed : () -> Cmd msg
 
 
 port seedReceived : (Int -> msg) -> Sub msg
+
+
+port saveState : String -> Cmd msg
+
+
+port loadState : () -> Cmd msg
+
+
+port stateLoaded : (String -> msg) -> Sub msg
 
 
 type alias TilePos =
@@ -890,6 +901,7 @@ type alias Model =
     , corridorIndex : Dict ( Int, Int ) Int
     , debug : Bool
     , tutorial : Maybe TutorialState
+    , saved : Maybe SavedRun
     }
 
 
@@ -2177,6 +2189,7 @@ init seed =
     , corridorIndex = corridorIndexFrom path
     , debug = False
     , tutorial = Nothing
+    , saved = Nothing
     }
 
 
@@ -2204,6 +2217,646 @@ startRun seed model =
         , prevFrame = model.prevFrame
         , debug = model.debug
     }
+
+
+-- PERSISTENCE
+
+
+type alias SavedTutorial =
+    { step : Tutorial
+    , queueShown : Bool
+    , oxygenShown : Bool
+    , fuelShown : Bool
+    , submitShown : Bool
+    , scanShown : Bool
+    , scanQueued : Bool
+    }
+
+
+type alias SavedRun =
+    { seed : Seed
+    , turn : Int
+    , ship : Coord
+    , heading : Dir
+    , fuel : Int
+    , oxygen : Int
+    , parts : Int
+    , upgrades : Upgrades
+    , known : Set ( Int, Int )
+    , collected : Set ( Int, Int )
+    , status : Status
+    , endReason : RunEnd
+    , screen : Screen
+    , tutorial : Maybe SavedTutorial
+    }
+
+
+saveVersion : Int
+saveVersion =
+    1
+
+
+seedOnly : Seed -> SavedRun
+seedOnly seed =
+    let
+        base =
+            init seed
+    in
+    { seed = seed
+    , turn = 0
+    , ship = base.ship
+    , heading = base.heading
+    , fuel = base.fuel
+    , oxygen = base.oxygen
+    , parts = base.parts
+    , upgrades = base.upgrades
+    , known = base.known
+    , collected = base.collected
+    , status = base.status
+    , endReason = base.endReason
+    , screen = ScreenPlaying
+    , tutorial = Nothing
+    }
+
+
+saveTutorial : TutorialState -> SavedTutorial
+saveTutorial state =
+    { step = state.step
+    , queueShown = state.queueShown
+    , oxygenShown = state.oxygenShown
+    , fuelShown = state.fuelShown
+    , submitShown = state.submitShown
+    , scanShown = state.scanShown
+    , scanQueued = state.scanQueued
+    }
+
+
+restoreTutorial : SavedTutorial -> TutorialState
+restoreTutorial saved =
+    { step = saved.step
+    , elapsed = 0
+    , scanQueued = saved.scanQueued
+    , queueShown = saved.queueShown
+    , oxygenShown = saved.oxygenShown
+    , fuelShown = saved.fuelShown
+    , submitShown = saved.submitShown
+    , scanShown = saved.scanShown
+    , cue = Nothing
+    }
+
+
+snapshot : Model -> Maybe SavedRun
+snapshot model =
+    if executing model then
+        Nothing
+
+    else
+        case model.screen of
+            ScreenTitle ->
+                Nothing
+
+            ScreenHelp ->
+                Nothing
+
+            ScreenResult ->
+                Nothing
+
+            _ ->
+                if model.turn == 0 then
+                    Just (seedOnly model.seed)
+
+                else
+                    Just
+                        { seed = model.seed
+                        , turn = model.turn
+                        , ship = model.ship
+                        , heading = model.heading
+                        , fuel = model.fuel
+                        , oxygen = model.oxygen
+                        , parts = model.parts
+                        , upgrades = model.upgrades
+                        , known = model.known
+                        , collected = model.collected
+                        , status = model.status
+                        , endReason = model.endReason
+                        , screen = model.screen
+                        , tutorial = Maybe.map saveTutorial model.tutorial
+                        }
+
+
+restoreRun : SavedRun -> Model -> Model
+restoreRun saved current =
+    if saved.turn == 0 then
+        let
+            started =
+                startRun saved.seed current
+        in
+        { started | debug = False }
+    else
+        let
+            base =
+                init saved.seed
+        in
+        { base
+            | turn = saved.turn
+            , ship = saved.ship
+            , heading = saved.heading
+            , fuel = saved.fuel
+            , oxygen = saved.oxygen
+            , parts = saved.parts
+            , upgrades = saved.upgrades
+            , known = saved.known
+            , collected = saved.collected
+            , status = saved.status
+            , endReason = saved.endReason
+            , screen = saved.screen
+            , interactive = saved.screen == ScreenPlaying
+            , tutorial = Maybe.map restoreTutorial saved.tutorial
+            , camera = saved.ship
+            , camPos = { x = toFloat saved.ship.x, y = toFloat saved.ship.y }
+            , camVel = { x = 0, y = 0 }
+            , viewport = current.viewport
+            , prevFrame = current.prevFrame
+            , debug = False
+            }
+
+
+encodeSave : SavedRun -> String
+encodeSave saved =
+    if saved.turn == 0 && saved.screen == ScreenPlaying then
+        E.encode 0
+            (E.object
+                [ ( "version", E.int saveVersion )
+                , ( "seed", E.int saved.seed )
+                , ( "turn", E.int 0 )
+                ]
+            )
+
+    else
+        E.encode 0
+            (E.object
+                [ ( "version", E.int saveVersion )
+                , ( "seed", E.int saved.seed )
+                , ( "turn", E.int saved.turn )
+                , ( "ship", coordEncoder saved.ship )
+                , ( "heading", E.string (headingName saved.heading) )
+                , ( "fuel", E.int saved.fuel )
+                , ( "oxygen", E.int saved.oxygen )
+                , ( "parts", E.int saved.parts )
+                , ( "upgrades", upgradesEncoder saved.upgrades )
+                , ( "known", coordsEncoder saved.known )
+                , ( "collected", coordsEncoder saved.collected )
+                , ( "status", E.string (statusName saved.status) )
+                , ( "endReason", E.string (endReasonName saved.endReason) )
+                , ( "screen", E.string (screenName saved.screen) )
+                , ( "tutorial", tutorialEncoder saved.tutorial )
+                ]
+            )
+
+
+coordEncoder : Coord -> E.Value
+coordEncoder c =
+    E.list E.int [ c.x, c.y ]
+
+
+coordsEncoder : Set ( Int, Int ) -> E.Value
+coordsEncoder coords =
+    coords
+        |> Set.toList
+        |> List.map (\( x, y ) -> E.list E.int [ x, y ])
+        |> E.list identity
+
+
+upgradesEncoder : Upgrades -> E.Value
+upgradesEncoder upgrades =
+    E.object
+        [ ( "fuelTank", E.int upgrades.fuelTank )
+        , ( "oxygenTank", E.int upgrades.oxygenTank )
+        , ( "actionSlots", E.int upgrades.actionSlots )
+        ]
+
+
+tutorialEncoder : Maybe SavedTutorial -> E.Value
+tutorialEncoder saved =
+    case saved of
+        Nothing ->
+            E.null
+
+        Just t ->
+            E.object
+                [ ( "step", E.string (tutorialStepName t.step) )
+                , ( "queueShown", E.bool t.queueShown )
+                , ( "oxygenShown", E.bool t.oxygenShown )
+                , ( "fuelShown", E.bool t.fuelShown )
+                , ( "submitShown", E.bool t.submitShown )
+                , ( "scanShown", E.bool t.scanShown )
+                , ( "scanQueued", E.bool t.scanQueued )
+                ]
+
+
+statusName : Status -> String
+statusName status =
+    case status of
+        Playing ->
+            "playing"
+
+        Lost ->
+            "lost"
+
+
+endReasonName : RunEnd -> String
+endReasonName reason =
+    case reason of
+        RunLost ->
+            "run-lost"
+
+        RunEnded ->
+            "run-ended"
+
+
+screenName : Screen -> String
+screenName screen =
+    case screen of
+        ScreenPlaying ->
+            "playing"
+
+        ScreenStation ->
+            "station"
+
+        _ ->
+            "playing"
+
+
+decodeSave : String -> Maybe SavedRun
+decodeSave raw =
+    if String.isEmpty raw then
+        Nothing
+
+    else
+        JD.decodeString saveDecoder raw
+            |> Result.toMaybe
+
+
+saveDecoder : JD.Decoder SavedRun
+saveDecoder =
+    JD.field "version" JD.int
+        |> JD.andThen
+            (\version ->
+                if version /= saveVersion then
+                    JD.fail "unsupported save version"
+
+                else
+                    JD.field "seed" JD.int
+                        |> JD.andThen
+                            (\seed ->
+                                JD.field "turn" JD.int
+                                    |> JD.andThen
+                                        (\turn ->
+                                            if turn == 0 then
+                                                JD.succeed (seedOnly seed)
+
+                                            else
+                                                fullSaveDecoder seed turn
+                                        )
+                            )
+            )
+
+
+fullSaveDecoder : Seed -> Int -> JD.Decoder SavedRun
+fullSaveDecoder seed turn =
+    JD.field "ship" coordDecoder
+        |> JD.andThen
+            (\ship ->
+                JD.field "heading" headingDecoder
+                    |> JD.andThen
+                        (\heading ->
+                            JD.field "fuel" JD.int
+                                |> JD.andThen
+                                    (\fuel ->
+                                        JD.field "oxygen" JD.int
+                                            |> JD.andThen
+                                                (\oxygen ->
+                                                    JD.field "parts" JD.int
+                                                        |> JD.andThen
+                                                            (\parts ->
+                                                                JD.field "upgrades" upgradesDecoder
+                                                                    |> JD.andThen
+                                                                        (\upgrades ->
+                                                                            JD.field "known" coordsDecoder
+                                                                                |> JD.andThen
+                                                                                    (\known ->
+                                                                                        JD.field "collected" coordsDecoder
+                                                                                            |> JD.andThen
+                                                                                                (\collected ->
+                                                                                                    JD.field "status" statusDecoder
+                                                                                                        |> JD.andThen
+                                                                                                            (\status ->
+                                                                                                                JD.field "endReason" endReasonDecoder
+                                                                                                                    |> JD.andThen
+                                                                                                                        (\endReason ->
+                                                                                                                            JD.field "screen" screenDecoder
+                                                                                                                                |> JD.andThen
+                                                                                                                                    (\screen ->
+                                                                                                                                        JD.field "tutorial" (JD.nullable tutorialDecoder)
+                                                                                                                                            |> JD.map
+                                                                                                                                                (\tutorial ->
+                                                                                                                                                    { seed = seed
+                                                                                                                                                    , turn = turn
+                                                                                                                                                    , ship = ship
+                                                                                                                                                    , heading = heading
+                                                                                                                                                    , fuel = fuel
+                                                                                                                                                    , oxygen = oxygen
+                                                                                                                                                    , parts = parts
+                                                                                                                                                    , upgrades = upgrades
+                                                                                                                                                    , known = known
+                                                                                                                                                    , collected = collected
+                                                                                                                                                    , status = status
+                                                                                                                                                    , endReason = endReason
+                                                                                                                                                    , screen = screen
+                                                                                                                                                    , tutorial = tutorial
+                                                                                                                                                    }
+                                                                                                                                                )
+                                                                                                                                    )
+                                                                                                                        )
+                                                                                                            )
+                                                                                                )
+                                                                                    )
+                                                                        )
+                                                            )
+                                                )
+                                    )
+                        )
+            )
+
+
+
+coordDecoder : JD.Decoder Coord
+coordDecoder =
+    JD.map2 Coord
+        (JD.index 0 JD.int)
+        (JD.index 1 JD.int)
+
+
+coordsDecoder : JD.Decoder (Set ( Int, Int ))
+coordsDecoder =
+    JD.map
+        (List.foldl (\( x, y ) -> Set.insert ( x, y )) Set.empty)
+        (JD.list (JD.map2 Tuple.pair (JD.index 0 JD.int) (JD.index 1 JD.int)))
+
+
+headingDecoder : JD.Decoder Dir
+headingDecoder =
+    JD.string
+        |> JD.andThen
+            (\s ->
+                case s of
+                    "N" ->
+                        JD.succeed DN
+
+                    "E" ->
+                        JD.succeed DE
+
+                    "S" ->
+                        JD.succeed DS
+
+                    "W" ->
+                        JD.succeed DW
+
+                    _ ->
+                        JD.fail "unknown heading"
+            )
+
+
+upgradesDecoder : JD.Decoder Upgrades
+upgradesDecoder =
+    JD.map3 Upgrades
+        (JD.field "fuelTank" JD.int)
+        (JD.field "oxygenTank" JD.int)
+        (JD.field "actionSlots" JD.int)
+
+
+statusDecoder : JD.Decoder Status
+statusDecoder =
+    JD.string
+        |> JD.andThen
+            (\s ->
+                case s of
+                    "playing" ->
+                        JD.succeed Playing
+
+                    "lost" ->
+                        JD.succeed Lost
+
+                    _ ->
+                        JD.fail "unknown status"
+            )
+
+
+endReasonDecoder : JD.Decoder RunEnd
+endReasonDecoder =
+    JD.string
+        |> JD.andThen
+            (\s ->
+                case s of
+                    "run-lost" ->
+                        JD.succeed RunLost
+
+                    "run-ended" ->
+                        JD.succeed RunEnded
+
+                    _ ->
+                        JD.fail "unknown end reason"
+            )
+
+
+screenDecoder : JD.Decoder Screen
+screenDecoder =
+    JD.string
+        |> JD.andThen
+            (\s ->
+                case s of
+                    "playing" ->
+                        JD.succeed ScreenPlaying
+
+                    "station" ->
+                        JD.succeed ScreenStation
+
+                    _ ->
+                        JD.fail "unknown screen"
+            )
+
+
+tutorialStepDecoder : JD.Decoder Tutorial
+tutorialStepDecoder =
+    JD.string
+        |> JD.andThen
+            (\s ->
+                case s of
+                    "path" ->
+                        JD.succeed TutorialPath
+
+                    "scan-slot" ->
+                        JD.succeed TutorialScanSlot
+
+                    "scan-target" ->
+                        JD.succeed TutorialScanTarget
+
+                    "submit" ->
+                        JD.succeed TutorialSubmit
+
+                    _ ->
+                        JD.fail "unknown tutorial step"
+            )
+
+
+tutorialDecoder : JD.Decoder SavedTutorial
+tutorialDecoder =
+    JD.field "step" tutorialStepDecoder
+        |> JD.andThen
+            (\tutorialStep ->
+                JD.field "queueShown" JD.bool
+                    |> JD.andThen
+                        (\queueShown ->
+                            JD.field "oxygenShown" JD.bool
+                                |> JD.andThen
+                                    (\oxygenShown ->
+                                        JD.field "fuelShown" JD.bool
+                                            |> JD.andThen
+                                                (\fuelShown ->
+                                                    JD.field "submitShown" JD.bool
+                                                        |> JD.andThen
+                                                            (\submitShown ->
+                                                                JD.field "scanShown" JD.bool
+                                                                    |> JD.andThen
+                                                                        (\scanShown ->
+                                                                            JD.field "scanQueued" JD.bool
+                                                                                |> JD.map
+                                                                                    (\scanQueued ->
+                                                                                        { step = tutorialStep
+                                                                                        , queueShown = queueShown
+                                                                                        , oxygenShown = oxygenShown
+                                                                                        , fuelShown = fuelShown
+                                                                                        , submitShown = submitShown
+                                                                                        , scanShown = scanShown
+                                                                                        , scanQueued = scanQueued
+                                                                                        }
+                                                                                    )
+                                                                        )
+                                                            )
+                                                )
+                                    )
+                        )
+            )
+
+
+persistValue : Msg -> Model -> Model -> Maybe String
+persistValue msg before after =
+    case msg of
+        Frame _ ->
+            if before.exec /= Nothing && after.exec == Nothing then
+                saveForScreen after
+
+            else
+                Nothing
+
+        ScreenAction label ->
+            case label of
+                "refuel" ->
+                    if before.fuel /= after.fuel || before.parts /= after.parts then
+                        saveForScreen after
+
+                    else
+                        Nothing
+
+                "undock" ->
+                    if before.screen == ScreenStation && after.screen == ScreenPlaying then
+                        saveForScreen after
+
+                    else
+                        Nothing
+
+                "upgrade:fuel-tank" ->
+                    upgradeSaved before after
+
+                "upgrade:oxygen-tank" ->
+                    upgradeSaved before after
+
+                "upgrade:action-slots" ->
+                    upgradeSaved before after
+
+                "end-run" ->
+                    if before.screen == ScreenStation && after.screen == ScreenResult then
+                        Just ""
+
+                    else
+                        Nothing
+
+                "title" ->
+                    if after.screen == ScreenTitle && before.screen /= ScreenTitle then
+                        Just ""
+
+                    else
+                        Nothing
+
+                "start" ->
+                    clearOnMenu before
+
+                "play-again" ->
+                    clearOnMenu before
+
+                _ ->
+                    Nothing
+
+        SeedReceived _ ->
+            Maybe.map encodeSave (snapshot after)
+
+        _ ->
+            Nothing
+
+
+upgradeSaved : Model -> Model -> Maybe String
+upgradeSaved before after =
+    if before.upgrades /= after.upgrades then
+        saveForScreen after
+
+    else
+        Nothing
+
+
+clearOnMenu : Model -> Maybe String
+clearOnMenu before =
+    if before.screen == ScreenTitle || before.screen == ScreenResult then
+        Just ""
+
+    else
+        Nothing
+
+
+saveForScreen : Model -> Maybe String
+saveForScreen model =
+    case model.screen of
+        ScreenTitle ->
+            Just ""
+
+        ScreenResult ->
+            Just ""
+
+        _ ->
+            Maybe.map encodeSave (snapshot model)
+
+
+persistAfter : Msg -> Model -> Model -> ( Model, Cmd Msg )
+persistAfter msg before after =
+    case persistValue msg before after of
+        Nothing ->
+            ( after, Cmd.none )
+
+        Just payload ->
+            if String.isEmpty payload then
+                ( { after | saved = Nothing }, saveState "" )
+
+            else
+                ( { after | saved = decodeSave payload }, saveState payload )
 
 
 type Visibility
@@ -3280,6 +3933,7 @@ type Msg
     | ScreenAction String
     | DialogueTap
     | SeedReceived Int
+    | StateLoaded String
     | Frame Float
 
 
@@ -3320,6 +3974,18 @@ updateScreen action model =
         "title" ->
             ( { model | screen = ScreenTitle, tutorial = Nothing }, Cmd.none )
 
+        "continue" ->
+            case model.saved of
+                Just saved ->
+                    let
+                        resumed =
+                            restoreRun saved model
+                    in
+                    ( { resumed | saved = Just saved }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         "refuel" ->
             ( refuel model, Cmd.none )
 
@@ -3356,6 +4022,37 @@ updateScreen action model =
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( inner, cmd ) =
+            updateInner msg model
+
+        ( next, saveCmd ) =
+            persistAfter msg model inner
+
+        redraw =
+            if next.saved /= inner.saved then
+                drawCmd next
+
+            else
+                Cmd.none
+    in
+    ( next, joinCmds cmd (joinCmds saveCmd redraw) )
+
+
+joinCmds : Cmd Msg -> Cmd Msg -> Cmd Msg
+joinCmds a b =
+    if b == Cmd.none then
+        a
+
+    else if a == Cmd.none then
+        b
+
+    else
+        Cmd.batch [ a, b ]
+
+
+updateInner : Msg -> Model -> ( Model, Cmd Msg )
+updateInner msg model =
     case msg of
         ScreenAction label ->
             let
@@ -3370,6 +4067,17 @@ update msg model =
                     startRun seed model
             in
             ( next, drawCmd next )
+
+        StateLoaded raw ->
+            if model.screen == ScreenTitle then
+                let
+                    next =
+                        { model | saved = decodeSave raw }
+                in
+                ( next, drawCmd next )
+
+            else
+                ( model, Cmd.none )
 
         _ ->
             updateGame msg model
@@ -3484,6 +4192,9 @@ updateGame msg model =
                     model
 
                 SeedReceived _ ->
+                    model
+
+                StateLoaded _ ->
                     model
     in
     if isIdleFrame msg next model then
@@ -4069,9 +4780,16 @@ drawView model =
                             , lines = []
                             , turns = 0
                             , buttons =
-                                [ { id = "start", label = "Start", enabled = True }
-                                , { id = "how-to-play", label = "How to play", enabled = True }
-                                ]
+                                [ { id = "start", label = "Start", enabled = True } ]
+                                    ++ (case model.saved of
+                                            Just _ ->
+                                                [ { id = "continue", label = "Continue", enabled = True } ]
+
+                                            Nothing ->
+                                                []
+                                       )
+                                    ++ [ { id = "how-to-play", label = "How to play", enabled = True }
+                                       ]
                             , rows = []
                             , layout = Nothing
                             }
@@ -4444,7 +5162,7 @@ main =
                     model =
                         initialModel
                 in
-                ( model, drawCmd model )
+                ( model, Cmd.batch [ drawCmd model, loadState () ] )
         , update = update
         , subscriptions =
             \_ ->
@@ -4457,6 +5175,7 @@ main =
                     , screenAction ScreenAction
                     , dialogueTap (\_ -> DialogueTap)
                     , seedReceived SeedReceived
+                    , stateLoaded StateLoaded
                     , frame Frame
                     ]
         }

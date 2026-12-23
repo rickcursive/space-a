@@ -1137,6 +1137,29 @@
     document.body.appendChild(canvas);
   }
 
+  var SAVE_KEY = "spacea.run.v1";
+  app.ports.saveState.subscribe(function (value) {
+    try {
+      if (value) {
+        window.localStorage.setItem(SAVE_KEY, value);
+      } else {
+        window.localStorage.removeItem(SAVE_KEY);
+      }
+    } catch (e) {
+      // storage unavailable: the game still runs without persistence
+    }
+  });
+
+  app.ports.loadState.subscribe(function () {
+    var raw = "";
+    try {
+      raw = window.localStorage.getItem(SAVE_KEY) || "";
+    } catch (e) {
+      raw = "";
+    }
+    app.ports.stateLoaded.send(raw);
+  });
+
   var needFrames = false;
   var rafId = null;
   function frameTick(ts) {
