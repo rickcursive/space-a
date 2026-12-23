@@ -130,23 +130,41 @@
     d: "#a9862c",
   };
 
+  // 32x32 station sprite, drawn as four clipped 16x16 quadrants: 0 top-left,
+  // 1 top-right, 2 bottom-left, 3 bottom-right.
   var stationMask = [
-    "................",
-    "......oooo......",
-    "....olllmmmo....",
-    "...ollllmmmdo...",
-    "..ollo.mm.oddo..",
-    "..olo..mm..odo..",
-    ".olo..oooo..odo.",
-    ".olommolmommodo.",
-    ".olommomdommodo.",
-    ".olo..oooo..odo.",
-    "..olo..mm..odo..",
-    "..ollo.mm.oddo..",
-    "...ollllmmmdo...",
-    "....olllmmmo....",
-    "......oooo......",
-    "................",
+    "................................",
+    ".........oooooooooooooo.........",
+    "........ollllllllllllllo........",
+    ".......ollllllllllllllmmo.......",
+    "......ollllllllllllllmmmmo......",
+    ".....ollloooooooooooooommmo.....",
+    "....olllo......md......ommmo....",
+    "...olllo.......md.......ommmo...",
+    "..olllo........md........ommmo..",
+    ".olllo.........md.........ommdo.",
+    ".olllo.........md.........omddo.",
+    ".olllo.........md.........odddo.",
+    ".olllo......oooooooo......odddo.",
+    ".olllo......ommmmmmo......odddo.",
+    ".olllo......ommmmmmo......odddo.",
+    ".olllommmmmmommmmmmommmmmmodddo.",
+    ".ollloddddddommmmmmoddddddodddo.",
+    ".olllo......ommmmmmo......odddo.",
+    ".olllo......ommmmmmo......odddo.",
+    ".olllo......oooooooo......odddo.",
+    ".olllo.........md.........odddo.",
+    ".ollmo.........md.........odddo.",
+    ".olmmo.........md.........odddo.",
+    "..ommmo........md........odddo..",
+    "...ommmo.......md.......odddo...",
+    "....ommmo......md......odddo....",
+    ".....ommmoooooooooooooodddo.....",
+    "......ommmmddddddddddddddo......",
+    ".......ommddddddddddddddo.......",
+    "........oddddddddddddddo........",
+    ".........oooooooooooooo.........",
+    "................................",
   ];
 
   var shipMaskN = [
@@ -324,10 +342,20 @@
     drawMask(fuelMask, fuelColors, x, y);
   }
 
-  function drawStation(x, y) {
+  function drawStation(x, y, quadrant) {
+    var q = quadrant || 0;
+    var qx = q % 2;
+    var qy = Math.floor(q / 2);
+    var w = qx === 0 ? 16 : 15;
+    var h = qy === 0 ? 16 : 15;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
     ctx.fillStyle = palette.debris;
-    ctx.fillRect(x, y, 15, 15);
-    drawMask(stationMask, stationColors, x, y);
+    ctx.fillRect(x, y, w, h);
+    drawMask(stationMask, stationColors, x - qx * 16, y - qy * 16);
+    ctx.restore();
   }
 
   function drawArrow(x, y, dir, color) {
@@ -1226,7 +1254,7 @@
       } else if (code === "3") {
         drawFuel(x, y);
       } else if (code === "5") {
-        drawStation(x, y);
+        drawStation(x, y, tiles.charCodeAt(i + 1) - 48);
       } else {
         ctx.fillStyle = palette.empty;
         ctx.fillRect(x, y, s - 1, s - 1);

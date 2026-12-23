@@ -362,6 +362,20 @@ stationCoord =
     add startCoord stationOffset
 
 
+stationCells : List Coord
+stationCells =
+    [ stationCoord
+    , add stationCoord { x = 1, y = 0 }
+    , add stationCoord { x = 0, y = 1 }
+    , add stationCoord { x = 1, y = 1 }
+    ]
+
+
+onStation : Coord -> Bool
+onStation c =
+    List.member c stationCells
+
+
 add : Coord -> Coord -> Coord
 add a b =
     { x = a.x + b.x, y = a.y + b.y }
@@ -488,7 +502,7 @@ ringOxygenCoord seed =
 
 tileAtWithIndex : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
 tileAtWithIndex index seed c =
-    if c == stationCoord then
+    if onStation c then
         Station
 
     else if c == startCoord then
@@ -628,7 +642,11 @@ walkRetries =
 walkCandidates : Coord -> Coord -> Coord -> Set ( Int, Int ) -> List Coord
 walkCandidates start station pos visited =
     List.filter
-        (\n -> inCorridorBoxBetween start station n && not (Set.member (key n) visited))
+        (\n ->
+            inCorridorBoxBetween start station n
+                && not (Set.member (key n) visited)
+                && (n == station || not (onStation n))
+        )
         (List.map (add pos) cardinalDeltas)
 
 
@@ -2162,7 +2180,7 @@ init seed =
     , fuel = startFuel
     , oxygen = startOxygen
     , queue = []
-    , known = Set.union (neighbours startCoord) (Set.fromList [ key startCoord, key stationCoord ])
+    , known = Set.union (neighbours startCoord) (Set.fromList (key startCoord :: List.map key stationCells))
     , collected = Set.empty
     , turn = 0
     , parts = 0
@@ -2362,7 +2380,7 @@ restoreRun saved current =
             , oxygen = saved.oxygen
             , parts = saved.parts
             , upgrades = saved.upgrades
-            , known = saved.known
+            , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
             , collected = saved.collected
             , status = saved.status
             , endReason = saved.endReason
@@ -3020,7 +3038,7 @@ undoAction model =
 
 arrivedAtStation : Model -> Model -> Bool
 arrivedAtStation before after =
-    after.ship == stationCoord && before.ship /= stationCoord
+    onStation after.ship && before.ship /= after.ship
 
 
 resolve : Model -> Model
@@ -3054,7 +3072,7 @@ tick model =
 
 evaluate : Model -> Status
 evaluate model =
-    if model.ship == stationCoord then
+    if onStation model.ship then
         Playing
 
     else if model.fuel <= 0 || model.oxygen <= 0 then
@@ -3090,7 +3108,7 @@ submit model =
         if evaluated == Lost then
             { base | screen = ScreenResult, endReason = RunLost, interactive = False }
 
-        else if base.ship == stationCoord then
+        else if onStation base.ship then
             { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False }
 
         else
@@ -3524,7 +3542,7 @@ finishPhase model =
                                     , tutorial = Nothing
                                 }
 
-                            else if model.ship == stationCoord then
+                            else if onStation model.ship then
                                 { cleared
                                     | oxygen = max model.oxygen (tankOxygen model)
                                     , screen = ScreenStation
@@ -4398,11 +4416,26 @@ tileCodeAt model cols rows col row =
     if not (Set.member (key c) model.known) then
         "0" ++ variant
 
+    else if onStation c then
+        "5" ++ String.fromInt (stationQuadrant c)
+
     else if Set.member (key c) model.collected then
         "1" ++ variant
 
     else
         tileCode (tileAtWithIndex model.corridorIndex model.seed c) ++ variant
+
+
+stationQuadrant : Coord -> Int
+stationQuadrant c =
+    let
+        bx =
+            modBy 2 (c.x - stationCoord.x)
+
+        by =
+            modBy 2 (c.y - stationCoord.y)
+    in
+    bx + by * 2
 
 
 tileString : Model -> Int -> Int -> String

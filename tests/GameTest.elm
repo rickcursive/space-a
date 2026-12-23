@@ -52,6 +52,22 @@ worldGridTests =
         , test "station sits at its fixed offset from start" <|
             \_ ->
                 Expect.equal Station (tileAt 42 (add startCoord stationOffset))
+        , test "station occupies a 2x2 footprint for every seed" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 0, 7, 37, 42, 1581, 3906, -5 ]
+                in
+                Expect.equal True
+                    (List.all
+                        (\seed -> List.all (\c -> tileAt seed c == Station) stationCells)
+                        seeds
+                    )
+        , test "station footprint coordinates are anchored top-left" <|
+            \_ ->
+                Expect.equal
+                    [ { x = 16, y = 0 }, { x = 17, y = 0 }, { x = 16, y = 1 }, { x = 17, y = 1 } ]
+                    stationCells
         , test "coordinates are unique integer pairs" <|
             \_ ->
                 Expect.notEqual (key { x = 1, y = 2 }) (key { x = 2, y = 1 })
@@ -475,6 +491,27 @@ worldGridTests =
                             done.screen == ScreenStation && done.ship == stationCoord && done.fuel > 0 && done.oxygen > 0
                 in
                 Expect.equal True (List.all walk [ 37, 42, 80, 1581, 3906, 2733 ])
+        , test "corridor enters the station footprint only at its anchor" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 0, 1, 2, 3, 7, 37, 42, 80, 1581, 3906, 2733, 9999, -5 ]
+
+                    nonAnchor =
+                        List.filter (\c -> c /= stationCoord) stationCells
+
+                    check seed =
+                        let
+                            path =
+                                corridor seed
+
+                            early =
+                                List.take (max 0 (List.length path - 1)) path
+                        in
+                        List.isEmpty (List.filter (\c -> List.member c nonAnchor) early)
+                            && List.head (List.reverse path) == Just stationCoord
+                in
+                Expect.equal True (List.all check seeds)
         , test "every seed connects start to station" <|
             \_ ->
                 let
@@ -541,6 +578,10 @@ fogTests =
                 in
                 Expect.equal ( Visited, Visited )
                     ( visibility m startCoord, visibility m stationCoord )
+        , test "station footprint is visited at run start" <|
+            \_ ->
+                Expect.equal True
+                    (List.all (\c -> visibility (init 42) c == Visited) stationCells)
         , test "far tile starts unseen" <|
             \_ ->
                 Expect.equal Unseen (visibility (init 42) { x = 0, y = 5 })
@@ -848,6 +889,44 @@ pocTests =
                         submit { m | queue = [ South, South, South ] }
                 in
                 Expect.equal ( stationCoord, ScreenStation ) ( ended.ship, ended.screen )
+        , test "each station tile triggers docking" <|
+            \_ ->
+                let
+                    base =
+                        init 42
+
+                    approaches =
+                        [ ( { x = 15, y = 0 }, East )
+                        , ( { x = 18, y = 0 }, West )
+                        , ( { x = 16, y = -1 }, South )
+                        , ( { x = 18, y = 1 }, West )
+                        ]
+
+                    dockedFrom ( from, move ) =
+                        let
+                            m =
+                                { base | ship = from, queue = [ move ] }
+
+                            done =
+                                submit m
+                        in
+                        ( done.screen, onStation done.ship ) == ( ScreenStation, True )
+                in
+                Expect.equal True (List.all dockedFrom approaches)
+        , test "moving between station tiles triggers docking again" <|
+            \_ ->
+                let
+                    base =
+                        init 42
+
+                    undocked =
+                        { base | ship = stationCoord, screen = ScreenPlaying, queue = [ East ] }
+
+                    done =
+                        submit undocked
+                in
+                Expect.equal ( ScreenStation, Just { x = 17, y = 0 } )
+                    ( done.screen, Just done.ship )
         , test "depleting oxygen loses" <|
             \_ ->
                 let
@@ -2415,6 +2494,26 @@ layoutTests =
                 in
                 Expect.equal ( 2 * cols * rows, "10" )
                     ( String.length view.world.tiles, at (worldToViewport base startCoord) )
+        , test "station footprint tiles encode their sprite quadrant" <|
+            \_ ->
+                let
+                    inView =
+                        { base | camera = stationCoord, camPos = { x = toFloat stationCoord.x, y = toFloat stationCoord.y } }
+
+                    view =
+                        drawView inView
+
+                    ( cols, rows ) =
+                        gridSize inView.viewport
+
+                    at c =
+                        String.slice (2 * (c.row * cols + c.col)) (2 * (c.row * cols + c.col) + 2) view.world.tiles
+
+                    codes =
+                        List.map (\c -> at (worldToViewport inView c)) stationCells
+                in
+                Expect.equal ( [ "50", "51", "52", "53" ], 2 * cols * rows )
+                    ( codes, String.length view.world.tiles )
         , test "opaque screens send no tile string" <|
             \_ ->
                 Expect.equal ( "", "" )
@@ -5157,6 +5256,25 @@ persistenceTests =
                     , snapshot lostRun
                     , snapshot midTurn
                     ]
+        , test "restored runs know the whole station footprint" <|
+            \_ ->
+                let
+                    saved =
+                        snapshot finishedTurn
+
+                    legacySet =
+                        Set.fromList [ key stationCoord ]
+
+                    legacy =
+                        Maybe.map (\s -> { s | known = legacySet }) saved
+
+                    restored =
+                        Maybe.map (\s -> restoreRun s base) legacy
+                in
+                Expect.equal ( True, True )
+                    ( Maybe.map (\m -> List.all (\c -> Set.member (key c) m.known) [ stationCoord, { x = 17, y = 0 }, { x = 16, y = 1 }, { x = 17, y = 1 } ]) restored == Just True
+                    , Maybe.map (\m -> Set.member ( 2, 0 ) m.known) restored == Just False
+                    )
         , test "restoring a snapshot reproduces the durable fields and the world tiles" <|
             \_ ->
                 let

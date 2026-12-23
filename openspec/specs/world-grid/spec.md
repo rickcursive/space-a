@@ -36,16 +36,30 @@ Each tile SHALL resolve to exactly one kind: empty space, debris, salvage (fuel 
 - **THEN** its kind is one of empty, debris, salvage, or station
 
 ### Requirement: Station placement
-The station SHALL be generated at a fixed offset of 16 tiles east of the ship's starting position and SHALL be the same coordinate for every seed.
+The station SHALL occupy a 2x2 footprint of four tiles whose top-left anchor tile is at a fixed offset of 16 tiles east of the ship's starting position: `(16, 0)`, `(17, 0)`, `(16, 1)` and `(17, 1)` relative to the start. Every footprint tile SHALL resolve to the station kind, and the footprint SHALL be identical for every seed.
 
 #### Scenario: Station beside the start
 - **WHEN** a world is generated
-- **THEN** the station exists 16 tiles east of the ship's starting tile and is the same coordinate for every seed
+- **THEN** the station occupies a 2x2 footprint whose top-left anchor is 16 tiles east of the ship's starting tile, the same coordinates for every seed
+
+#### Scenario: Station occupies a 2x2 footprint
+- **WHEN** a world is generated
+- **THEN** the four tiles `(16, 0)`, `(17, 0)`, `(16, 1)` and `(17, 1)` relative to the ship's starting tile all have the station kind
+
+#### Scenario: Station footprint is the same for every seed
+- **WHEN** worlds are generated with different seeds
+- **THEN** the four station footprint tiles are at the same coordinates in every world
+
+#### Scenario: Footprint tiles ignore seeded content
+- **WHEN** any seed generates content around the station
+- **THEN** none of the four station footprint tiles is debris, salvage or empty space
 
 ### Requirement: Guaranteed corridor from start to station
 For every seed, the generated world SHALL contain a simple cardinal path of
 non-blocking tiles (the station corridor) connecting the ship's starting tile
-to the station tile. No blocking tile kind, present or future, SHALL be
+to the station anchor tile, the top-left tile of the station footprint. The
+corridor SHALL NOT pass through any non-anchor station footprint tile. No
+blocking tile kind, present or future, SHALL be
 generated on the corridor. The guarantee SHALL hold for any station distance
 and offset, and the corridor SHALL be derived from the seed and the start and
 station coordinates only.
@@ -53,22 +67,27 @@ station coordinates only.
 #### Scenario: Every seed connects start to station
 - **WHEN** a world is generated for any seed
 - **THEN** a cardinal path of non-blocking tiles exists from the starting tile
-  to the station tile
+  to the station anchor tile
 
 #### Scenario: Station is never surrounded
 - **WHEN** a world is generated for any seed
-- **THEN** at least one neighbour of the station tile is non-blocking and
+- **THEN** at least one neighbour of the station anchor tile is non-blocking and
   connected to the starting tile
 
 #### Scenario: Start is never boxed in
 - **WHEN** a world is generated for any seed
-- **THEN** the starting tile can reach the station tile without crossing a
+- **THEN** the starting tile can reach the station anchor tile without crossing a
   blocking tile
 
 #### Scenario: Guarantee scales with distance
 - **WHEN** the station is placed far from the starting tile
 - **THEN** a non-blocking corridor still connects start and station, and
   non-corridor tiles keep their seeded tile kinds
+
+#### Scenario: Corridor enters the station footprint only at its anchor
+- **WHEN** a world is generated for any seed
+- **THEN** no corridor tile other than its last tile is one of the three
+  non-anchor station footprint tiles
 
 ### Requirement: Corridor salvage reaches the station at full pace
 Fuel and oxygen salvage SHALL be placed along the corridor so that a ship
@@ -94,7 +113,8 @@ and oxygen amounts, given that each move consumes 1 fuel and each turn consumes
   with the station screen shown
 
 #### Scenario: Station tile is never a salvage pickup
-- **WHEN** a scheduled salvage position coincides with the station tile
+- **WHEN** a scheduled salvage position coincides with any tile of the station
+  footprint
 - **THEN** no salvage is placed there and the corridor crossing still reaches
   the station
 
