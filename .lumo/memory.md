@@ -12,3 +12,4 @@ Notes Lumo Code keeps across sessions. Edit freely.
 - Only run automated tests (devenv test / devenv shell --no-tui -- build); never verify manually with curl/grep against dev server or browser checks — user does manual browser checks themselves.
 - When merging a worktree branch into main, never `git add -A` — .worktrees/ contains nested git repos that get added as embedded repos (mode 160000). .worktrees/ is now gitignored; verify `git ls-files .worktrees` is empty after merges.
 - spacea src/port.js frameTick pitfall: draw subscriber schedules a RAF when frame.animating, so frameTick must only schedule a new RAF when rafId === null after sending the frame; otherwise each drawn frame doubles pending RAF callbacks (lag during long animations like the tutorial blink).
+- OpenSpec project context lives in openspec/config.yaml `context:` and is injected into every create/apply/archive instruction; `operations:` only supports apply and archive.
