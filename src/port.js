@@ -585,6 +585,15 @@
       ctx.strokeStyle = "rgba(127, 216, 255, " + (1 - cue.progress).toFixed(3) + ")";
       ctx.lineWidth = 1;
       ctx.strokeRect(cue.x - r, cue.y - r, s + r * 2, s + r * 2);
+    } else if (cue.kind === "stall") {
+      // rising NO FUEL label above the stalled ship
+      var label = "NO FUEL";
+      var rise = Math.floor(cue.progress * 8);
+      var lx = Math.floor(cue.x + (s - textWidth(label)) / 2);
+      var ly = Math.floor(cue.y) - rise;
+      ctx.globalAlpha = 1 - cue.progress;
+      drawText(label, lx, ly, hudColors.statusLost);
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -599,7 +608,8 @@
     ctx.globalAlpha = 1 - cue.progress;
     drawMask(mask, colors, gx, gy);
     ctx.globalAlpha = 1;
-    drawText("+2", gx + 4, gy, fuel ? "#7fc48f" : "#a6ecff");
+    var amount = typeof cue.amount === "number" ? cue.amount : 2;
+    drawText("+" + amount, gx + 4, gy, fuel ? "#7fc48f" : "#a6ecff");
   }
 
   function drawButton(btn, colors) {
@@ -647,11 +657,13 @@
     }
   }
 
-  function drawGauge(x, y, value, fillColor, cells) {
+  function drawGauge(x, y, value, maxValue, fillColor, cells) {
     var cellW = 4;
     var cellH = 6;
     var gap = 1;
-    var filled = Math.max(0, Math.min(cells, value));
+    var max = maxValue > 0 ? maxValue : cells;
+    var filled = value <= 0 ? 0 : Math.max(1, Math.ceil((cells * value) / max));
+    filled = Math.max(0, Math.min(cells, filled));
     for (var i = 0; i < cells; i++) {
       var cx = x + i * (cellW + gap);
       ctx.fillStyle = i < filled ? fillColor : hudColors.gaugeEmpty;
@@ -1435,13 +1447,13 @@
     var topY = layout.topY;
     if (layout.fuelShown) {
       drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
-      drawGauge(layout.fuelGaugeX, topY, frame.hud.fuel, frame.hud.fuelFlash ? flashColor(hudColors.fuelFill, frame.hud.flashProgress) : hudColors.fuelFill, layout.cells);
+      drawGauge(layout.fuelGaugeX, topY, frame.hud.fuel, frame.hud.maxFuel, frame.hud.fuelFlash ? flashColor(hudColors.fuelFill, frame.hud.flashProgress) : hudColors.fuelFill, layout.cells);
       drawText(String(frame.hud.fuel), layout.fuelValueX, topY, hudColors.text);
     }
 
     if (layout.oxygenShown) {
       drawText("O2", layout.o2LabelX, topY, hudColors.text);
-      drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
+      drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.maxOxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
       drawText(String(frame.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
     }
 
