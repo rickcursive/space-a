@@ -56,15 +56,19 @@ The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD b
 - **THEN** the camera tile does not change and the world tiles stay put while the ship moves across them
 
 ### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the salvage parts held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden.
+A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the salvage parts held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden.
 
 #### Scenario: HUD shows current game state
-- **WHEN** the game state changes (resource change, salvage part gained or spent, queued action, turn resolved, status change)
-- **THEN** the HUD reflects the new fuel, oxygen, salvage parts, turn, status, queue and remaining slots
+- **WHEN** the game state changes (resource change, salvage part gained or spent, queued action, turn resolved, status change, upgrade bought)
+- **THEN** the HUD reflects the new fuel, oxygen, their maxima, salvage parts, turn, status, queue and remaining slots
 
 #### Scenario: HUD shows the ability bar and round red Submit button
 - **WHEN** the playing HUD is drawn
 - **THEN** the ability slots `1` to `4` are drawn with slot `1` showing the Scan icon, the Submit button is drawn as a round red button with a submit arrow symbol instead of text, and the Undo button sits beside the queue slots
+
+#### Scenario: HUD shows upgraded queue slots
+- **WHEN** the ship's action limit is 5 or 6 because of action slots upgrades
+- **THEN** the HUD queue draws 5 or 6 slots respectively and the remaining slot count matches the upgraded limit
 
 #### Scenario: Status is visible when the game ends
 - **WHEN** the game status becomes lost
@@ -141,14 +145,14 @@ The title screen, the how-to-play panel, the end-of-run result screen and the st
 
 #### Scenario: Station screen drawn over the frozen world
 - **WHEN** the station screen is shown
-- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, stat lines and `REFUEL`, `UNDOCK` and `END RUN` buttons is drawn on the canvas above it
+- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, stat strip, upgrade rows and `REFUEL`, `UNDOCK` and `END RUN` buttons is drawn on the canvas above it
 
 #### Scenario: Narrow windows still show the menu screens
 - **WHEN** the window width is below 720 px and a menu screen is shown
 - **THEN** the menu screen is drawn at the narrow logical size with its buttons large enough to be tapped
 
 ### Requirement: Canvas hit-testing covers menu screens
-When the title screen, help panel, result screen or station screen is shown, pointer events on the canvas SHALL be routed to that screen's buttons only: a click inside a button activates it, and a click elsewhere, or any pointer movement, SHALL NOT act on the world or HUD. Hover SHALL NOT highlight world tiles while a menu screen is shown.
+When the title screen, help panel, result screen or station screen is shown, pointer events on the canvas SHALL be routed to that screen's buttons only: a click inside a button activates it, and a click elsewhere, or any pointer movement, SHALL NOT act on the world or HUD. Screen buttons SHALL carry an action id distinct from their visible label, and an activated button SHALL send its action id. Hover SHALL NOT highlight world tiles while a menu screen is shown.
 
 #### Scenario: Clicking a title button activates it
 - **WHEN** the title screen is shown and the player clicks the `START` or `HOW TO PLAY` button
@@ -165,6 +169,25 @@ When the title screen, help panel, result screen or station screen is shown, poi
 #### Scenario: Clicking a station button activates it
 - **WHEN** the station screen is shown and the player clicks an enabled `REFUEL`, `UNDOCK` or `END RUN` button
 - **THEN** that station action is sent to the game and no tile input is generated
+
+#### Scenario: Clicking a station upgrade buy button activates it
+- **WHEN** the station screen is shown and the player clicks an enabled upgrade buy button
+- **THEN** that upgrade track's buy action is sent to the game and no tile input is generated
+
+### Requirement: Station menu fits any window without scrolling
+The station screen SHALL lay out its full content (stat strip, upgrade rows and footer buttons) inside the logical buffer at every window size without scrolling or clipping. When the preferred layout is taller than the buffer, the layout SHALL progressively reduce spacing, button height and detail (such as collapsing the next-effect text into the row label and wrapping the footer onto two rows), so every control remains inside the panel and hit-testable.
+
+#### Scenario: Station panel fits a short window
+- **WHEN** the station screen is drawn in a small or short window where the preferred layout would exceed the logical height
+- **THEN** the whole panel, including all three upgrade rows and the `REFUEL`, `UNDOCK` and `END RUN` buttons, is drawn inside the canvas with no control cut off or off-screen
+
+#### Scenario: Station controls stay tappable after fitting
+- **WHEN** the station screen is fitted to a narrow or short window
+- **THEN** each upgrade buy button and footer button keeps a tappable height and its drawn rectangle matches its hit-test area
+
+#### Scenario: Station screen has no scrollbar or scroll input
+- **WHEN** the station screen is shown at any window size
+- **THEN** no scrollbar is drawn and no pointer or key input scrolls the station menu
 
 ### Requirement: Camera dead zone and smooth re-centring
 The camera SHALL remain fixed while the ship is inside a dead-zone margin of four tiles (clamped to at most half the visible grid in each axis, so narrow viewports still work). The dead zone SHALL be checked every frame against the ship's animated position. When the ship crosses the margin, the camera SHALL follow to the new centre with a continuous motion that starts from rest and settles softly; it SHALL NOT snap or re-centre on every move.
@@ -231,19 +254,23 @@ A move attempted with zero fuel SHALL show a stall cue at the ship: the ship nud
 - **THEN** the ship nudges toward the target tile and returns without revealing it, and `NO FUEL` rises above the ship
 
 ### Requirement: Resource gauges show tank fill
-The fuel and oxygen gauges SHALL fill proportionally to the ship's current resource against that resource's starting amount, so a partially depleted tank always shows a partially filled gauge regardless of tank size. The numeric value SHALL still be drawn beside each gauge.
+The fuel and oxygen gauges SHALL fill proportionally to the ship's current resource against its current maximum (the starting amount raised by owned tank upgrades), so a partially depleted tank always shows a partially filled gauge regardless of tank size. The numeric value SHALL still be drawn beside each gauge.
 
 #### Scenario: Half-full tank shows a half-filled gauge
-- **WHEN** a resource is at half of its starting amount
+- **WHEN** a resource is at half of its current maximum
 - **THEN** its gauge is filled about half way
 
 #### Scenario: Full tank fills the gauge
-- **WHEN** a resource is at or above its starting amount
+- **WHEN** a resource is at or above its current maximum
 - **THEN** its gauge is completely filled
 
 #### Scenario: Empty tank empties the gauge
 - **WHEN** a resource is zero
 - **THEN** its gauge has no filled cells
+
+#### Scenario: Upgraded tank rescales the gauge
+- **WHEN** a fuel tank upgrade raises maximum fuel from 42 to 46 while current fuel is 30
+- **THEN** the fuel gauge is drawn filled proportionally to 30 of 46
 
 ### Requirement: HUD queue progress during execution
 While a turn executes, the HUD queue SHALL show the remaining actions draining slot by slot as each action completes, with the currently executing action highlighted. Completed actions SHALL disappear from the queue display as they finish.

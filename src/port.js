@@ -492,6 +492,7 @@
     "!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
     "?": [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."],
     ":": [".....", ".##..", ".##..", ".....", ".##..", ".##..", "....."],
+    "/": ["....#", "....#", "...#.", "..#..", ".#...", "#....", "#...."],
     "'": ["..#..", "..#..", ".....", ".....", ".....", ".....", "....."],
   };
 
@@ -867,6 +868,18 @@
     if (!s) {
       return null;
     }
+    if (s.kind === "station" && s.layout) {
+      var l = s.layout;
+      return {
+        kind: "station",
+        layout: l,
+        x: l.box.x,
+        y: l.box.y,
+        w: l.box.w,
+        h: l.box.h,
+        buttons: l.buttons || [],
+      };
+    }
     var tall = frame.hudHeight >= 64;
     var pad = tall ? 4 : 3;
     var gap = tall ? 4 : 2;
@@ -902,6 +915,7 @@
     }
     for (var k = 0; k < opts.length; k++) {
       buttons.push({
+        id: opts[k].id || opts[k].label,
         label: opts[k].label,
         enabled: opts[k].enabled,
         x: x + pad + Math.floor((innerW - widest) / 2),
@@ -977,13 +991,45 @@
         : s.kind === "station"
           ? hudColors.statusWon
           : hudColors.accent;
+    if (layout.kind === "station" && s.layout) {
+      var l = s.layout;
+      drawText(s.title || "", l.title.x, l.title.y, titleColor);
+      var stats = l.stats || [];
+      for (var sl = 0; sl < stats.length; sl++) {
+        drawText(stats[sl].text, stats[sl].x, stats[sl].y, hudColors.text);
+      }
+      var labels = l.rowLabels || [];
+      for (var rl = 0; rl < labels.length; rl++) {
+        drawText(labels[rl].text, labels[rl].x, labels[rl].y, hudColors.text);
+      }
+      var levels = l.rowLevels || [];
+      for (var lv = 0; lv < levels.length; lv++) {
+        drawText(levels[lv].text, levels[lv].x, levels[lv].y, hudColors.accent);
+      }
+      var effects = l.rowEffects || [];
+      for (var ef = 0; ef < effects.length; ef++) {
+        if (effects[ef].text) {
+          drawText(effects[ef].text, effects[ef].x, effects[ef].y, hudColors.muted);
+        }
+      }
+      var seps = l.separators || [];
+      for (var sp = 0; sp < seps.length; sp++) {
+        ctx.fillStyle = hudColors.gaugeBorder;
+        ctx.fillRect(seps[sp].x, seps[sp].y, seps[sp].w, seps[sp].h);
+      }
+      var sbtns = layout.buttons || [];
+      for (var sb = 0; sb < sbtns.length; sb++) {
+        drawButton(sbtns[sb], buttonColors());
+      }
+      return;
+    }
     drawText(s.title || "", layout.titleX, layout.titleY, titleColor);
     var lines = s.lines || [];
     for (var i = 0; i < lines.length; i++) {
       drawText(lines[i], layout.lineX, layout.lineY + i * layout.lineH, hudColors.text);
     }
-    for (var k = 0; k < layout.buttons.length; k++) {
-      drawButton(layout.buttons[k], buttonColors());
+    for (var kb = 0; kb < layout.buttons.length; kb++) {
+      drawButton(layout.buttons[kb], buttonColors());
     }
   }
 
@@ -1250,7 +1296,7 @@
     if (lastScreen) {
       var screenBtn = hitButton(lastScreen.buttons, pos.x, pos.y);
       if (screenBtn && screenBtn.enabled) {
-        app.ports.screenAction.send(screenBtn.label);
+        app.ports.screenAction.send(screenBtn.id || screenBtn.label);
       }
       app.ports.tileHover.send(null);
       return;
