@@ -1974,11 +1974,11 @@ tutorialRoute model =
                 if byLength /= EQ then
                     byLength
 
-                else if byStation /= EQ then
-                    byStation
-
                 else if byPickups /= EQ then
                     byPickups
+
+                else if byStation /= EQ then
+                    byStation
 
                 else if byPickupStep /= EQ then
                     byPickupStep
@@ -1996,9 +1996,10 @@ tutorialRoute model =
 
 
 -- The guided route fills the remaining action slots: among walkable routes that
--- avoid blocked and already queued tiles, it ends closest to the station and
--- prefers routes that pass a pending ring pickup (and reach one earliest).
--- Before the first Scan is queued it stays inside the known cluster.
+-- avoid blocked and already queued tiles, it prefers routes that pass the most
+-- pending ring pickups, then ends closest to the station (reaching a pickup
+-- earliest breaks ties). Before the first Scan is queued it stays inside the
+-- known cluster.
 
 
 routesFrom : Int -> (Coord -> Bool) -> Coord -> List (List Coord)

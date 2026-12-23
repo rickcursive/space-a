@@ -3992,6 +3992,30 @@ tutorialTests =
             in
             go 20 model
 
+        -- like runCue, but stop as soon as the predicate holds
+        runUntilCue pred model =
+            let
+                go n m =
+                    if n <= 0 || pred m then
+                        m
+
+                    else if m.dialogue /= Nothing then
+                        go (n - 1) (dismissDialogue m)
+
+                    else
+                        case Maybe.andThen .cue m.tutorial of
+                            Just _ ->
+                                let
+                                    shown =
+                                        runUntil (\x -> x.dialogue /= Nothing) m
+                                in
+                                go (n - 1) shown
+
+                            Nothing ->
+                                m
+            in
+            go 20 model
+
         seed =
             42
 
@@ -4100,7 +4124,7 @@ tutorialTests =
                         cockpitOf scanStep
                 in
                 Expect.equal
-                    ( ( ( False, False, False ), ( False, False, False ) ), ( ( True, True, False ), ( True, False, False ) ), ( False, True ) )
+                    ( ( ( False, False, False ), ( False, False, False ) ), ( ( True, True, False ), ( True, False, True ) ), ( False, True ) )
                     ( ( ( beforeCockpit.queue, beforeCockpit.submit, beforeCockpit.abilities ), ( beforeCockpit.fuel, beforeCockpit.oxygen, beforeCockpit.stats ) )
                     , ( ( (cockpitOf afterClick).dim, (cockpitOf afterClick).queue, (cockpitOf afterClick).submit ), ( afterCueCockpit.queue, afterCueCockpit.oxygen, afterCueCockpit.fuel ) )
                     , ( afterCueCockpit.abilities, scanCockpit.abilities )
@@ -4219,39 +4243,42 @@ tutorialTests =
                     shownFlags model =
                         Maybe.map (\t -> ( t.oxygenShown, t.fuelShown, t.submitShown )) model.tutorial
                 in
-                Expect.equal ( Just TutorialSubmit, maxActions, ( Just ( True, False, True ), Just ( True, True, True ) ) )
+                Expect.equal ( Just TutorialSubmit, maxActions, ( Just ( True, True, False ), Just ( True, True, True ) ) )
                     ( tutorialStepOf filled, List.length filled.queue, ( shownFlags filled, shownFlags done ) )
         , test "the oxygen and fuel pickups show their bar, blink and dialogue" <|
             \_ ->
                 let
-                    o2Click =
-                        runUntilTutorial (\m -> Maybe.map .oxygenShown m.tutorial == Just True) tutorialModel
+                    clicked =
+                        clickHighlightedStep tutorialModel
 
                     fuelClick =
-                        runUntilTutorial (\m -> Maybe.map .fuelShown m.tutorial == Just True && Maybe.map .oxygenShown m.tutorial == Just True) o2Click
-
-                    afterO2 =
-                        runCue o2Click
+                        runUntilCue (\m -> Maybe.andThen .cue m.tutorial == Just CueFuel) clicked
 
                     afterFuel =
                         runCue fuelClick
 
-                    o2Text =
-                        runUntil (\m -> m.dialogue /= Nothing) o2Click
-                            |> (\m -> Maybe.map .text (viewOf m).dialogue)
+                    o2Click =
+                        runUntilTutorial (\m -> Maybe.andThen .cue m.tutorial == Just CueOxygen) afterFuel
+
+                    afterO2 =
+                        runCue o2Click
 
                     fuelText =
                         runUntil (\m -> m.dialogue /= Nothing) fuelClick
                             |> (\m -> Maybe.map .text (viewOf m).dialogue)
+
+                    o2Text =
+                        runUntil (\m -> m.dialogue /= Nothing) o2Click
+                            |> (\m -> Maybe.map .text (viewOf m).dialogue)
                 in
                 Expect.equal
-                    ( ( "oxygen", True )
-                    , ( "fuel", True )
-                    , ( Just oxygenDialogue, Just fuelDialogue, True )
+                    ( ( "fuel", True )
+                    , ( "oxygen", True )
+                    , ( Just fuelDialogue, Just oxygenDialogue, True )
                     )
-                    ( ( (cockpitOf o2Click).blink, (cockpitOf o2Click).dim )
-                    , ( (cockpitOf fuelClick).blink, (cockpitOf fuelClick).dim )
-                    , ( o2Text, fuelText, (cockpitOf afterO2).oxygen && (cockpitOf afterFuel).fuel )
+                    ( ( (cockpitOf fuelClick).blink, (cockpitOf fuelClick).dim )
+                    , ( (cockpitOf o2Click).blink, (cockpitOf o2Click).dim )
+                    , ( fuelText, o2Text, (cockpitOf afterFuel).fuel && (cockpitOf afterO2).oxygen )
                     )
         , test "the submit cue blinks for 3s with its dialogue before the turn runs" <|
             \_ ->
@@ -4263,9 +4290,7 @@ tutorialTests =
                         runCue filled
 
                     submitCue =
-                        filled
-                            |> stepMsg Submit
-                            |> runUntil atSubmitCue
+                        runUntilCue atSubmitCue filled
 
                     dialog =
                         runUntil (\m -> m.dialogue /= Nothing) submitCue
@@ -4587,7 +4612,7 @@ tutorialTests =
                         [ 1, 2, 3, 5, 7, 8, 10, 42 ]
                 in
                 Expect.equal [] (List.filter (\( _, bad ) -> bad) (List.map check seeds))
-        , test "the guided route ends as close to the station as walkable and prefers a pending pickup" <|
+        , test "the guided route prefers pending pickups, then ends as close to the station as walkable" <|
             \_ ->
                 let
                     stationDistance c =
@@ -4639,21 +4664,31 @@ tutorialTests =
                             routes =
                                 allRoutes m
 
+                            pickups =
+                                List.filterMap identity [ ringOxygenCoord m.seed, ringFuelCoord m.seed ]
+
+                            countPickups r =
+                                List.length (List.filter (\p -> List.member p r) pickups)
+
+                            bestPickups =
+                                List.foldl (\r acc -> max acc (countPickups r)) 0 routes
+
                             bestDistance =
                                 List.foldl
                                     (\r acc ->
-                                        case List.reverse r of
-                                            end :: _ ->
-                                                min acc (stationDistance end)
+                                        if countPickups r == bestPickups then
+                                            case List.reverse r of
+                                                end :: _ ->
+                                                    min acc (stationDistance end)
 
-                                            [] ->
-                                                acc
+                                                [] ->
+                                                    acc
+
+                                        else
+                                            acc
                                     )
                                     999
                                     routes
-
-                            pickups =
-                                List.filterMap identity [ ringOxygenCoord m.seed, ringFuelCoord m.seed ]
 
                             routeEndDistance =
                                 case List.reverse route of
@@ -4663,32 +4698,10 @@ tutorialTests =
                                     [] ->
                                         999
 
-                            pickupRoutes =
-                                List.filter (\r -> List.any (\p -> List.member p r) pickups) routes
-
-                            bestPickupDistance =
-                                List.foldl
-                                    (\r acc ->
-                                        case List.reverse r of
-                                            end :: _ ->
-                                                min acc (stationDistance end)
-
-                                            [] ->
-                                                acc
-                                    )
-                                    999
-                                    pickupRoutes
-
-                            chosenPickup =
-                                List.any (\p -> List.member p route) pickups
-
-                            pickupTie =
-                                bestPickupDistance == bestDistance
-
                             longest =
                                 List.length route == maxActions
                         in
-                        ( longest, routeEndDistance == bestDistance, not pickupTie || chosenPickup )
+                        ( longest, countPickups route == bestPickups, routeEndDistance == bestDistance )
 
                     seeds =
                         [ 1, 2, 3, 5, 7, 8, 10, 42 ]
@@ -4696,7 +4709,20 @@ tutorialTests =
                     results =
                         List.map check seeds
                 in
-                Expect.equal True (List.all (\( longest, best, tie ) -> longest && best && tie) results)
+                Expect.equal True (List.all (\( longest, pickups, station ) -> longest && pickups && station) results)
+        , test "the guided route collects top-left and bottom-left pickups in one turn" <|
+            \_ ->
+                let
+                    -- seed 2: fuel at (-1, -1), O2 at (-1, 1)
+                    m =
+                        dismissDialogue (started 2)
+
+                    route =
+                        List.map (\c -> ( c.x, c.y )) (tutorialRoute m)
+                in
+                Expect.equal
+                    [ ( 0, -1 ), ( -1, -1 ), ( -1, 0 ), ( -1, 1 ) ]
+                    route
         , test "the guided route turns down to the fuel canister when it sits bottom-left" <|
             \_ ->
                 let

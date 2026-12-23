@@ -79,23 +79,27 @@ During the tutorial the Submit button SHALL be hidden until the Submit cue or th
 - **THEN** the queue is unchanged and the Undo button is drawn disabled
 
 ### Requirement: Path step highlights the next guided tile
-The path step SHALL highlight one tile at a time with a blinking border: the first tile of a walkable route from the end of the current queue that fills the remaining action slots, ends as close to the station as possible and prefers routes that pass a pending ring pickup (O2 or fuel). Before the first Scan is queued, the route SHALL stay inside the known (visible) tiles; after it, unseen tiles are allowed. The route SHALL NOT revisit the ship's tile or an already queued tile. Only clicking the highlighted tile SHALL be accepted, and it SHALL queue one move along that route.
+The path step SHALL highlight one tile at a time with a blinking border: the first tile of a walkable route from the end of the current queue that fills the remaining action slots, prefers routes that pass the most pending ring pickups (O2 or fuel), and among those ends as close to the station as possible. Before the first Scan is queued, the route SHALL stay inside the known (visible) tiles; after it, unseen tiles are allowed. The route SHALL NOT revisit the ship's tile or an already queued tile. Only clicking the highlighted tile SHALL be accepted, and it SHALL queue one move along that route.
 
 #### Scenario: First tile starts the guided route
 - **WHEN** the tutorial begins on a new run
 - **THEN** the highlighted tile is the first step of the guided route and clicking it queues one move
 
 #### Scenario: The route ends closest to the station
-- **WHEN** the path step computes the guided route for the remaining action slots
-- **THEN** among walkable routes that fill the remaining action slots and avoid blocked and already queued tiles, the route's end tile is the tile closest to the station
+- **WHEN** two walkable routes of the same length and the same number of pending ring pickups visited exist for the remaining action slots
+- **THEN** the route whose end tile is the tile closest to the station is chosen
 
 #### Scenario: The route stays inside the visible cluster before the first scan
 - **WHEN** the path step is shown before any Scan has been queued in the tutorial
 - **THEN** every tile on the guided route is a known tile
 
 #### Scenario: The route prefers a pending ring pickup
-- **WHEN** two routes of the same length and station distance exist and one passes a pending ring pickup
-- **THEN** the route passing the pickup is chosen, and among pickup routes the one reaching a pickup earliest is preferred
+- **WHEN** a walkable route fills the remaining action slots and visits more pending ring pickups than another route that ends closer to the station
+- **THEN** the route visiting more pending ring pickups is chosen; among routes visiting the same pickups, the one reaching a pickup earliest is preferred
+
+#### Scenario: The route collects both pickups on the left in one turn
+- **WHEN** the ship is at the centre with one pending ring pickup at the top-left and the other at the bottom-left
+- **THEN** the first tile goes up, followed by left, down and down, visiting both pickups in one turn
 
 #### Scenario: The route turns towards the nearest pickup
 - **WHEN** the ship is at the centre with fuel at the bottom-left and O2 at the top-right
