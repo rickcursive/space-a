@@ -3820,91 +3820,114 @@ debugTests =
         stepMsg msg m =
             update msg m |> Tuple.first
 
-        runUntilExecEnd m =
+        shipTaps n m =
+            List.foldl (\_ acc -> stepMsg (ShipTap True) acc) m (List.range 1 n)
+
+        dismissDialogue model =
             let
-                go x =
-                    if x.exec /= Nothing || not (cameraSettled x) then
-                        go (stepFrame (x.prevFrame + 16) x)
+                go n m =
+                    if n <= 0 || m.dialogue == Nothing then
+                        m
 
                     else
-                        x
+                        go (n - 1) (stepMsg DialogueTap m)
             in
-            go m
+            go 40 model
 
-        cheat =
-            let
-                loopBase =
-                    init 2
-            in
-            { loopBase | queue = cheatQueue }
+        started =
+            startRun 7 initialModel
+
+        tutorialOpen =
+            dismissDialogue started
+
+        withoutTouch before after =
+            { after | debug = before.debug, debugTaps = before.debugTaps }
     in
     describe "debug overlay"
-        [ test "init starts with the debug overlay off and startRun keeps it" <|
+        [ test "init starts with the debug overlay off and startRun keeps it while resetting the tap count" <|
             \_ ->
-                Expect.equal ( False, True )
-                    ( base.debug, (startRun 7 { base | debug = True }).debug )
-        , test "only the exact N,S,E,W queue toggles debug" <|
-            \_ ->
-                Expect.equal ( True, [ False, False, False ] )
-                    ( togglesDebug [ North, South, East, West ]
-                    , List.map togglesDebug
-                        [ [ North, South ]
-                        , [ South, North, East, West ]
-                        , [ North, South, East, West, Scan ]
-                        ]
+                Expect.equal ( False, True, 0 )
+                    ( base.debug
+                    , (startRun 7 { base | debug = True }).debug
+                    , (startRun 7 (shipTaps 4 base)).debugTaps
                     )
-        , test "Submit on N,S,E,W toggles debug on and the turn resolves normally" <|
+        , test "four ship taps are not enough and the fifth toggles debug" <|
             \_ ->
-                let
-                    started =
-                        stepMsg Submit cheat
-
-                    done =
-                        runUntilExecEnd started
-                in
-                Expect.equal ( True, True, ( startCoord, ( startFuel - 4, startOxygen - 1, 1 ) ) )
-                    ( started.debug, started.exec /= Nothing, ( done.ship, ( done.fuel, done.oxygen, done.turn ) ) )
-        , test "a second matching Submit toggles debug off" <|
-            \_ ->
-                let
-                    done =
-                        runUntilExecEnd (stepMsg Submit cheat)
-
-                    again =
-                        stepMsg Submit { done | queue = cheatQueue }
-                in
-                Expect.equal ( True, False ) ( done.debug, again.debug )
-        , test "a non-matching queue leaves debug unchanged" <|
-            \_ ->
-                let
-                    other =
-                        { base | queue = [ North, South, East, Scan ] }
-                in
-                Expect.equal ( False, True )
-                    ( (stepMsg Submit other).debug
-                    , (stepMsg Submit { base | debug = True, queue = [ North, South, East, Scan ] }).debug
+                Expect.equal ( False, True, False )
+                    ( (shipTaps 4 base).debug
+                    , (shipTaps 5 base).debug
+                    , (shipTaps 10 base).debug
                     )
-        , test "Submit on the cheat queue is ignored outside playing or while executing" <|
+        , test "a miss resets the consecutive ship tap count" <|
             \_ ->
                 let
-                    title =
-                        { cheat | screen = ScreenTitle }
+                    interrupted =
+                        shipTaps 4 base
+                            |> stepMsg (ShipTap False)
+                            |> stepMsg (ShipTap True)
+                in
+                Expect.equal ( False, 1, True )
+                    ( interrupted.debug
+                    , interrupted.debugTaps
+                    , (stepMsg (ShipTap False) interrupted).debugTaps == 0
+                    )
+        , test "a new run resets the tap count" <|
+            \_ ->
+                let
+                    restarted =
+                        startRun 7 (shipTaps 4 base)
+                            |> stepMsg (ShipTap True)
+                in
+                Expect.equal ( False, 1 ) ( restarted.debug, restarted.debugTaps )
+        , test "the gesture toggles during the starting dialogue without changing it" <|
+            \_ ->
+                let
+                    after =
+                        shipTaps 5 started
+                in
+                Expect.equal ( True, True )
+                    ( after.debug, withoutTouch started after == started )
+        , test "the gesture toggles during a tutorial step without changing it" <|
+            \_ ->
+                let
+                    after =
+                        shipTaps 5 tutorialOpen
+                in
+                Expect.equal ( True, True )
+                    ( after.debug, withoutTouch tutorialOpen after == tutorialOpen )
+        , test "the gesture toggles during a tutorial cue without changing it" <|
+            \_ ->
+                let
+                    cue =
+                        { tutorialOpen
+                            | tutorial =
+                                Maybe.map (\state -> { state | cue = Just CueQueue, elapsed = 0 }) tutorialOpen.tutorial
+                        }
 
-                    help =
-                        { cheat | screen = ScreenHelp }
-
-                    result =
-                        { cheat | screen = ScreenResult }
-
+                    after =
+                        shipTaps 5 cue
+                in
+                Expect.equal ( True, True )
+                    ( after.debug, withoutTouch cue after == cue )
+        , test "the gesture toggles during turn execution without changing the turn" <|
+            \_ ->
+                let
                     executing =
-                        { cheat | exec = (stepMsg Submit cheat).exec }
+                        stepMsg Submit { base | queue = [ East, West ] }
+
+                    after =
+                        shipTaps 5 executing
+                in
+                Expect.equal ( True, True )
+                    ( after.debug, withoutTouch executing after == executing )
+        , test "the gesture is ignored outside the playing screen" <|
+            \_ ->
+                let
+                    screens =
+                        [ ScreenTitle, ScreenHelp, ScreenStation, ScreenResult ]
                 in
                 Expect.equal [ False, False, False, False ]
-                    [ (stepMsg Submit title).debug
-                    , (stepMsg Submit help).debug
-                    , (stepMsg Submit result).debug
-                    , (stepMsg Submit executing).debug
-                    ]
+                    (List.map (\screen -> (shipTaps 5 { base | screen = screen }).debug) screens)
         , test "drawView hides the debug payload when off or on menu screens" <|
             \_ ->
                 Expect.equal ( Nothing, Nothing, Nothing )
@@ -3928,12 +3951,8 @@ debugTests =
                     ( view, moved )
         , test "the debug payload is shown on the result screen" <|
             \_ ->
-                let
-                    finished =
-                        runUntilExecEnd (stepMsg Submit cheat)
-                in
-                Expect.equal ( Just { seed = 2, x = 0, y = 0 } )
-                    (drawView { finished | debug = True, screen = ScreenResult }).frame.debug
+                Expect.equal ( Just { seed = 42, x = 0, y = 0 } )
+                    (drawView { base | debug = True, screen = ScreenResult }).frame.debug
         ]
 
 
