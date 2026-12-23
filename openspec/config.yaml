@@ -5,10 +5,8 @@ skillsScope: project
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
 # Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  Start new openspec-explore sessions in a new git worktree off main (generally): `git worktree add -b explore/<topic> .worktrees/<topic> main` (`.worktrees/` is gitignored).
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
