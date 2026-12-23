@@ -29,19 +29,19 @@ When a queued move targets a debris tile, the ship SHALL stay in place and that 
 - **THEN** the ship nudges toward the debris and returns, and the debris tile flashes, before the next phase begins
 
 ### Requirement: Salvage restores resources
-Entering a salvage tile SHALL restore the resource it carries (fuel or oxygen) to the ship. During real-time resolution the pickup SHALL show a visible cue (floating "+2" and a flash on the affected HUD gauge).
+Entering a salvage tile SHALL restore the resource it carries to the ship: a fuel salvage tile restores 8 fuel and an oxygen salvage tile restores 2 oxygen. During real-time resolution the pickup SHALL show a visible cue (a floating amount matching the resource's gain and a flash on the affected HUD gauge).
 
 #### Scenario: Fuel salvage restores fuel
 - **WHEN** the ship moves onto a fuel salvage tile
-- **THEN** the ship's fuel increases
+- **THEN** the ship's fuel increases by 8
 
 #### Scenario: Oxygen salvage restores oxygen
 - **WHEN** the ship moves onto an oxygen salvage tile
-- **THEN** the ship's oxygen increases
+- **THEN** the ship's oxygen increases by 2
 
 #### Scenario: Pickup is shown during resolution
 - **WHEN** a queued move enters a salvage tile during turn execution
-- **THEN** the pickup cue appears at that tile and the affected gauge flashes before the next phase begins
+- **THEN** the pickup cue shows the resource's gain (`+8` for fuel, `+2` for oxygen) at that tile and the affected gauge flashes before the next phase begins
 
 ### Requirement: Resource depletion loses
 When fuel or oxygen reaches zero after a world tick and the ship is not on the station tile, the game SHALL be lost.

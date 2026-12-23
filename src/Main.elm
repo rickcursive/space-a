@@ -71,7 +71,9 @@ type alias MarkView =
 
 type alias HudView =
     { fuel : Int
+    , maxFuel : Int
     , oxygen : Int
+    , maxOxygen : Int
     , parts : Int
     , turn : Int
     , status : String
@@ -194,6 +196,7 @@ type alias DebugView =
 type alias CueView =
     { kind : String
     , resource : String
+    , amount : Int
     , progress : Float
     , x : Float
     , y : Float
@@ -719,17 +722,14 @@ scheduledAt length p =
 
     else if maxActions >= 2 then
         let
-            fuelTurn =
-                (p - 1) // maxActions + 1
-
             oxygenTurn =
                 (p - 2) // maxActions + 1
 
             isFuel =
-                modBy maxActions (p - 1) == 0 && fuelTurn >= startFuel && modBy salvageAmount (fuelTurn - startFuel) == 0
+                p >= startFuel && modBy fuelPickupAmount (p - startFuel) == 0
 
             isOxygen =
-                p >= 2 && modBy maxActions (p - 2) == 0 && oxygenTurn >= startOxygen && modBy salvageAmount (oxygenTurn - startOxygen) == 0
+                p >= 2 && modBy maxActions (p - 2) == 0 && oxygenTurn >= startOxygen && modBy oxygenPickupAmount (oxygenTurn - startOxygen) == 0
         in
         if isFuel then
             Just Fuel
@@ -740,10 +740,10 @@ scheduledAt length p =
         else
             Nothing
 
-    else if p >= startOxygen - 1 && modBy salvageAmount (p - (startOxygen - 1)) == 0 then
+    else if p >= startOxygen - 1 && modBy oxygenPickupAmount (p - (startOxygen - 1)) == 0 then
         Just Oxygen
 
-    else if p >= startFuel && modBy salvageAmount (p - startFuel) == 0 then
+    else if p >= startFuel && modBy fuelPickupAmount (p - startFuel) == 0 then
         Just Fuel
 
     else
@@ -857,7 +857,7 @@ togglesDebug queue =
 
 startFuel : Int
 startFuel =
-    8
+    42
 
 
 startOxygen : Int
@@ -865,9 +865,24 @@ startOxygen =
     8
 
 
-salvageAmount : Int
-salvageAmount =
+fuelPickupAmount : Int
+fuelPickupAmount =
+    8
+
+
+oxygenPickupAmount : Int
+oxygenPickupAmount =
     2
+
+
+pickupAmount : Resource -> Int
+pickupAmount resource =
+    case resource of
+        Fuel ->
+            fuelPickupAmount
+
+        Oxygen ->
+            oxygenPickupAmount
 
 
 refuelCost : Int
@@ -1599,6 +1614,7 @@ neighbours c =
 type Event
     = Moved Coord Coord
     | Bumped Coord
+    | Stalled Coord
     | Scanned
     | Salvaged Resource Int
     | Ticked
@@ -1640,21 +1656,24 @@ moveWithEvents d model =
                 tileAtWithIndex model.corridorIndex model.seed target
 
         moved =
-            { model | ship = target, heading = heading, known = Set.insert (key target) model.known }
+            { model | ship = target, heading = heading, fuel = max 0 (model.fuel - 1), known = Set.insert (key target) model.known }
     in
     if blocksMovement tile then
         ( { model | heading = heading, known = Set.insert (key target) model.known }, [ Bumped target ] )
 
+    else if model.fuel <= 0 then
+        ( { model | heading = heading }, [ Stalled target ] )
+
     else
         case tile of
             Salvage Fuel ->
-                ( { moved | fuel = model.fuel + salvageAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
-                , [ Moved model.ship target, Salvaged Fuel salvageAmount ]
+                ( { moved | fuel = moved.fuel + fuelPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
+                , [ Moved model.ship target, Salvaged Fuel fuelPickupAmount ]
                 )
 
             Salvage Oxygen ->
-                ( { moved | oxygen = model.oxygen + salvageAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
-                , [ Moved model.ship target, Salvaged Oxygen salvageAmount ]
+                ( { moved | oxygen = model.oxygen + oxygenPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
+                , [ Moved model.ship target, Salvaged Oxygen oxygenPickupAmount ]
                 )
 
             _ ->
@@ -1754,8 +1773,7 @@ resolve model =
 tick : Model -> Model
 tick model =
     { model
-        | fuel = max 0 (model.fuel - 1)
-        , oxygen = max 0 (model.oxygen - 1)
+        | oxygen = max 0 (model.oxygen - 1)
     }
 
 
@@ -1810,6 +1828,7 @@ submit model =
 type Phase
     = MovePhase Coord Coord
     | BumpPhase Coord
+    | StallPhase Coord
     | ScanPhase
     | SalvagePhase Resource Coord
     | TickPhase
@@ -1856,6 +1875,9 @@ phaseDuration phase =
             moveDuration
 
         BumpPhase _ ->
+            bumpDuration
+
+        StallPhase _ ->
             bumpDuration
 
         ScanPhase ->
@@ -2148,6 +2170,9 @@ phasesFor events =
         Bumped target :: _ ->
             Just ( BumpPhase target, Nothing )
 
+        Stalled target :: _ ->
+            Just ( StallPhase target, Nothing )
+
         Scanned :: _ ->
             Just ( ScanPhase, Nothing )
 
@@ -2286,6 +2311,19 @@ shipTileFloat model =
                     moveTweenPosition exec from to
 
                 Just (BumpPhase target) ->
+                    let
+                        f =
+                            sin (pi * phaseProgress exec) * 0.25
+
+                        dx =
+                            toFloat (target.x - model.ship.x)
+
+                        dy =
+                            toFloat (target.y - model.ship.y)
+                    in
+                    ( toFloat model.ship.x + dx * f, toFloat model.ship.y + dy * f )
+
+                Just (StallPhase target) ->
                     let
                         f =
                             sin (pi * phaseProgress exec) * 0.25
@@ -3108,15 +3146,27 @@ drawView model =
                                 Just
                                     { kind = "bump"
                                     , resource = ""
+                                    , amount = 0
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
+                                    }
+
+                            Just (StallPhase _) ->
+                                Just
+                                    { kind = "stall"
+                                    , resource = ""
+                                    , amount = 0
+                                    , progress = phaseProgressValue
+                                    , x = shipScreenX
+                                    , y = shipScreenY
                                     }
 
                             Just ScanPhase ->
                                 Just
                                     { kind = "scan"
                                     , resource = ""
+                                    , amount = 0
                                     , progress = phaseProgressValue
                                     , x = shipScreenX
                                     , y = shipScreenY
@@ -3130,6 +3180,7 @@ drawView model =
                                 Just
                                     { kind = "salvage"
                                     , resource = resourceName resource
+                                    , amount = pickupAmount resource
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
@@ -3139,6 +3190,7 @@ drawView model =
                                 Just
                                     { kind = "tick"
                                     , resource = ""
+                                    , amount = 0
                                     , progress = phaseProgressValue
                                     , x = 0
                                     , y = 0
@@ -3194,7 +3246,7 @@ drawView model =
                         Nothing
 
             fuelFlash =
-                flashKind == Just FuelFlash || flashKind == Just TickFlash
+                flashKind == Just FuelFlash
 
             oxygenFlash =
                 flashKind == Just OxygenFlash || flashKind == Just TickFlash
@@ -3343,7 +3395,9 @@ drawView model =
 
             hud =
                 { fuel = model.fuel
+                , maxFuel = startFuel
                 , oxygen = model.oxygen
+                , maxOxygen = startOxygen
                 , parts = model.parts
                 , turn = model.turn
                 , status = statusLabel
@@ -3393,8 +3447,8 @@ drawView model =
                             , title = "HOW TO PLAY"
                             , lines =
                                 [ "DOCK AT THE STATION TO REFUEL"
-                                , "BEFORE FUEL OR OXYGEN"
-                                , "RUNS OUT."
+                                , "OXYGEN DRAINS EVERY TURN"
+                                , "FUEL DRAINS EVERY MOVE"
                                 , ""
                                 , "SALVAGE PICKUPS YIELD"
                                 , "SALVAGE PARTS."
@@ -3573,6 +3627,9 @@ drawView model =
                                     True
 
                                 Just (BumpPhase _) ->
+                                    True
+
+                                Just (StallPhase _) ->
                                     True
 
                                 _ ->

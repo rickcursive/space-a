@@ -41,11 +41,11 @@ Activating `START` on the title screen SHALL begin a new run on a fresh world se
 - **THEN** both generate identical tile content at every coordinate
 
 ### Requirement: How-to-play panel
-Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station to refuel before fuel or oxygen runs out, then keep exploring) and the basic controls (tap tiles to navigate and build a path, use the ability bar and keys `1`-`4` for abilities, and submit the turn with the red button or `Space`). The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
+Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station to refuel before fuel or oxygen runs out, then keep exploring), the two clocks (oxygen drains on every turn, fuel drains on every move), and the basic controls. The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
 
 #### Scenario: How to play opens the panel
 - **WHEN** the player activates `HOW TO PLAY` on the title screen
-- **THEN** a help panel is drawn on the canvas with the goal and controls, and the game is still not in a run
+- **THEN** a help panel is drawn on the canvas with the goal, the two clocks and the controls, and the game is still not in a run
 
 #### Scenario: Back returns to the title
 - **WHEN** the help panel is shown and the player activates `BACK`

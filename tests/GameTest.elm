@@ -326,12 +326,13 @@ worldGridTests =
                 Expect.equal True (List.all (\s -> corridorClear s && outsideUnchanged s) seeds)
         , test "corridorSalvage schedules pickups only past the resource budget" <|
             \_ ->
-                Expect.equal
-                    ( [], [], [ ( 29, Fuel ), ( 30, Oxygen ), ( 37, Fuel ), ( 38, Oxygen ) ] )
-                    ( corridorSalvage 16
-                    , corridorSalvage 29
-                    , corridorSalvage 40
-                    )
+                Expect.all
+                    [ \_ -> Expect.equal [] (corridorSalvage 16)
+                    , \_ -> Expect.equal [] (corridorSalvage 29)
+                    , \_ -> Expect.equal [ ( 30, Oxygen ), ( 38, Oxygen ) ] (corridorSalvage 40)
+                    , \_ -> Expect.equal [ ( 30, Oxygen ), ( 38, Oxygen ), ( 42, Fuel ), ( 46, Oxygen ) ] (corridorSalvage 50)
+                    ]
+                    ()
         , test "scheduled salvage is forced on the corridor and never on the station tile" <|
             \_ ->
                 let
@@ -345,14 +346,17 @@ worldGridTests =
                         corridorSalvage length
                 in
                 Expect.all
-                    [ \_ -> Expect.equal Nothing (scheduledAt length length)
-                    , \_ -> Expect.equal (Just Fuel) (scheduledAt 40 29)
-                    , \_ -> Expect.equal (Just Oxygen) (scheduledAt 40 30)
-                    , \_ -> Expect.equal (Salvage Fuel) (corridorTile 40 seed { x = 0, y = 0 } 29)
-                    , \_ -> Expect.equal (Salvage Oxygen) (corridorTile 40 seed { x = 0, y = 0 } 30)
-                    , \_ -> Expect.equal (List.filter (\( p, _ ) -> p < length) (corridorSalvage 40)) scheduled
+                    [ \_ -> Expect.equal Nothing (scheduledAt 60 60)
+                    , \_ -> Expect.equal (Just Fuel) (scheduledAt 60 42)
+                    , \_ -> Expect.equal (Just Oxygen) (scheduledAt 60 30)
+                    , \_ -> Expect.equal (Salvage Fuel) (corridorTile 60 seed { x = 0, y = 0 } 42)
+                    , \_ -> Expect.equal (Salvage Oxygen) (corridorTile 60 seed { x = 0, y = 0 } 30)
+                    , \_ -> Expect.equal (List.filter (\( p, _ ) -> p < length) (corridorSalvage 60)) scheduled
                     ]
                     ()
+        , test "the default 16-tile corridor needs no scheduled salvage" <|
+            \_ ->
+                Expect.equal [] (corridorSalvage 16)
         , test "a full-pace corridor crossing wins for any corridor length" <|
             \_ ->
                 let
@@ -382,21 +386,25 @@ worldGridTests =
                                                         ( p, f, o )
 
                                                     else
+                                                        let
+                                                            f1 =
+                                                                max 0 (f - 1)
+                                                        in
                                                         case scheduledAt length np of
                                                             Just Fuel ->
-                                                                ( np, f + salvageAmount, o )
+                                                                ( np, f1 + fuelPickupAmount, o )
 
                                                             Just Oxygen ->
-                                                                ( np, f, o + salvageAmount )
+                                                                ( np, f1, o + oxygenPickupAmount )
 
                                                             Nothing ->
-                                                                ( np, f, o )
+                                                                ( np, f1, o )
                                                 )
                                                 ( pos, fuel, oxygen )
                                                 (List.indexedMap Tuple.pair (List.repeat maxActions 0))
                                                 |> (\( p, f, o ) ->
                                                         if p > pos then
-                                                            ( p, f - 1, o - 1 )
+                                                            ( p, f, o - 1 )
 
                                                         else
                                                             ( p, f, o )
@@ -414,7 +422,7 @@ worldGridTests =
                         go 0 startFuel startOxygen 0
                 in
                 Expect.equal True
-                    (List.all wins [ 1, 2, 3, 16, 28, 29, 30, 31, 32, 40, 41, 100, 500 ])
+                    (List.all wins [ 1, 2, 3, 16, 28, 29, 30, 31, 32, 40, 41, 42, 43, 50, 100, 500 ])
         , test "following the corridor through submit wins" <|
             \_ ->
                 let
@@ -706,13 +714,13 @@ turnQueueTests =
 tickTests : Test
 tickTests =
     describe "world tick"
-        [ test "tick consumes fuel and oxygen" <|
+        [ test "tick drains oxygen only" <|
             \_ ->
                 let
                     m =
                         tick (init 42)
                 in
-                Expect.equal ( startFuel - 1, startOxygen - 1 ) ( m.fuel, m.oxygen )
+                Expect.equal ( startFuel, startOxygen - 1 ) ( m.fuel, m.oxygen )
         , test "resources floor at zero" <|
             \_ ->
                 let
@@ -784,7 +792,7 @@ pocTests =
                     m =
                         { base | ship = { x = coord.x - 1, y = coord.y } }
                 in
-                Expect.equal (startFuel + salvageAmount) (resolve { m | queue = [ East ] }).fuel
+                Expect.equal (startFuel - 1 + fuelPickupAmount) (resolve { m | queue = [ East ] }).fuel
         , test "oxygen salvage restores oxygen" <|
             \_ ->
                 let
@@ -797,7 +805,7 @@ pocTests =
                     m =
                         { base | ship = { x = coord.x - 1, y = coord.y } }
                 in
-                Expect.equal (startOxygen + salvageAmount) (resolve { m | queue = [ East ] }).oxygen
+                Expect.equal (startOxygen + oxygenPickupAmount) (resolve { m | queue = [ East ] }).oxygen
         , test "docking opens the station screen" <|
             \_ ->
                 let
@@ -838,13 +846,6 @@ pocTests =
                         submit { m | queue = [ South, South, South ] }
                 in
                 Expect.equal ( stationCoord, ScreenStation ) ( ended.ship, ended.screen )
-        , test "depleting fuel loses" <|
-            \_ ->
-                let
-                    base =
-                        init 42
-                in
-                Expect.equal Lost (submit { base | fuel = 1 }).status
         , test "depleting oxygen loses" <|
             \_ ->
                 let
@@ -867,7 +868,7 @@ pocTests =
                     after =
                         resolve { m | queue = [ East ] }
                 in
-                Expect.equal ( startFuel + salvageAmount, 1 ) ( after.fuel, after.parts )
+                Expect.equal ( startFuel - 1 + fuelPickupAmount, 1 ) ( after.fuel, after.parts )
         , test "oxygen pickup grants a salvage part" <|
             \_ ->
                 let
@@ -883,7 +884,7 @@ pocTests =
                     after =
                         resolve { m | queue = [ East ] }
                 in
-                Expect.equal ( startOxygen + salvageAmount, 1 ) ( after.oxygen, after.parts )
+                Expect.equal ( startOxygen + oxygenPickupAmount, 1 ) ( after.oxygen, after.parts )
         ]
 
 
@@ -1052,6 +1053,14 @@ stationTests =
                         runUntilExecEnd (stepMsg Submit start)
                 in
                 Expect.equal ( stationCoord, ScreenStation, 1 ) ( done.ship, done.screen, done.turn )
+        , test "a stalled move on the station docking is safe" <|
+            \_ ->
+                let
+                    done =
+                        submit { base | ship = stationCoord, fuel = 0, oxygen = 5, queue = [ East ] }
+                in
+                Expect.equal ( ( Playing, ScreenStation ), ( stationCoord, startOxygen ) )
+                    ( ( done.status, done.screen ), ( done.ship, done.oxygen ) )
         ]
 
 
@@ -2228,6 +2237,50 @@ executionTests =
                         stepWithEvents East base
                 in
                 Expect.equal [ Moved { x = 0, y = 0 } { x = 1, y = 0 } ] events
+        , test "a successful move spends one fuel" <|
+            \_ ->
+                let
+                    ( after, _ ) =
+                        stepWithEvents East base
+                in
+                Expect.equal ( startFuel - 1 ) after.fuel
+        , test "a blocked move spends no fuel" <|
+            \_ ->
+                let
+                    ( after, _ ) =
+                        stepWithEvents North { base | ship = { x = 0, y = -4 } }
+                in
+                Expect.equal startFuel after.fuel
+        , test "Scan spends no fuel" <|
+            \_ ->
+                let
+                    ( after, _ ) =
+                        stepWithEvents Scan base
+                in
+                Expect.equal startFuel after.fuel
+        , test "a move at zero fuel stalls in place without revealing the target" <|
+            \_ ->
+                let
+                    start =
+                        { base | ship = { x = 3, y = 0 }, fuel = 0 }
+
+                    ( after, events ) =
+                        stepWithEvents East start
+                in
+                Expect.equal ( [ Stalled { x = 4, y = 0 } ], ( start.ship, ( 0, Unseen ) ) )
+                    ( events, ( after.ship, ( after.fuel, visibility after { x = 4, y = 0 } ) ) )
+        , test "a stall away from the station loses at the tick" <|
+            \_ ->
+                let
+                    done =
+                        submit { base | fuel = 0, queue = [ East ] }
+
+                    screen =
+                        (drawView done).frame.screen
+                in
+                Expect.equal
+                    ( Lost, ScreenResult, Just ( "result", "GAME OVER" ) )
+                    ( done.status, done.screen, Maybe.map (\s -> ( s.kind, s.title )) screen )
         , test "bumping into debris emits a Bumped event and reveals it" <|
             \_ ->
                 let
@@ -2252,7 +2305,7 @@ executionTests =
                         stepWithEvents East { base | ship = { x = 6, y = 0 } }
                 in
                 Expect.equal
-                    [ Moved { x = 6, y = 0 } { x = 7, y = 0 }, Salvaged Oxygen salvageAmount ]
+                    [ Moved { x = 6, y = 0 } { x = 7, y = 0 }, Salvaged Oxygen oxygenPickupAmount ]
                     events
         , test "Submit locks input and starts execution" <|
             \_ ->
@@ -2430,7 +2483,54 @@ executionTests =
                             |> Maybe.map .resource
                 in
                 Expect.equal ( Just "oxygen", Just "fuel" ) ( oxygenCue, fuelCue )
-        , test "tick flashes both gauges" <|
+        , test "salvage cue carries the pickup amount" <|
+            \_ ->
+                let
+                    -- seed 37: (6,0) -> (7,0) is oxygen salvage on the corridor
+                    oxygenCue =
+                        runUntil (\m -> cueKind m == Just "salvage")
+                            (submitted { base | ship = { x = 6, y = 0 }, queue = [ East ] })
+                            |> drawView
+                            |> .frame
+                            |> .cue
+                            |> Maybe.map .amount
+
+                    fuelStart =
+                        firstTile 37 (\t -> t == Salvage Fuel)
+
+                    fuelCue =
+                        runUntil (\m -> cueKind m == Just "salvage")
+                            (submitted { base | ship = { x = fuelStart.x - 1, y = fuelStart.y }, queue = [ East ] })
+                            |> drawView
+                            |> .frame
+                            |> .cue
+                            |> Maybe.map .amount
+                in
+                Expect.equal ( Just oxygenPickupAmount, Just fuelPickupAmount ) ( oxygenCue, fuelCue )
+        , test "a stalled move shows the stall cue at the ship" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | fuel = 0, queue = [ East ] }
+
+                    stalled =
+                        runUntil (\m -> cueKind m == Just "stall") started
+
+                    view =
+                        drawView stalled
+                in
+                Expect.equal
+                    ( Just "stall", Just (toFloat ((worldToViewport stalled { x = 0, y = 0 }).col * tileSize)) )
+                    ( Maybe.map .kind view.frame.cue, Maybe.map .x view.frame.cue )
+        , test "bumping into debris at zero fuel still reveals it as a bump" <|
+            \_ ->
+                let
+                    ( after, events ) =
+                        stepWithEvents North { base | ship = { x = 0, y = -4 }, fuel = 0 }
+                in
+                Expect.equal ( [ Bumped { x = 0, y = -5 } ], Visited )
+                    ( events, visibility after { x = 0, y = -5 } )
+        , test "tick flashes the oxygen gauge only" <|
             \_ ->
                 let
                     started =
@@ -2440,7 +2540,7 @@ executionTests =
                         runUntil (\m -> cueKind m == Just "tick") started
                             |> drawView
                 in
-                Expect.equal ( True, True, Just "tick" )
+                Expect.equal ( False, True, Just "tick" )
                     ( tickView.frame.hud.fuelFlash, tickView.frame.hud.oxygenFlash, Maybe.map .kind tickView.frame.cue )
         , test "bump shows the bump cue" <|
             \_ ->
@@ -2467,7 +2567,7 @@ executionTests =
                         drawView done
 
                     lost =
-                        drawView (runExecution (submitted { base | fuel = 1 }))
+                        drawView (runExecution (submitted { base | oxygen = 1 }))
                 in
                 Expect.equal ( True, ( False, True ), False )
                     ( List.all .enabled (List.filter (\a -> a.ability == "scan") view.frame.hud.abilities)
@@ -2634,7 +2734,7 @@ gameFlowTests =
             { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
 
         loseRun =
-            { base | fuel = 1, queue = [ North ] }
+            { base | oxygen = 1, queue = [ North ] }
     in
     describe "game flow"
         [ test "init stays on the playing screen and initialModel starts on the title" <|
@@ -2701,6 +2801,11 @@ gameFlowTests =
                             , String.contains "REFUEL" joined
                             )
                     , \_ ->
+                        Expect.equal ( True, True )
+                            ( String.contains "EVERY TURN" joined
+                            , String.contains "EVERY MOVE" joined
+                            )
+                    , \_ ->
                         Expect.equal ( True, True, True )
                             ( String.contains "TILES" joined
                             , String.contains "1-4" joined
@@ -2760,7 +2865,7 @@ gameFlowTests =
                         runExecution (stepMsg Submit { base | queue = [ East ] })
 
                     lost =
-                        runExecution (stepMsg Submit { base | fuel = 1 })
+                        runExecution (stepMsg Submit { base | oxygen = 1 })
                 in
                 Expect.equal ( True, Playing, ( False, Lost ) )
                     ( done.interactive, done.status, ( lost.interactive, lost.status ) )
@@ -2808,7 +2913,7 @@ gameFlowTests =
                         (drawView done).frame.screen
                 in
                 Expect.equal
-                    ( Just [ "TURNS 1", "SALVAGE 0", "FUEL 7", "OXYGEN 8" ] )
+                    ( Just [ "TURNS 1", "SALVAGE 0", "FUEL 41", "OXYGEN 8" ] )
                     (Maybe.map .lines screen)
         , test "the result screen shows GAME OVER and the run stats after a loss" <|
             \_ ->
@@ -3243,7 +3348,7 @@ debugTests =
                     done =
                         runUntilExecEnd started
                 in
-                Expect.equal ( True, True, ( startCoord, ( startFuel - 1, startOxygen - 1, 1 ) ) )
+                Expect.equal ( True, True, ( startCoord, ( startFuel - 4, startOxygen - 1, 1 ) ) )
                     ( started.debug, started.exec /= Nothing, ( done.ship, ( done.fuel, done.oxygen, done.turn ) ) )
         , test "a second matching Submit toggles debug off" <|
             \_ ->
@@ -4159,7 +4264,7 @@ tutorialTests =
 
                     lost =
                         { base
-                            | fuel = 1
+                            | oxygen = 1
                             , queue = [ North, North, North, North ]
                             , tutorial = Just { initialTutorial | step = TutorialSubmit }
                         }
@@ -4180,7 +4285,7 @@ tutorialTests =
                                 init 42
                         in
                         { base
-                            | fuel = 1
+                            | oxygen = 1
                             , queue = [ North ]
                         }
                             |> stepMsg Submit
