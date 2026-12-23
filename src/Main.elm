@@ -957,6 +957,7 @@ type alias Upgrades =
     { fuelTank : Int
     , oxygenTank : Int
     , actionSlots : Int
+    , scanner : Int
     }
 
 
@@ -964,11 +965,12 @@ type UpgradeTrack
     = FuelTank
     | OxygenTank
     | ActionSlots
+    | Scanner
 
 
 noUpgrades : Upgrades
 noUpgrades =
-    { fuelTank = 0, oxygenTank = 0, actionSlots = 0 }
+    { fuelTank = 0, oxygenTank = 0, actionSlots = 0, scanner = 0 }
 
 
 fuelTankMax : Int
@@ -1001,6 +1003,16 @@ actionSlotGain =
     1
 
 
+scannerMax : Int
+scannerMax =
+    3
+
+
+scannerGain : Int
+scannerGain =
+    1
+
+
 upgradeLevel : UpgradeTrack -> Upgrades -> Int
 upgradeLevel track upgrades =
     case track of
@@ -1012,6 +1024,9 @@ upgradeLevel track upgrades =
 
         ActionSlots ->
             upgrades.actionSlots
+
+        Scanner ->
+            upgrades.scanner
 
 
 upgradeMaxLevel : UpgradeTrack -> Int
@@ -1026,6 +1041,9 @@ upgradeMaxLevel track =
         ActionSlots ->
             actionSlotsMax
 
+        Scanner ->
+            scannerMax
+
 
 setUpgradeLevel : UpgradeTrack -> Int -> Upgrades -> Upgrades
 setUpgradeLevel track level upgrades =
@@ -1038,6 +1056,9 @@ setUpgradeLevel track level upgrades =
 
         ActionSlots ->
             { upgrades | actionSlots = level }
+
+        Scanner ->
+            { upgrades | scanner = level }
 
 
 tankFuel : Model -> Int
@@ -1055,9 +1076,32 @@ actionLimit model =
     maxActions + actionSlotGain * model.upgrades.actionSlots
 
 
-upgradeCost : Int -> Int
-upgradeCost level =
-    3 * 2 ^ level
+scannerLevel : Model -> Int
+scannerLevel model =
+    1 + model.upgrades.scanner
+
+
+scannerRadius : Model -> Int
+scannerRadius model =
+    1 + scannerLevel model
+
+
+upgradeCost : UpgradeTrack -> Int -> Int
+upgradeCost track level =
+    case track of
+        Scanner ->
+            case level of
+                0 ->
+                    5
+
+                1 ->
+                    15
+
+                _ ->
+                    40
+
+        _ ->
+            3 * 2 ^ level
 
 
 canBuyUpgrade : UpgradeTrack -> Model -> Bool
@@ -1068,7 +1112,7 @@ canBuyUpgrade track model =
     in
     model.screen == ScreenStation
         && level < upgradeMaxLevel track
-        && model.parts >= upgradeCost level
+        && model.parts >= upgradeCost track level
 
 
 buyUpgrade : UpgradeTrack -> Model -> Model
@@ -1080,7 +1124,7 @@ buyUpgrade track model =
     if canBuyUpgrade track model then
         { model
             | upgrades = setUpgradeLevel track (level + 1) model.upgrades
-            , parts = model.parts - upgradeCost level
+            , parts = model.parts - upgradeCost track level
         }
 
     else
@@ -1099,6 +1143,9 @@ upgradeTrackName track =
         ActionSlots ->
             "Action slots"
 
+        Scanner ->
+            "Scanner"
+
 
 upgradeTrackId : UpgradeTrack -> String
 upgradeTrackId track =
@@ -1111,6 +1158,9 @@ upgradeTrackId track =
 
         ActionSlots ->
             "action-slots"
+
+        Scanner ->
+            "scanner"
 
 
 upgradeEffect : UpgradeTrack -> String
@@ -1125,10 +1175,23 @@ upgradeEffect track =
         ActionSlots ->
             "+" ++ String.fromInt actionSlotGain ++ " ACTION"
 
+        Scanner ->
+            "+" ++ String.fromInt scannerGain ++ " RADIUS"
+
+
+upgradeLevelBase : UpgradeTrack -> Int
+upgradeLevelBase track =
+    case track of
+        Scanner ->
+            1
+
+        _ ->
+            0
+
 
 upgradeTracks : List UpgradeTrack
 upgradeTracks =
-    [ FuelTank, OxygenTank, ActionSlots ]
+    [ FuelTank, OxygenTank, ActionSlots, Scanner ]
 
 
 stationRows : Model -> List UpgradeRowView
@@ -1142,13 +1205,16 @@ stationRows model =
                 maxLevel =
                     upgradeMaxLevel track
 
+                base =
+                    upgradeLevelBase track
+
                 atMax =
                     level >= maxLevel
             in
             { id = "upgrade:" ++ upgradeTrackId track
             , label = upgradeTrackName track
-            , level = level
-            , maxLevel = maxLevel
+            , level = base + level
+            , maxLevel = base + maxLevel
             , effect =
                 if atMax then
                     "MAX"
@@ -1160,7 +1226,7 @@ stationRows model =
                     0
 
                 else
-                    upgradeCost level
+                    upgradeCost track level
             , enabled = canBuyUpgrade track model
             }
         )
@@ -2482,6 +2548,7 @@ upgradesEncoder upgrades =
         [ ( "fuelTank", E.int upgrades.fuelTank )
         , ( "oxygenTank", E.int upgrades.oxygenTank )
         , ( "actionSlots", E.int upgrades.actionSlots )
+        , ( "scanner", E.int upgrades.scanner )
         ]
 
 
@@ -2688,10 +2755,11 @@ headingDecoder =
 
 upgradesDecoder : JD.Decoder Upgrades
 upgradesDecoder =
-    JD.map3 Upgrades
+    JD.map4 Upgrades
         (JD.field "fuelTank" JD.int)
         (JD.field "oxygenTank" JD.int)
         (JD.field "actionSlots" JD.int)
+        (JD.maybe (JD.field "scanner" JD.int) |> JD.map (Maybe.withDefault 0))
 
 
 statusDecoder : JD.Decoder Status
@@ -2843,6 +2911,9 @@ persistValue msg before after =
                 "upgrade:action-slots" ->
                     upgradeSaved before after
 
+                "upgrade:scanner" ->
+                    upgradeSaved before after
+
                 "end-run" ->
                     if before.screen == ScreenStation && after.screen == ScreenResult then
                         Just ""
@@ -2948,6 +3019,24 @@ neighbours c =
         )
 
 
+scanReveal : Int -> Coord -> Set ( Int, Int )
+scanReveal radius c =
+    List.concatMap
+        (\dy ->
+            List.filterMap
+                (\dx ->
+                    if abs dx + abs dy <= radius && (dx /= 0 || dy /= 0) then
+                        Just ( c.x + dx, c.y + dy )
+
+                    else
+                        Nothing
+                )
+                (List.range -radius radius)
+        )
+        (List.range -radius radius)
+        |> Set.fromList
+
+
 type Event
     = Moved Coord Coord
     | Bumped Coord
@@ -2973,7 +3062,7 @@ stepWithEvents action model =
             moveWithEvents { x = -1, y = 0 } model
 
         Scan ->
-            ( { model | known = Set.union model.known (neighbours model.ship) }, [ Scanned ] )
+            ( { model | known = Set.union model.known (scanReveal (scannerRadius model) model.ship) }, [ Scanned ] )
 
 
 moveWithEvents : Coord -> Model -> ( Model, List Event )
@@ -4217,6 +4306,9 @@ updateScreen action model =
 
         "upgrade:action-slots" ->
             ( buyUpgrade ActionSlots model, Cmd.none )
+
+        "upgrade:scanner" ->
+            ( buyUpgrade Scanner model, Cmd.none )
 
         "undock" ->
             ( if model.screen == ScreenStation then
