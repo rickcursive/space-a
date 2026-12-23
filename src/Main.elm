@@ -48,8 +48,58 @@ type alias TilePos =
 
 
 type alias ButtonView =
-    { label : String
+    { id : String
+    , label : String
     , enabled : Bool
+    }
+
+
+type alias UpgradeRowView =
+    { id : String
+    , label : String
+    , level : Int
+    , maxLevel : Int
+    , effect : String
+    , cost : Int
+    , enabled : Bool
+    }
+
+
+type alias Rect =
+    { x : Int
+    , y : Int
+    , w : Int
+    , h : Int
+    }
+
+
+type alias PlacedText =
+    { x : Int
+    , y : Int
+    , text : String
+    }
+
+
+type alias PlacedButton =
+    { id : String
+    , label : String
+    , enabled : Bool
+    , x : Int
+    , y : Int
+    , w : Int
+    , h : Int
+    }
+
+
+type alias StationLayout =
+    { box : Rect
+    , title : PlacedText
+    , stats : List PlacedText
+    , rowLabels : List PlacedText
+    , rowLevels : List PlacedText
+    , rowEffects : List PlacedText
+    , buttons : List PlacedButton
+    , separators : List Rect
     }
 
 
@@ -96,6 +146,8 @@ type alias ScreenView =
     , lines : List String
     , turns : Int
     , buttons : List ButtonView
+    , rows : List UpgradeRowView
+    , layout : Maybe StationLayout
     }
 
 
@@ -820,6 +872,7 @@ type alias Model =
     , collected : Set ( Int, Int )
     , turn : Int
     , parts : Int
+    , upgrades : Upgrades
     , status : Status
     , endReason : RunEnd
     , screen : Screen
@@ -843,6 +896,577 @@ type alias Model =
 maxActions : Int
 maxActions =
     4
+
+
+type alias Upgrades =
+    { fuelTank : Int
+    , oxygenTank : Int
+    , actionSlots : Int
+    }
+
+
+type UpgradeTrack
+    = FuelTank
+    | OxygenTank
+    | ActionSlots
+
+
+noUpgrades : Upgrades
+noUpgrades =
+    { fuelTank = 0, oxygenTank = 0, actionSlots = 0 }
+
+
+fuelTankMax : Int
+fuelTankMax =
+    5
+
+
+oxygenTankMax : Int
+oxygenTankMax =
+    5
+
+
+actionSlotsMax : Int
+actionSlotsMax =
+    2
+
+
+fuelTankGain : Int
+fuelTankGain =
+    4
+
+
+oxygenTankGain : Int
+oxygenTankGain =
+    2
+
+
+actionSlotGain : Int
+actionSlotGain =
+    1
+
+
+upgradeLevel : UpgradeTrack -> Upgrades -> Int
+upgradeLevel track upgrades =
+    case track of
+        FuelTank ->
+            upgrades.fuelTank
+
+        OxygenTank ->
+            upgrades.oxygenTank
+
+        ActionSlots ->
+            upgrades.actionSlots
+
+
+upgradeMaxLevel : UpgradeTrack -> Int
+upgradeMaxLevel track =
+    case track of
+        FuelTank ->
+            fuelTankMax
+
+        OxygenTank ->
+            oxygenTankMax
+
+        ActionSlots ->
+            actionSlotsMax
+
+
+setUpgradeLevel : UpgradeTrack -> Int -> Upgrades -> Upgrades
+setUpgradeLevel track level upgrades =
+    case track of
+        FuelTank ->
+            { upgrades | fuelTank = level }
+
+        OxygenTank ->
+            { upgrades | oxygenTank = level }
+
+        ActionSlots ->
+            { upgrades | actionSlots = level }
+
+
+tankFuel : Model -> Int
+tankFuel model =
+    startFuel + fuelTankGain * model.upgrades.fuelTank
+
+
+tankOxygen : Model -> Int
+tankOxygen model =
+    startOxygen + oxygenTankGain * model.upgrades.oxygenTank
+
+
+actionLimit : Model -> Int
+actionLimit model =
+    maxActions + actionSlotGain * model.upgrades.actionSlots
+
+
+upgradeCost : Int -> Int
+upgradeCost level =
+    3 * 2 ^ level
+
+
+canBuyUpgrade : UpgradeTrack -> Model -> Bool
+canBuyUpgrade track model =
+    let
+        level =
+            upgradeLevel track model.upgrades
+    in
+    model.screen == ScreenStation
+        && level < upgradeMaxLevel track
+        && model.parts >= upgradeCost level
+
+
+buyUpgrade : UpgradeTrack -> Model -> Model
+buyUpgrade track model =
+    let
+        level =
+            upgradeLevel track model.upgrades
+    in
+    if canBuyUpgrade track model then
+        { model
+            | upgrades = setUpgradeLevel track (level + 1) model.upgrades
+            , parts = model.parts - upgradeCost level
+        }
+
+    else
+        model
+
+
+upgradeTrackName : UpgradeTrack -> String
+upgradeTrackName track =
+    case track of
+        FuelTank ->
+            "Fuel tank"
+
+        OxygenTank ->
+            "Oxygen tank"
+
+        ActionSlots ->
+            "Action slots"
+
+
+upgradeTrackId : UpgradeTrack -> String
+upgradeTrackId track =
+    case track of
+        FuelTank ->
+            "fuel-tank"
+
+        OxygenTank ->
+            "oxygen-tank"
+
+        ActionSlots ->
+            "action-slots"
+
+
+upgradeEffect : UpgradeTrack -> String
+upgradeEffect track =
+    case track of
+        FuelTank ->
+            "+" ++ String.fromInt fuelTankGain ++ " FUEL"
+
+        OxygenTank ->
+            "+" ++ String.fromInt oxygenTankGain ++ " O2"
+
+        ActionSlots ->
+            "+" ++ String.fromInt actionSlotGain ++ " ACTION"
+
+
+upgradeTracks : List UpgradeTrack
+upgradeTracks =
+    [ FuelTank, OxygenTank, ActionSlots ]
+
+
+stationRows : Model -> List UpgradeRowView
+stationRows model =
+    List.map
+        (\track ->
+            let
+                level =
+                    upgradeLevel track model.upgrades
+
+                maxLevel =
+                    upgradeMaxLevel track
+
+                atMax =
+                    level >= maxLevel
+            in
+            { id = "upgrade:" ++ upgradeTrackId track
+            , label = upgradeTrackName track
+            , level = level
+            , maxLevel = maxLevel
+            , effect =
+                if atMax then
+                    "MAX"
+
+                else
+                    upgradeEffect track
+            , cost =
+                if atMax then
+                    0
+
+                else
+                    upgradeCost level
+            , enabled = canBuyUpgrade track model
+            }
+        )
+        upgradeTracks
+
+
+textW : String -> Int
+textW s =
+    if String.isEmpty s then
+        0
+
+    else
+        String.length s * 6 - 1
+
+
+type alias StationMetrics =
+    { pad : Int
+    , gap : Int
+    , rowGap : Int
+    , bh : Int
+    , minW : Int
+    , effect : Bool
+    , stats : Int
+    , fcols : Int
+    }
+
+
+chunkBy : Int -> List a -> List (List a)
+chunkBy n xs =
+    if n <= 0 then
+        [ xs ]
+
+    else
+        case xs of
+            [] ->
+                []
+
+            _ ->
+                List.take n xs :: chunkBy n (List.drop n xs)
+
+
+buyLabel : UpgradeRowView -> String
+buyLabel row =
+    if row.cost > 0 then
+        "BUY " ++ String.fromInt row.cost
+
+    else
+        "MAX"
+
+
+stationLayout : Int -> Int -> Bool -> String -> List String -> List UpgradeRowView -> List ButtonView -> StationLayout
+stationLayout width height tall title statParts rows footer =
+    let
+        tiers =
+            if tall then
+                [ StationMetrics 4 4 4 24 24 True 4 3
+                , StationMetrics 3 2 2 20 24 True 4 3
+                , StationMetrics 3 1 1 18 24 True 2 3
+                , StationMetrics 2 1 1 16 24 False 2 3
+                , StationMetrics 2 1 1 14 24 False 1 2
+                , StationMetrics 1 1 1 12 24 False 1 2
+                ]
+
+            else
+                [ StationMetrics 3 2 2 12 0 True 4 3
+                , StationMetrics 2 2 2 11 0 True 4 3
+                , StationMetrics 2 1 1 10 0 True 2 3
+                , StationMetrics 2 1 1 10 0 False 2 3
+                , StationMetrics 1 1 1 10 0 False 1 2
+                , StationMetrics 1 1 1 9 0 False 1 2
+                ]
+
+        build : StationMetrics -> StationLayout
+        build m =
+            let
+                statLines =
+                    List.map (String.join "  ") (chunkBy m.stats statParts)
+
+                statW =
+                    List.foldl (\l acc -> max acc (textW l)) 0 statLines
+
+                titleW =
+                    textW title
+
+                btnW =
+                    List.foldl (\r acc -> max acc (textW (buyLabel r) + 6)) m.minW rows
+
+                colGap =
+                    if m.effect then
+                        6
+
+                    else
+                        4
+
+                maxLabelW =
+                    List.foldl (\r acc -> max acc (textW r.label)) 0 rows
+
+                maxLevelW =
+                    List.foldl (\r acc -> max acc (textW (String.fromInt r.level ++ "/" ++ String.fromInt r.maxLevel))) 0 rows
+
+                maxEffectW =
+                    if m.effect then
+                        List.foldl (\r acc -> max acc (textW r.effect)) 0 rows
+
+                    else
+                        0
+
+                rowInner =
+                    maxLabelW + colGap + maxLevelW + (if m.effect then colGap + maxEffectW else 0) + colGap + btnW
+
+                frows =
+                    chunkBy m.fcols footer
+
+                footRowW : List ButtonView -> Int
+                footRowW fr =
+                    List.indexedMap
+                        (\i b -> max m.minW (textW b.label + 6) + (if i == 0 then 0 else m.gap))
+                        fr
+                        |> List.sum
+
+                footW =
+                    List.foldl (\fr acc -> max acc (footRowW fr)) 0 frows
+
+                innerW =
+                    max titleW (max statW (max rowInner footW))
+
+                rowCount =
+                    List.length rows
+
+                fCount =
+                    List.length frows
+
+                rowsH =
+                    if rowCount > 0 then
+                        rowCount * (m.bh + m.rowGap) - m.rowGap
+
+                    else
+                        0
+
+                footH =
+                    if fCount > 0 then
+                        fCount * (m.bh + m.rowGap) - m.rowGap
+
+                    else
+                        0
+
+                contentH =
+                    7 + 6 + List.length statLines * 9 + (if rowCount > 0 then m.gap + rowsH else 0) + (if fCount > 0 then m.gap + footH else 0)
+
+                boxW =
+                    innerW + m.pad * 2
+
+                boxH =
+                    contentH + m.pad * 2
+
+                bx =
+                    max 0 ((width - boxW) // 2)
+
+                by =
+                    max 0 ((height - boxH) // 2)
+
+                contentTop =
+                    by + m.pad + 7 + 6
+
+                statBottom =
+                    contentTop + List.length statLines * 9
+
+                rowsTop =
+                    statBottom
+                        + (if rowCount > 0 then
+                            m.gap
+
+                           else
+                            0
+                          )
+
+                rowsBottom =
+                    if rowCount > 0 then
+                        rowsTop + rowCount * (m.bh + m.rowGap) - m.rowGap
+
+                    else
+                        statBottom
+
+                footerStart =
+                    rowsBottom
+                        + (if fCount > 0 then
+                            m.gap
+
+                           else
+                            0
+                          )
+
+                rowY i =
+                    rowsTop + i * (m.bh + m.rowGap)
+
+                rowTextY i =
+                    rowY i + (m.bh - 7) // 2
+
+                btnX =
+                    bx + m.pad + innerW - btnW
+
+                rowBuyButtons =
+                    List.indexedMap
+                        (\i r ->
+                            { id = r.id
+                            , label = buyLabel r
+                            , enabled = r.enabled
+                            , x = btnX
+                            , y = rowY i
+                            , w = btnW
+                            , h = m.bh
+                            }
+                        )
+                        rows
+
+                footX0 =
+                    bx + m.pad + (innerW - footW) // 2
+
+                footerButtons =
+                    List.concatMap
+                        (\(ri, fr) ->
+                            List.indexedMap
+                                (\ci b ->
+                                    let
+                                        offset =
+                                            footRowW (List.take ci fr) + (if ci > 0 then m.gap else 0)
+                                    in
+                                    { id = if String.isEmpty b.id then b.label else b.id
+                                    , label = b.label
+                                    , enabled = b.enabled
+                                    , x = footX0 + offset
+                                    , y = footerStart + ri * (m.bh + m.rowGap)
+                                    , w = max m.minW (textW b.label + 6)
+                                    , h = m.bh
+                                    }
+                                )
+                                fr
+                        )
+                        (List.indexedMap Tuple.pair frows)
+
+                labels =
+                    List.indexedMap
+                        (\i r -> { x = bx + m.pad, y = rowTextY i, text = r.label })
+                        rows
+
+                levels =
+                    List.indexedMap
+                        (\i r ->
+                            { x = bx + m.pad + maxLabelW + colGap
+                            , y = rowTextY i
+                            , text = String.fromInt r.level ++ "/" ++ String.fromInt r.maxLevel
+                            }
+                        )
+                        rows
+
+                effects =
+                    List.indexedMap
+                        (\i r ->
+                            { x = bx + m.pad + maxLabelW + colGap + maxLevelW + colGap
+                            , y = rowTextY i
+                            , text =
+                                if m.effect then
+                                    r.effect
+
+                                else
+                                    ""
+                            }
+                        )
+                        rows
+
+                separators =
+                    List.filterMap identity
+                        [ if rowCount > 0 && m.gap >= 2 then
+                            Just { x = bx + m.pad, y = statBottom + m.gap // 2, w = innerW, h = 1 }
+
+                          else
+                            Nothing
+                        , if fCount > 0 && m.gap >= 2 then
+                            Just { x = bx + m.pad, y = rowsBottom + m.gap // 2, w = innerW, h = 1 }
+
+                          else
+                            Nothing
+                        ]
+            in
+            { box = { x = bx, y = by, w = boxW, h = boxH }
+            , title = { x = bx + m.pad + (innerW - titleW) // 2, y = by + m.pad, text = title }
+            , stats =
+                List.indexedMap
+                    (\i l ->
+                        { x = bx + m.pad + (innerW - statW) // 2
+                        , y = contentTop + i * 9
+                        , text = l
+                        }
+                    )
+                    statLines
+            , rowLabels = labels
+            , rowLevels = levels
+            , rowEffects = effects
+            , buttons = rowBuyButtons ++ footerButtons
+            , separators = separators
+            }
+
+        fits l =
+            l.box.h <= height && l.box.w <= width
+
+        tryTiers ts =
+            case ts of
+                [] ->
+                    Nothing
+
+                m :: rest ->
+                    let
+                        l =
+                            build m
+                    in
+                    if fits l then
+                        Just l
+
+                    else
+                        tryTiers rest
+    in
+    case tryTiers tiers of
+        Just l ->
+            l
+
+        Nothing ->
+            let
+                m =
+                    List.reverse tiers |> List.head |> Maybe.withDefault (StationMetrics 1 1 1 9 0 False 1 2)
+
+                l =
+                    build m
+
+                overflow =
+                    l.box.h - height
+
+                frowsCount =
+                    max 1 (List.length (chunkBy m.fcols footer))
+
+                rowCount =
+                    max 1 (List.length rows + frowsCount)
+
+                rowStep =
+                    (overflow + rowCount - 1) // rowCount
+
+                shrunk =
+                    { m | bh = max 6 (m.bh - rowStep), gap = max 0 (m.gap - 1) }
+
+                l2 =
+                    build shrunk
+
+                box =
+                    l2.box
+            in
+            { l2
+                | box =
+                    { box
+                        | x = if box.w > width then 0 else box.x
+                        , y = if box.h > height then 0 else box.y
+                    }
+            }
 
 
 cheatQueue : List Action
@@ -1121,7 +1745,7 @@ tutorialAfter msg before after =
                             if state.cue /= Nothing then
                                 after
 
-                            else if List.length after.queue >= maxActions then
+                            else if List.length after.queue >= actionLimit after then
                                 nextCue (setTutorialStep TutorialSubmit after)
 
                             else if pickupsQueued after && not state.scanQueued && scanFitsSameRound after then
@@ -1145,7 +1769,7 @@ tutorialAfter msg before after =
                                             { state
                                                 | scanQueued = True
                                                 , step =
-                                                    if List.length after.queue >= maxActions then
+                                                    if List.length after.queue >= actionLimit after then
                                                         TutorialSubmit
 
                                                     else
@@ -1206,7 +1830,7 @@ tutorialAllows msg model =
                                     tapOnEligible msg model
 
                                 TutorialSubmit ->
-                                    isSubmitMsg msg && List.length model.queue >= maxActions
+                                    isSubmitMsg msg && List.length model.queue >= actionLimit model
 
 
 isSubmitMsg : Msg -> Bool
@@ -1271,7 +1895,7 @@ scanTargetFits model c =
     not (Set.member (key c) model.known)
         && (case pathActions model c of
                 Just moves ->
-                    List.length model.queue + List.length moves + 1 == maxActions
+                    List.length model.queue + List.length moves + 1 == actionLimit model
 
                 Nothing ->
                     False
@@ -1288,7 +1912,7 @@ tutorialNextTile model =
 
 tutorialRoute : Model -> List Coord
 tutorialRoute model =
-    if List.length model.queue >= maxActions then
+    if List.length model.queue >= actionLimit model then
         []
 
     else
@@ -1297,7 +1921,7 @@ tutorialRoute model =
                 queueOrigin model
 
             budget =
-                maxActions - List.length model.queue
+                actionLimit model - List.length model.queue
 
             visited =
                 Set.fromList (key model.ship :: List.map key (queuePositions model))
@@ -1535,6 +2159,7 @@ init seed =
     , collected = Set.empty
     , turn = 0
     , parts = 0
+    , upgrades = noUpgrades
     , status = Playing
     , endReason = RunLost
     , screen = ScreenPlaying
@@ -1721,7 +2346,7 @@ headingName dir =
 
 addAction : Action -> Model -> Model
 addAction action model =
-    if List.length model.queue < maxActions then
+    if List.length model.queue < actionLimit model then
         { model | queue = model.queue ++ [ action ] }
 
     else
@@ -1816,7 +2441,7 @@ submit model =
             { base | screen = ScreenResult, endReason = RunLost, interactive = False }
 
         else if base.ship == stationCoord then
-            { base | oxygen = max base.oxygen startOxygen, screen = ScreenStation, interactive = False }
+            { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False }
 
         else
             base
@@ -2251,7 +2876,7 @@ finishPhase model =
 
                             else if model.ship == stationCoord then
                                 { cleared
-                                    | oxygen = max model.oxygen startOxygen
+                                    | oxygen = max model.oxygen (tankOxygen model)
                                     , screen = ScreenStation
                                     , interactive = False
                                     , hovered = Nothing
@@ -2444,7 +3069,7 @@ reachableCells model =
                 0
 
         budget =
-            max 0 (maxActions - List.length model.queue - reserved)
+            max 0 (actionLimit model - List.length model.queue - reserved)
 
         origin =
             queueOrigin model
@@ -2660,13 +3285,13 @@ type Msg
 
 canRefuel : Model -> Bool
 canRefuel model =
-    model.screen == ScreenStation && model.fuel < startFuel && model.parts >= refuelCost
+    model.screen == ScreenStation && model.fuel < tankFuel model && model.parts >= refuelCost
 
 
 refuel : Model -> Model
 refuel model =
     if canRefuel model then
-        { model | fuel = startFuel, parts = model.parts - refuelCost }
+        { model | fuel = tankFuel model, parts = model.parts - refuelCost }
 
     else
         model
@@ -2678,27 +3303,36 @@ leaveStation model =
 
 
 updateScreen : String -> Model -> ( Model, Cmd Msg )
-updateScreen label model =
-    case label of
-        "Start" ->
+updateScreen action model =
+    case action of
+        "start" ->
             ( model, requestSeed () )
 
-        "Play again" ->
+        "play-again" ->
             ( model, requestSeed () )
 
-        "How to play" ->
+        "how-to-play" ->
             ( { model | screen = ScreenHelp }, Cmd.none )
 
-        "Back" ->
+        "back" ->
             ( { model | screen = ScreenTitle }, Cmd.none )
 
-        "Title" ->
+        "title" ->
             ( { model | screen = ScreenTitle, tutorial = Nothing }, Cmd.none )
 
-        "Refuel" ->
+        "refuel" ->
             ( refuel model, Cmd.none )
 
-        "Undock" ->
+        "upgrade:fuel-tank" ->
+            ( buyUpgrade FuelTank model, Cmd.none )
+
+        "upgrade:oxygen-tank" ->
+            ( buyUpgrade OxygenTank model, Cmd.none )
+
+        "upgrade:action-slots" ->
+            ( buyUpgrade ActionSlots model, Cmd.none )
+
+        "undock" ->
             ( if model.screen == ScreenStation then
                 leaveStation { model | screen = ScreenPlaying }
 
@@ -2707,7 +3341,7 @@ updateScreen label model =
             , Cmd.none
             )
 
-        "End run" ->
+        "end-run" ->
             ( if model.screen == ScreenStation then
                 leaveStation { model | screen = ScreenResult, endReason = RunEnded, tutorial = Nothing }
 
@@ -2937,7 +3571,7 @@ toggleArmed ability model =
     if model.armed == Just ability then
         { model | armed = Nothing }
 
-    else if List.length model.queue >= maxActions then
+    else if List.length model.queue >= actionLimit model then
         model
 
     else
@@ -3369,7 +4003,7 @@ drawView model =
                 model.interactive && model.dialogue == Nothing
 
             canAdd =
-                playing && not (executing model) && List.length model.queue < maxActions
+                playing && not (executing model) && List.length model.queue < actionLimit model
 
             slotEnabled =
                 canAdd
@@ -3395,14 +4029,14 @@ drawView model =
 
             hud =
                 { fuel = model.fuel
-                , maxFuel = startFuel
+                , maxFuel = tankFuel model
                 , oxygen = model.oxygen
-                , maxOxygen = startOxygen
+                , maxOxygen = tankOxygen model
                 , parts = model.parts
                 , turn = model.turn
                 , status = statusLabel
                 , queue = displayQueue
-                , maxActions = maxActions
+                , maxActions = actionLimit model
                 , abilities = abilitySlots model slotEnabled
                 , undoEnabled = playing && not (executing model) && not (List.isEmpty model.queue) && model.tutorial == Nothing
                 , submitEnabled = playing && not (executing model) && (model.tutorial == Nothing || submitReady model)
@@ -3435,9 +4069,11 @@ drawView model =
                             , lines = []
                             , turns = 0
                             , buttons =
-                                [ { label = "Start", enabled = True }
-                                , { label = "How to play", enabled = True }
+                                [ { id = "start", label = "Start", enabled = True }
+                                , { id = "how-to-play", label = "How to play", enabled = True }
                                 ]
+                            , rows = []
+                            , layout = Nothing
                             }
 
                     ScreenHelp ->
@@ -3454,6 +4090,8 @@ drawView model =
                                 , "SALVAGE PARTS."
                                 , "OXYGEN IS FREE. FUEL"
                                 , "COSTS 3 PARTS."
+                                , "SPEND PARTS ON UPGRADES"
+                                , "AT THE STATION."
                                 , ""
                                 , "TAP TILES TO BUILD"
                                 , "A PATH."
@@ -3462,26 +4100,48 @@ drawView model =
                                 , "THE TURN."
                                 ]
                             , turns = 0
-                            , buttons = [ { label = "Back", enabled = True } ]
+                            , buttons = [ { id = "back", label = "Back", enabled = True } ]
+                            , rows = []
+                            , layout = Nothing
                             }
 
                     ScreenStation ->
+                        let
+                            statParts =
+                                [ "TURNS " ++ String.fromInt model.turn
+                                , "PARTS " ++ String.fromInt model.parts
+                                , "FUEL " ++ String.fromInt model.fuel ++ "/" ++ String.fromInt (tankFuel model)
+                                , "O2 " ++ String.fromInt model.oxygen ++ "/" ++ String.fromInt (tankOxygen model)
+                                ]
+
+                            footer =
+                                [ { id = "refuel", label = "Refuel", enabled = canRefuel model }
+                                , { id = "undock", label = "Undock", enabled = True }
+                                , { id = "end-run", label = "End run", enabled = True }
+                                ]
+
+                            upgradeRows =
+                                stationRows model
+
+                            layout =
+                                stationLayout
+                                    (cols * tileSize)
+                                    (rows * tileSize + hudHeight model.viewport)
+                                    (hudHeight model.viewport >= 64)
+                                    "STATION"
+                                    statParts
+                                    upgradeRows
+                                    footer
+                        in
                         Just
                             { kind = "station"
                             , resource = ""
                             , title = "STATION"
-                            , lines =
-                                [ "TURNS " ++ String.fromInt model.turn
-                                , "SALVAGE " ++ String.fromInt model.parts
-                                , "FUEL " ++ String.fromInt model.fuel
-                                , "OXYGEN " ++ String.fromInt model.oxygen
-                                ]
+                            , lines = statParts
                             , turns = model.turn
-                            , buttons =
-                                [ { label = "Refuel", enabled = canRefuel model }
-                                , { label = "Undock", enabled = True }
-                                , { label = "End run", enabled = True }
-                                ]
+                            , buttons = footer
+                            , rows = upgradeRows
+                            , layout = Just layout
                             }
 
                     ScreenResult ->
@@ -3495,9 +4155,11 @@ drawView model =
                                 ]
                             , turns = model.turn
                             , buttons =
-                                [ { label = "Play again", enabled = True }
-                                , { label = "Title", enabled = True }
+                                [ { id = "play-again", label = "Play again", enabled = True }
+                                , { id = "title", label = "Title", enabled = True }
                                 ]
+                            , rows = []
+                            , layout = Nothing
                             }
 
                     ScreenPlaying ->
@@ -3730,7 +4392,7 @@ submitReady : Model -> Bool
 submitReady model =
     case model.tutorial of
         Just state ->
-            state.step == TutorialSubmit && List.length model.queue >= maxActions && state.cue == Nothing
+            state.step == TutorialSubmit && List.length model.queue >= actionLimit model && state.cue == Nothing
 
         Nothing ->
             False

@@ -25,6 +25,7 @@ suite =
         , dialogueTests
         , debugTests
         , stationTests
+        , upgradeTests
         , tutorialTests
         ]
 
@@ -940,7 +941,7 @@ stationTests =
             \_ ->
                 let
                     after =
-                        stepMsg (ScreenAction "Refuel") docked
+                        stepMsg (ScreenAction "refuel") docked
                 in
                 Expect.equal ( startFuel, 2, ScreenStation ) ( after.fuel, after.parts, after.screen )
         , test "refuel is disabled when fuel is full" <|
@@ -950,7 +951,7 @@ stationTests =
                         { docked | fuel = startFuel, parts = 9 }
 
                     after =
-                        stepMsg (ScreenAction "Refuel") full
+                        stepMsg (ScreenAction "refuel") full
 
                     button =
                         (drawView full).frame.screen
@@ -964,7 +965,7 @@ stationTests =
                         { docked | parts = 2 }
 
                     after =
-                        stepMsg (ScreenAction "Refuel") poor
+                        stepMsg (ScreenAction "refuel") poor
 
                     button =
                         (drawView poor).frame.screen
@@ -975,14 +976,14 @@ stationTests =
             \_ ->
                 let
                     after =
-                        stepMsg (ScreenAction "Refuel") docked
+                        stepMsg (ScreenAction "refuel") docked
                 in
                 Expect.equal ( 3, 0, stationCoord ) ( after.oxygen, after.turn, after.ship )
         , test "undock returns to play with the ship on the station" <|
             \_ ->
                 let
                     after =
-                        stepMsg (ScreenAction "Undock") docked
+                        stepMsg (ScreenAction "undock") docked
                 in
                 Expect.equal ( ScreenPlaying, stationCoord, ( 5, 3, 5 ) )
                     ( after.screen, after.ship, ( after.fuel, after.oxygen, after.parts ) )
@@ -990,7 +991,7 @@ stationTests =
             \_ ->
                 let
                     undocked =
-                        stepMsg (ScreenAction "Undock") docked
+                        stepMsg (ScreenAction "undock") docked
 
                     moved =
                         submit { undocked | queue = [ East ] }
@@ -1000,7 +1001,7 @@ stationTests =
             \_ ->
                 let
                     ended =
-                        stepMsg (ScreenAction "End run") { docked | turn = 4, parts = 6 }
+                        stepMsg (ScreenAction "end-run") { docked | turn = 4, parts = 6 }
 
                     screen =
                         (drawView ended).frame.screen
@@ -1027,9 +1028,9 @@ stationTests =
             \_ ->
                 let
                     after =
-                        [ stepMsg (ScreenAction "Refuel") base
-                        , stepMsg (ScreenAction "Undock") base
-                        , stepMsg (ScreenAction "End run") base
+                        [ stepMsg (ScreenAction "refuel") base
+                        , stepMsg (ScreenAction "undock") base
+                        , stepMsg (ScreenAction "end-run") base
                         ]
                 in
                 Expect.equal True (List.all (\m -> m == base) after)
@@ -1061,6 +1062,519 @@ stationTests =
                 in
                 Expect.equal ( ( Playing, ScreenStation ), ( stationCoord, startOxygen ) )
                     ( ( done.status, done.screen ), ( done.ship, done.oxygen ) )
+        ]
+
+
+upgradeTests : Test
+upgradeTests =
+    let
+        base =
+            init 42
+
+        docked =
+            { base | ship = stationCoord, screen = ScreenStation, fuel = 20, oxygen = 4, parts = 200 }
+
+        stationScreen m =
+            (drawView m).frame.screen
+
+        stationLayoutOf m =
+            stationScreen m |> Maybe.andThen .layout
+
+        upgradeRowsOf m =
+            stationScreen m |> Maybe.map .rows |> Maybe.withDefault []
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        rowsOf m =
+            (drawView m).frame.screen
+                |> Maybe.map .rows
+                |> Maybe.withDefault []
+
+        rowById id rows =
+            List.filter (\r -> r.id == id) rows |> List.head
+
+        buy id m =
+            stepMsg (ScreenAction id) m
+
+        overlaps a b =
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    in
+    describe "ship upgrades"
+        [ test "a new run starts with all tracks at level 0" <|
+            \_ ->
+                Expect.equal noUpgrades (init 42).upgrades
+        , test "Play again resets upgrades" <|
+            \_ ->
+                let
+                    upgraded =
+                        buy "upgrade:fuel-tank" (buy "upgrade:action-slots" docked)
+
+                    restarted =
+                        stepMsg (SeedReceived 7) (stepMsg (ScreenAction "play-again") { upgraded | screen = ScreenResult })
+                in
+                Expect.equal ( noUpgrades, ( startFuel, startOxygen, maxActions ) )
+                    ( restarted.upgrades, ( restarted.fuel, restarted.oxygen, actionLimit restarted ) )
+        , test "upgrades persist across undocking" <|
+            \_ ->
+                let
+                    upgraded =
+                        buy "upgrade:oxygen-tank" docked
+
+                    undocked =
+                        stepMsg (ScreenAction "undock") upgraded
+                in
+                Expect.equal ( 1, tankOxygen undocked ) ( undocked.upgrades.oxygenTank, tankOxygen undocked )
+        , test "fuel tank level raises maximum fuel by 4 without changing current fuel" <|
+            \_ ->
+                let
+                    after =
+                        buy "upgrade:fuel-tank" docked
+                in
+                Expect.equal ( 46, 20, 197 ) ( tankFuel after, after.fuel, after.parts )
+        , test "oxygen tank level raises maximum oxygen by 2 without changing current oxygen" <|
+            \_ ->
+                let
+                    after =
+                        buy "upgrade:oxygen-tank" { docked | oxygen = 8 }
+                in
+                Expect.equal ( 10, ( 8, 197, 0 ) ) ( tankOxygen after, ( after.oxygen, after.parts, after.turn ) )
+        , test "fuel tank reaches 62 at level 5 and cannot be bought again" <|
+            \_ ->
+                let
+                    maxed =
+                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0 } }
+
+                    after =
+                        buy "upgrade:fuel-tank" maxed
+
+                    row =
+                        rowById "upgrade:fuel-tank" (rowsOf maxed)
+                in
+                Expect.equal ( ( 62, 5 ), ( True, Just "MAX", Just False ) )
+                    ( ( tankFuel maxed, maxed.upgrades.fuelTank )
+                    , ( after == maxed, Maybe.map .effect row, Maybe.map .enabled row )
+                    )
+        , test "oxygen tank reaches 18 at level 5" <|
+            \_ ->
+                let
+                    maxed =
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 5, actionSlots = 0 } }
+                in
+                Expect.equal ( 18, False ) ( tankOxygen maxed, canBuyUpgrade OxygenTank maxed )
+        , test "action slots raise the turn limit to 5 and then 6" <|
+            \_ ->
+                let
+                    one =
+                        buy "upgrade:action-slots" docked
+
+                    two =
+                        buy "upgrade:action-slots" one
+
+                    fullTwo =
+                        List.foldl addAction two (List.repeat 7 North)
+                in
+                Expect.equal ( ( 5, 6, 6 ), False )
+                    ( ( actionLimit one, actionLimit two, List.length fullTwo.queue )
+                    , canBuyUpgrade ActionSlots two
+                    )
+        , test "prices double per level: 3, 6, 12, 24, 48" <|
+            \_ ->
+                Expect.equal [ 3, 6, 12, 24, 48 ] (List.map upgradeCost [ 0, 1, 2, 3, 4 ])
+        , test "buying a level deducts its price and raises the level" <|
+            \_ ->
+                let
+                    once =
+                        buy "upgrade:fuel-tank" docked
+
+                    twice =
+                        buy "upgrade:fuel-tank" once
+                in
+                Expect.equal ( ( 1, 197 ), ( 2, 191 ) )
+                    ( ( once.upgrades.fuelTank, once.parts ), ( twice.upgrades.fuelTank, twice.parts ) )
+        , test "buying is disabled without enough parts and changes nothing" <|
+            \_ ->
+                let
+                    poor =
+                        { docked | parts = 2 }
+
+                    after =
+                        buy "upgrade:fuel-tank" poor
+
+                    rows =
+                        rowsOf poor
+                in
+                Expect.equal ( True, poor, True )
+                    ( after == poor, poor, List.length rows == 3 && List.all (\r -> r.enabled == False) rows )
+        , test "buying is disabled away from the station" <|
+            \_ ->
+                let
+                    after =
+                        buy "upgrade:fuel-tank" base
+                in
+                Expect.equal base after
+        , test "buying leaves fuel, oxygen, turn and position untouched" <|
+            \_ ->
+                let
+                    after =
+                        buy "upgrade:action-slots" docked
+                in
+                Expect.equal ( ( 20, 4 ), ( 0, stationCoord ) ) ( ( after.fuel, after.oxygen ), ( after.turn, after.ship ) )
+        , test "upgrade row shows level, next effect and enabled buy price" <|
+            \_ ->
+                let
+                    levelOne =
+                        buy "upgrade:fuel-tank" docked
+
+                    rows =
+                        rowsOf levelOne
+
+                    fuel =
+                        rowById "upgrade:fuel-tank" rows
+
+                    o2 =
+                        rowById "upgrade:oxygen-tank" rows
+
+                    actions =
+                        rowById "upgrade:action-slots" rows
+                in
+                Expect.equal
+                    ( Just ( 1, ( 5, "+4 FUEL" ) )
+                    , Just ( 0, ( 5, "+2 O2" ) )
+                    , Just ( 0, ( 2, "+1 ACTION" ) )
+                    )
+                    ( Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) fuel
+                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) o2
+                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) actions
+                    )
+        , test "upgrade row buy step reports cost and enabled flag" <|
+            \_ ->
+                let
+                    levelOne =
+                        buy "upgrade:fuel-tank" docked
+
+                    row =
+                        rowById "upgrade:fuel-tank" (rowsOf levelOne)
+                in
+                Expect.equal ( Just ( 6, True ) ) (Maybe.map (\r -> ( r.cost, r.enabled )) row)
+        , test "upgrade row shows MAX when the track has all levels" <|
+            \_ ->
+                let
+                    maxed =
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2 } }
+
+                    row =
+                        rowById "upgrade:action-slots" (rowsOf maxed)
+                in
+                Expect.equal ( Just ( 2, ( 2, "MAX" ) ) )
+                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) row)
+        , test "max level buy button is disabled" <|
+            \_ ->
+                let
+                    maxed =
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2 } }
+
+                    row =
+                        rowById "upgrade:action-slots" (rowsOf maxed)
+                in
+                Expect.equal ( Just ( 0, False ) ) (Maybe.map (\r -> ( r.cost, r.enabled )) row)
+        , test "buying from the station updates the row to the next price" <|
+            \_ ->
+                let
+                    after =
+                        buy "upgrade:fuel-tank" docked
+
+                    row =
+                        rowById "upgrade:fuel-tank" (rowsOf after)
+                in
+                Expect.equal ( Just ( 1, ( 6, 197 ) ) ) (Maybe.map (\r -> ( r.level, ( r.cost, after.parts ) )) row)
+        , test "upgraded maximum fuel is used by refuel and docking uses upgraded oxygen" <|
+            \_ ->
+                let
+                    upgraded =
+                        { docked
+                            | upgrades = { fuelTank = 1, oxygenTank = 1, actionSlots = 0 }
+                            , fuel = 5
+                            , oxygen = 2
+                            , parts = 10
+                        }
+
+                    refueled =
+                        buy "refuel" upgraded
+
+                    docking =
+                        { upgraded
+                            | screen = ScreenPlaying
+                            , ship = { x = stationCoord.x - 1, y = stationCoord.y }
+                            , oxygen = 2
+                            , queue = [ East ]
+                        }
+                            |> submit
+                in
+                Expect.equal ( 46, 7, 10 ) ( refueled.fuel, refueled.parts, docking.oxygen )
+        , test "refuel is disabled when fuel is at the upgraded maximum" <|
+            \_ ->
+                let
+                    upgraded =
+                        { docked | upgrades = { fuelTank = 1, oxygenTank = 0, actionSlots = 0 }, fuel = 46 }
+                in
+                Expect.equal False (canRefuel upgraded)
+        , test "HUD reports upgraded maxima and action limit" <|
+            \_ ->
+                let
+                    upgraded =
+                        { docked | upgrades = { fuelTank = 2, oxygenTank = 1, actionSlots = 2 } }
+
+                    hud =
+                        (drawView upgraded).frame.hud
+                in
+                Expect.equal ( 50, 10, 6 ) ( hud.maxFuel, hud.maxOxygen, hud.maxActions )
+        , test "queue, reachable tiles and Scan slot follow the upgraded action limit" <|
+            \_ ->
+                let
+                    upgraded =
+                        { docked
+                            | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1 }
+                            , screen = ScreenPlaying
+                            , interactive = True
+                        }
+
+                    filled =
+                        List.foldl addAction upgraded (List.repeat 7 North)
+
+                    reachable =
+                        Dict.keys (reachableCells upgraded)
+
+                    scanFull =
+                        List.filter (\a -> a.ability == "scan") (drawView filled).frame.hud.abilities
+                in
+                Expect.equal ( 5, 2 * 5 * (5 + 1) + 1, False )
+                    ( List.length filled.queue
+                    , List.length reachable
+                    , List.all (\a -> a.enabled) scanFull
+                    )
+        , test "turn queue still accepts the base limit with no upgrades" <|
+            \_ ->
+                let
+                    filled =
+                        List.foldl addAction base (List.repeat 6 North)
+                in
+                Expect.equal ( maxActions, actionLimit base ) ( List.length filled.queue, maxActions )
+        , test "station layout fits the wide window and centers its panel" <|
+            \_ ->
+                let
+                    layout =
+                        stationLayoutOf docked
+
+                    view =
+                        drawView docked
+
+                    insideBox r box =
+                        r.x >= box.x && r.y >= box.y && r.x + r.w <= box.x + box.w && r.y + r.h <= box.y + box.h
+                in
+                Expect.equal
+                    ( True, True, True )
+                    ( Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width) layout == Just True
+                    , Maybe.map (\l -> l.box.x >= 0 && l.box.y >= 0) layout == Just True
+                    , Maybe.map (\l -> List.all (\b -> insideBox b l.box) l.buttons) layout == Just True
+                    )
+        , test "station layout fits a short narrow window without clipping controls" <|
+            \_ ->
+                let
+                    short =
+                        { docked | viewport = { width = 390, height = 300 } }
+
+                    layout =
+                        stationLayoutOf short
+
+                    view =
+                        drawView short
+
+                    inBounds b =
+                        b.x >= 0 && b.y >= 0 && b.x + b.w <= view.world.width && b.y + b.h <= view.world.height
+
+                    rowsInside l =
+                        List.all (\r -> r.y >= l.box.y && r.y + 7 <= l.box.y + l.box.h) (l.rowLabels ++ l.rowLevels)
+                in
+                Expect.equal
+                    ( ( True, True ), ( True, True ) )
+                    ( ( Maybe.map (\l -> l.box.h <= view.world.height) layout == Just True
+                      , Maybe.map (\l -> l.box.w <= view.world.width) layout == Just True
+                      )
+                    , ( Maybe.map (\l -> List.all inBounds l.buttons && rowsInside l) layout == Just True
+                      , Maybe.map (\l -> List.length l.buttons == 6) layout == Just True
+                      )
+                    )
+        , test "station layout keeps buy and footer buttons tappable at a short window" <|
+            \_ ->
+                let
+                    short =
+                        { docked | viewport = { width = 390, height = 300 } }
+
+                    view =
+                        drawView short
+
+                    buttons =
+                        stationLayoutOf short |> Maybe.map .buttons |> Maybe.withDefault []
+
+                    buyButtons =
+                        List.filter (String.startsWith "upgrade:" << .id) buttons
+
+                    footerButtons =
+                        List.filter (\b -> not (String.startsWith "upgrade:" b.id)) buttons
+
+                    inBounds b =
+                        b.x >= 0 && b.y >= 0 && b.x + b.w <= view.world.width && b.y + b.h <= view.world.height
+                in
+                Expect.equal
+                    ( True, True, True )
+                    ( List.length buyButtons == 3 && List.all (\b -> b.h >= 9 && inBounds b) buyButtons
+                    , List.length footerButtons == 3 && List.all (\b -> b.h >= 9 && inBounds b) footerButtons
+                    , List.all (\b -> List.all (\o -> b.id == o.id || not (overlaps b o)) buttons) buttons
+                    )
+        , test "station layout steps down detail in a tiny buffer" <|
+            \_ ->
+                let
+                    tiny =
+                        { docked | viewport = { width = 320, height = 160 } }
+
+                    view =
+                        drawView tiny
+
+                    layout =
+                        stationLayoutOf tiny
+
+                    inBounds b =
+                        b.x >= 0 && b.y >= 0 && b.x + b.w <= view.world.width && b.y + b.h <= view.world.height
+                in
+                Expect.equal True
+                    ( Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons) layout == Just True
+                    )
+        , test "station layout keeps the title and stat strip readable" <|
+            \_ ->
+                let
+                    wide =
+                        stationLayoutOf docked
+
+                    narrow =
+                        stationLayoutOf { docked | viewport = { width = 390, height = 700 } }
+                in
+                Expect.equal
+                    ( Just ( "STATION", [ "TURNS 0  PARTS 200  FUEL 20/42  O2 4/8" ] )
+                    , Just True
+                    , Just True
+                    )
+                    ( Maybe.map (\l -> ( l.title.text, List.map .text l.stats )) wide
+                    , Maybe.map (\l -> List.all (\s -> s.y >= l.box.y && s.y + 7 <= l.box.y + l.box.h) l.stats) wide
+                    , Maybe.map (\l -> List.all (\s -> s.x >= l.box.x && s.x < l.box.x + l.box.w) l.stats) narrow
+                    )
+        , test "station upgrade rows are aligned in table columns" <|
+            \_ ->
+                let
+                    levelOne =
+                        buy "upgrade:fuel-tank" docked
+
+                    layout =
+                        stationLayoutOf levelOne
+
+                    xs field =
+                        Maybe.map (field >> List.map .x) layout |> Maybe.withDefault []
+
+                    labelsX =
+                        xs .rowLabels
+
+                    levelsX =
+                        xs .rowLevels
+
+                    effectsX =
+                        xs .rowEffects
+
+                    buyXs =
+                        Maybe.map (.buttons >> List.filter (String.startsWith "upgrade:" << .id) >> List.map .x) layout
+                            |> Maybe.withDefault []
+
+                    allSame xs2 =
+                        case xs2 of
+                            [] ->
+                                False
+
+                            x :: rest ->
+                                List.all (\y -> y == x) rest
+
+                    gapOk a b =
+                        case ( a, b ) of
+                            ( x :: _, y :: _ ) ->
+                                y - x >= 4
+
+                            _ ->
+                                False
+                in
+                Expect.equal
+                    ( ( True, True ), ( True, ( True, True ) ) )
+                    ( ( allSame labelsX, allSame levelsX )
+                    , ( allSame effectsX
+                      , ( allSame buyXs
+                        , List.length labelsX == 3 && gapOk labelsX levelsX && gapOk levelsX effectsX
+                        )
+                      )
+                    )
+        , test "station footer buttons have a visible gap between them" <|
+            \_ ->
+                let
+                    layout =
+                        stationLayoutOf docked
+
+                    footer =
+                        Maybe.map (.buttons >> List.filter (\b -> not (String.startsWith "upgrade:" b.id))) layout
+                            |> Maybe.withDefault []
+
+                    gaps =
+                        case footer of
+                            a :: b :: _ ->
+                                b.x - (a.x + a.w)
+
+                            _ ->
+                                0
+                in
+                Expect.equal True (gaps >= 2 && List.length footer == 3)
+        , test "station layout draws section separators when there is room" <|
+            \_ ->
+                let
+                    wide =
+                        stationLayoutOf docked
+
+                    tiny =
+                        stationLayoutOf { docked | viewport = { width = 320, height = 160 } }
+
+                    view =
+                        drawView { docked | viewport = { width = 320, height = 160 } }
+                in
+                Expect.equal
+                    ( Just True, True )
+                    ( Maybe.map (\l -> List.length l.separators == 2) wide
+                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width) tiny == Just True
+                    )
+        , test "station screen survives a window resize with hit-testable buttons" <|
+            \_ ->
+                let
+                    resized =
+                        stepMsg (Resize 390 300) docked
+
+                    view =
+                        drawView resized
+
+                    layout =
+                        stationLayoutOf resized
+
+                    inBounds b =
+                        b.x >= 0 && b.y >= 0 && b.x + b.w <= view.world.width && b.y + b.h <= view.world.height
+                in
+                Expect.equal
+                    ( ScreenStation, True, True )
+                    ( resized.screen
+                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 6) layout == Just True
+                    , Maybe.map (\l -> List.all (\b -> b.h >= 9) l.buttons) layout == Just True
+                    )
         ]
 
 
@@ -2753,7 +3267,7 @@ gameFlowTests =
             \_ ->
                 let
                     ( next, cmd ) =
-                        update (ScreenAction "Start") initialModel
+                        update (ScreenAction "start") initialModel
                 in
                 Expect.equal ( ScreenTitle, True ) ( next.screen, cmd /= Cmd.none )
         , test "SeedReceived starts a run with the given seed" <|
@@ -2775,17 +3289,17 @@ gameFlowTests =
             \_ ->
                 let
                     help =
-                        stepMsg (ScreenAction "How to play") initialModel
+                        stepMsg (ScreenAction "how-to-play") initialModel
 
                     back =
-                        stepMsg (ScreenAction "Back") help
+                        stepMsg (ScreenAction "back") help
                 in
                 Expect.equal ( ScreenHelp, ScreenTitle ) ( help.screen, back.screen )
         , test "the help panel draws its text and Back button" <|
             \_ ->
                 let
                     screen =
-                        (drawView (stepMsg (ScreenAction "How to play") initialModel)).frame.screen
+                        (drawView (stepMsg (ScreenAction "how-to-play") initialModel)).frame.screen
 
                     joined =
                         Maybe.map (String.join " " << .lines) screen |> Maybe.withDefault ""
@@ -2834,7 +3348,7 @@ gameFlowTests =
             \_ ->
                 let
                     help =
-                        stepMsg (ScreenAction "How to play") initialModel
+                        stepMsg (ScreenAction "how-to-play") initialModel
 
                     after =
                         [ stepMsg (AddAction East) help
@@ -2913,7 +3427,7 @@ gameFlowTests =
                         (drawView done).frame.screen
                 in
                 Expect.equal
-                    ( Just [ "TURNS 1", "SALVAGE 0", "FUEL 41", "OXYGEN 8" ] )
+                    ( Just [ "TURNS 1", "PARTS 0", "FUEL 41/42", "O2 8/8" ] )
                     (Maybe.map .lines screen)
         , test "the result screen shows GAME OVER and the run stats after a loss" <|
             \_ ->
@@ -2948,7 +3462,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit dockRun)
 
                     ended =
-                        stepMsg (ScreenAction "End run") docked
+                        stepMsg (ScreenAction "end-run") docked
 
                     screen =
                         (drawView ended).frame.screen
@@ -2963,7 +3477,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit dockRun)
 
                     ended =
-                        stepMsg (ScreenAction "End run") { docked | parts = 5 }
+                        stepMsg (ScreenAction "end-run") { docked | parts = 5 }
 
                     screen =
                         (drawView ended).frame.screen
@@ -2977,7 +3491,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit loseRun)
 
                     ( waiting, cmd ) =
-                        update (ScreenAction "Play again") finished
+                        update (ScreenAction "play-again") finished
                 in
                 Expect.equal ( ScreenResult, True ) ( waiting.screen, cmd /= Cmd.none )
         , test "the run after Play again resets with the new seed" <|
@@ -2987,7 +3501,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit loseRun)
 
                     waiting =
-                        stepMsg (ScreenAction "Play again") finished
+                        stepMsg (ScreenAction "play-again") finished
 
                     restarted =
                         stepMsg (SeedReceived 7) waiting
@@ -3009,7 +3523,7 @@ gameFlowTests =
                         runUntilExecEnd (stepMsg Submit loseRun)
 
                     titled =
-                        stepMsg (ScreenAction "Title") finished
+                        stepMsg (ScreenAction "title") finished
                 in
                 Expect.equal ( ScreenTitle, Just "title" ) ( titled.screen, Maybe.map .kind (drawView titled).frame.screen )
         , test "the playing screen has no screen payload and keeps the HUD" <|
@@ -3284,10 +3798,10 @@ dialogueTests =
 
                     finished =
                         runUntilExecEnd (stepMsg Submit winRun)
-                            |> stepMsg (ScreenAction "End run")
+                            |> stepMsg (ScreenAction "end-run")
 
                     replay =
-                        stepMsg (SeedReceived 9) (stepMsg (ScreenAction "Play again") finished)
+                        stepMsg (SeedReceived 9) (stepMsg (ScreenAction "play-again") finished)
                 in
                 Expect.equal ( Nothing, True, ( True, True ) )
                     ( (drawView initialModel).frame.dialogue
@@ -4293,7 +4807,7 @@ tutorialTests =
 
                     replayed =
                         finished
-                            |> stepMsg (ScreenAction "Play again")
+                            |> stepMsg (ScreenAction "play-again")
                             |> stepMsg (SeedReceived seed)
 
                     open =
