@@ -3171,16 +3171,16 @@ undoAction model =
 
 arrivedAtStation : Model -> Model -> Bool
 arrivedAtStation before after =
-    onStationAt after.stationAnchor after.ship && before.ship /= after.ship
+    not (onStationAt after.stationAnchor before.ship) && onStationAt after.stationAnchor after.ship
 
 
-resolve : Model -> Model
-resolve model =
+resolveWithArrival : Model -> ( Model, Bool )
+resolveWithArrival model =
     let
-        go remaining m =
+        go remaining m arrived =
             case remaining of
                 [] ->
-                    m
+                    ( m, arrived )
 
                 action :: rest ->
                     let
@@ -3188,12 +3188,17 @@ resolve model =
                             step action m
                     in
                     if arrivedAtStation m stepped then
-                        stepped
+                        ( stepped, True )
 
                     else
-                        go rest stepped
+                        go rest stepped arrived
     in
-    go model.queue model
+    go model.queue model False
+
+
+resolve : Model -> Model
+resolve model =
+    Tuple.first (resolveWithArrival model)
 
 
 tick : Model -> Model
@@ -3222,8 +3227,11 @@ submit model =
 
     else
         let
+            ( resolved, arrived ) =
+                resolveWithArrival model
+
             ticked =
-                tick (resolve model)
+                tick resolved
 
             evaluated =
                 evaluate ticked
@@ -3241,7 +3249,7 @@ submit model =
         if evaluated == Lost then
             { base | screen = ScreenResult, endReason = RunLost, interactive = False }
 
-        else if onStationAt base.stationAnchor base.ship then
+        else if arrived then
             { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False }
 
         else
@@ -3266,6 +3274,7 @@ type alias Exec =
     , phase : Maybe Phase
     , followUp : Maybe Phase
     , elapsed : Float
+    , arrived : Bool
     }
 
 
@@ -3340,6 +3349,7 @@ beginExecution model =
                     , phase = Nothing
                     , followUp = Nothing
                     , elapsed = 0
+                    , arrived = False
                     }
         }
             |> startNextPhase
@@ -3587,8 +3597,11 @@ startNextPhase model =
                         ( stepped, events ) =
                             stepWithEvents action model
 
+                        arrivedNow =
+                            arrivedAtStation model stepped
+
                         remaining =
-                            if arrivedAtStation model stepped then
+                            if arrivedNow then
                                 []
 
                             else
@@ -3605,6 +3618,7 @@ startNextPhase model =
                                             , phase = Just primary
                                             , followUp = followUp
                                             , elapsed = 0
+                                            , arrived = exec.arrived || arrivedNow
                                         }
                             }
 
@@ -3618,6 +3632,7 @@ startNextPhase model =
                                             , phase = Nothing
                                             , followUp = Nothing
                                             , elapsed = 0
+                                            , arrived = exec.arrived || arrivedNow
                                         }
                             }
                                 |> startNextPhase
@@ -3722,7 +3737,7 @@ finishPhase model =
                                     , tutorial = Nothing
                                 }
 
-                            else if onStationAt model.stationAnchor model.ship then
+                            else if exec.arrived then
                                 { cleared
                                     | oxygen = max model.oxygen (tankOxygen model)
                                     , screen = ScreenStation

@@ -939,7 +939,7 @@ pocTests =
                         ( done.screen, onStation done.ship ) == ( ScreenStation, True )
                 in
                 Expect.equal True (List.all dockedFrom approaches)
-        , test "moving between station tiles triggers docking again" <|
+        , test "moving between station tiles does not dock again" <|
             \_ ->
                 let
                     base =
@@ -951,8 +951,8 @@ pocTests =
                     done =
                         submit undocked
                 in
-                Expect.equal ( ScreenStation, Just { x = 17, y = 0 } )
-                    ( done.screen, Just done.ship )
+                Expect.equal ( ScreenPlaying, Just { x = 17, y = 0 }, startOxygen - 1 )
+                    ( done.screen, Just done.ship, done.oxygen )
         , test "depleting oxygen loses" <|
             \_ ->
                 let
@@ -1171,36 +1171,34 @@ stationTests =
                         runUntilExecEnd (stepMsg Submit start)
                 in
                 Expect.equal ( stationCoord, ScreenStation, 1 ) ( done.ship, done.screen, done.turn )
-        , test "a stalled move on the station docking is safe" <|
+        , test "a stalled move on the station does not lose the run or re-dock" <|
             \_ ->
                 let
                     done =
-                        submit { base | ship = stationCoord, fuel = 0, oxygen = 5, queue = [ East ] }
+                        submit { base | ship = stationCoord, screen = ScreenPlaying, fuel = 0, oxygen = 5, queue = [ East ] }
                 in
-                Expect.equal ( ( Playing, ScreenStation ), ( stationCoord, startOxygen ) )
+                Expect.equal ( ( Playing, ScreenPlaying ), ( stationCoord, 4 ) )
                     ( ( done.status, done.screen ), ( done.ship, done.oxygen ) )
-        , test "frame-driven station-to-station moves stop, tick once and re-open the station" <|
+        , test "frame-driven moves between station tiles do not stop the queue or re-open the station" <|
             \_ ->
                 let
                     pairs =
-                        [ { from = { x = 16, y = 0 }, to = { x = 17, y = 0 }, move = East, extra = North }
-                        , { from = { x = 16, y = 0 }, to = { x = 16, y = 1 }, move = South, extra = East }
-                        , { from = { x = 17, y = 0 }, to = { x = 17, y = 1 }, move = South, extra = North }
-                        , { from = { x = 17, y = 1 }, to = { x = 16, y = 1 }, move = West, extra = North }
+                        [ { from = { x = 16, y = 0 }, path = [ East, South ], to = { x = 17, y = 1 } }
+                        , { from = { x = 17, y = 0 }, path = [ South, West ], to = { x = 16, y = 1 } }
                         ]
 
                     check pair =
                         let
                             start =
-                                { base | ship = pair.from, screen = ScreenPlaying, oxygen = 3, fuel = 10, queue = [ pair.move, pair.extra ] }
+                                { base | ship = pair.from, screen = ScreenPlaying, oxygen = 3, fuel = 10, queue = pair.path }
 
                             done =
                                 runExecFrames (stepMsg Submit start)
                         in
-                        ( ( done.screen, done.ship ), ( done.turn, done.oxygen ) ) == ( ( ScreenStation, pair.to ), ( 1, startOxygen ) )
+                        ( ( done.screen, done.ship ), ( done.turn, done.oxygen ) ) == ( ( ScreenPlaying, pair.to ), ( 1, 2 ) )
                 in
                 Expect.equal True (List.all check pairs)
-        , test "undock then a click on the adjacent station tile re-opens the station in the frame-driven turn" <|
+        , test "undock then a click on the adjacent station tile does not re-open the station" <|
             \_ ->
                 let
                     movedAnchor =
@@ -1233,7 +1231,7 @@ stationTests =
                     done =
                         runExecFrames (stepMsg Submit queued)
                 in
-                Expect.equal ( ( ScreenPlaying, [ East ] ), ( ScreenStation, target ), startOxygen )
+                Expect.equal ( ( ScreenPlaying, [ East ] ), ( ScreenPlaying, target ), 2 )
                     ( ( undocked.screen, queued.queue ), ( done.screen, done.ship ), done.oxygen )
         , test "a moved anchor resolves its new footprint to Station and old footprint to Empty" <|
             \_ ->

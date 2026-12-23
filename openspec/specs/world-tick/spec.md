@@ -40,9 +40,9 @@ With fuel at zero, a queued move onto a passable tile SHALL leave the ship on it
 - **WHEN** a turn ends with fuel at zero and the ship away from the station tile
 - **THEN** the run is lost and the result screen shows `GAME OVER`
 
-#### Scenario: Stalled docking is safe
-- **WHEN** a stalled move leaves the ship on the station tile
-- **THEN** the docking tick does not lose the run and the station screen opens
+#### Scenario: Stalled move on the station is safe
+- **WHEN** a stalled move leaves the ship on its current tile and that tile is on the station footprint, without having entered the footprint this turn
+- **THEN** the docking tick does not lose the run and the station screen does not open
 
 ### Requirement: Oxygen hook
 On every world tick, ship oxygen SHALL decrease by one.

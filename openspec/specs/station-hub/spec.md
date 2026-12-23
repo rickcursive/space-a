@@ -22,26 +22,26 @@ Every run SHALL start with zero salvage parts. Entering a fuel or oxygen salvage
 - **THEN** oxygen increases by 2 and salvage parts increase by 1
 
 ### Requirement: Station screen on docking
-When a turn's execution finishes with the ship on any tile of the station footprint and the run not lost, the game SHALL show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays, so a move between two station tiles always re-opens the station screen after that turn's tick.
+When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
 
 #### Scenario: Docking opens the station screen
-- **WHEN** a turn's tick phase completes with the ship on any tile of the station footprint
+- **WHEN** a turn's tick phase completes after the ship entered the station footprint from a non-station tile
 - **THEN** the station screen is shown with the title `STATION`, the stat strip, the fuel tank, oxygen tank, action slots and scanner upgrade rows, and the `REFUEL`, `UNDOCK` and `END RUN` buttons
 
 #### Scenario: Each station tile triggers docking
-- **WHEN** the ship moves onto any of the four station footprint tiles
+- **WHEN** the ship moves from a non-station tile onto any of the four station footprint tiles
 - **THEN** the move triggers docking: the queue stops, the tick phase runs once, and the station screen opens after it completes
 
-#### Scenario: Moving between station tiles triggers docking
+#### Scenario: Moving between station tiles does not dock again
 - **WHEN** the ship is undocked on one station tile and a move lands on another station tile
-- **THEN** the move triggers docking again and the station screen opens
+- **THEN** the move does not dock: the queue continues executing and no station screen opens
 
 #### Scenario: Moving between station tiles in the frame-driven turn
-- **WHEN** the ship is undocked on one station tile, the player queues a move to an adjacent station tile, submits the turn, and the turn executes frame by frame to its tick phase
-- **THEN** the tick phase completes with the ship on the destination station tile and the station screen is shown without the ship first leaving the station footprint
+- **WHEN** the ship is undocked on one station tile, the player queues a move to an adjacent station tile, submits the turn, and the turn executes frame by frame
+- **THEN** the turn completes in normal play with the ship on the destination station tile and the station screen does not open
 
 #### Scenario: Station screen waits for execution to finish
-- **WHEN** the ship reaches a station footprint tile mid-queue during turn execution
+- **WHEN** the ship enters a station footprint tile mid-queue during turn execution
 - **THEN** the remaining actions are skipped, the tick phase runs once, and the station screen is shown only after that phase completes
 
 #### Scenario: World input is ignored on the station screen
