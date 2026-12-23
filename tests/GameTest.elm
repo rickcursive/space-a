@@ -1142,6 +1142,250 @@ stationTests =
                 in
                 Expect.equal ( ( Playing, ScreenStation ), ( stationCoord, startOxygen ) )
                     ( ( done.status, done.screen ), ( done.ship, done.oxygen ) )
+        , test "a moved anchor resolves its new footprint to Station and old footprint to Empty" <|
+            \_ ->
+                let
+                    moved =
+                        { base | stationAnchor = { x = 30, y = 5 }, cleared = Set.fromList (List.map key stationCells) }
+
+                    tileAtModel c =
+                        tileAtWithIndexAt moved.stationAnchor moved.cleared moved.corridorIndex moved.seed c
+                in
+                Expect.equal ( True, ( True, True ) )
+                    ( List.all (\c -> tileAtModel c == Station) (stationCellsAt moved.stationAnchor)
+                    , ( List.all (\c -> tileAtModel c == Empty) stationCells
+                      , List.all (\c -> not (onStationAt moved.stationAnchor c)) stationCells
+                      )
+                    )
+        , test "a moved station anchor and cleared footprint round-trip through the save" <|
+            \_ ->
+                let
+                    moved =
+                        { base
+                            | turn = 3
+                            , stationAnchor = { x = 30, y = 5 }
+                            , cleared = Set.fromList (List.map key stationCells)
+                        }
+
+                    saved =
+                        snapshot moved
+
+                    restored =
+                        Maybe.andThen decodeSave (Maybe.map encodeSave saved)
+                            |> Maybe.map (\s -> restoreRun s base)
+                in
+                Expect.equal ( True, Just { x = 30, y = 5 }, Just (Set.fromList (List.map key stationCells)) )
+                    ( restored /= Nothing
+                    , Maybe.map .stationAnchor restored
+                    , Maybe.map .cleared restored
+                    )
+        , test "small known debris clusters do not block the station" <|
+            \_ ->
+                let
+                    seedBase =
+                        init 42
+
+                    debrisAt c =
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.corridorIndex seedBase.seed c)
+
+                    coords =
+                        List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -30 30)) (List.range -30 30)
+
+                    small =
+                        List.filter (\c -> debrisAt c && clusterSize seedBase c < 3) coords
+
+                    model =
+                        { seedBase | known = Set.fromList (List.map key small) }
+                in
+                Expect.equal ( True, True )
+                    ( not (List.isEmpty small)
+                    , List.all (\c -> not (stationBlocked model c)) small
+                    )
+        , test "large known debris clusters block the station" <|
+            \_ ->
+                let
+                    seedBase =
+                        init 42
+
+                    debrisAt c =
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.corridorIndex seedBase.seed c)
+
+                    coords =
+                        List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -30 30)) (List.range -30 30)
+
+                    big =
+                        List.filter (\c -> debrisAt c && clusterSize seedBase c >= 3) coords
+
+                    model =
+                        { seedBase | known = Set.fromList (List.map key big) }
+                in
+                Expect.equal ( True, True )
+                    ( not (List.isEmpty big)
+                    , List.all (\c -> stationBlocked model c) big
+                    )
+        , test "unseen tiles never block the station" <|
+            \_ ->
+                let
+                    model =
+                        { base | known = Set.empty }
+                in
+                Expect.equal True (List.all (\c -> not (stationBlocked model c)) [ { x = 20, y = 0 }, { x = 16, y = 0 }, { x = 0, y = 0 } ])
+        , test "large known debris clusters route the station path around them" <|
+            \_ ->
+                let
+                    seedBase =
+                        init 42
+
+                    debrisAt c =
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.corridorIndex seedBase.seed c)
+
+                    coords =
+                        List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -40 40)) (List.range -40 40)
+
+                    big =
+                        List.filter (\c -> debrisAt c && clusterSize seedBase c >= 3) coords
+
+                    model =
+                        { seedBase | known = Set.fromList (List.map key big) }
+
+                    path =
+                        stationGlidePath model
+                in
+                Expect.equal ( True, True, not (List.isEmpty path) )
+                    ( not (List.isEmpty big)
+                    , List.all (\c -> not (stationBlocked model c)) path
+                    , List.all (\c -> not (Set.member (key c) (Set.fromList (List.map key big)))) (List.drop 1 path)
+                    )
+        , test "station destination is deterministic and on the depth-32 frontier" <|
+            \_ ->
+                let
+                    seeds =
+                        [ 0, 7, 37, 42, 1581 ]
+
+                    check seed =
+                        let
+                            seedBase =
+                                init seed
+
+                            model =
+                                { seedBase | turn = 2 }
+
+                            path =
+                                stationGlidePath model
+
+                            again =
+                                stationGlidePath model
+                        in
+                        path == again
+                            && List.length path - 1 == stationReach
+                            && stationDestination model == (List.reverse path |> List.head)
+                in
+                Expect.equal True (List.all check seeds)
+        , test "station destination varies with seed and turn" <|
+            \_ ->
+                let
+                    seedBase =
+                        init 42
+
+                    byTurn =
+                        List.filterMap
+                            (\t -> stationDestination { seedBase | turn = t })
+                            (List.range 1 20)
+
+                    bySeed =
+                        List.filterMap
+                            (\s -> stationDestination { seedBase | seed = s, turn = 2 })
+                            (List.range 1 20)
+
+                    distinct coords =
+                        Set.size (List.foldl (\c acc -> Set.insert (key c) acc) Set.empty coords)
+                in
+                Expect.equal True (distinct byTurn >= 2 && distinct bySeed >= 2)
+        , test "first undock clears the old footprint and starts the glide" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") docked
+                in
+                Expect.equal ( ScreenPlaying, False, True )
+                    ( after.screen, after.interactive, after.glide /= Nothing && List.all (\c -> Set.member (key c) after.cleared) stationCells )
+        , test "glide moves the visual station without touching resources or fog" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") docked
+
+                    expected =
+                        stationDestination docked
+
+                    advance x =
+                        if x.glide /= Nothing then
+                            advance (stepFrame (x.prevFrame + 16) x)
+
+                        else
+                            x
+
+                    done =
+                        advance after
+
+                    mid =
+                        List.foldl (\_ x -> stepFrame (x.prevFrame + 50) x) after (List.range 1 4)
+
+                    visualMoved =
+                        stationVisualAnchor mid /= stationVisualAnchor after
+                in
+                Expect.equal ( True, ( True, True, True ) )
+                    ( done.screen == ScreenPlaying
+                    , ( done.interactive && Just done.stationAnchor == expected && stationVisualAnchor done == done.stationAnchor
+                      , done.turn == docked.turn && done.fuel == docked.fuel && done.oxygen == docked.oxygen && done.ship == docked.ship
+                      , done.known == docked.known && visualMoved && not (onStationAt done.stationAnchor done.ship)
+                      )
+                    )
+        , test "input is frozen during the glide" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") docked
+
+                    vp =
+                        worldToViewport after { x = 16, y = 0 }
+
+                    inputs =
+                        [ stepMsg (AddAction East) after
+                        , stepMsg Submit after
+                        , stepMsg (HudAction "Submit") after
+                        , stepMsg (TapTile vp) after
+                        , stepMsg (HoverTile (Just vp)) after
+                        , stepMsg (ScreenAction "refuel") after
+                        , stepMsg (ScreenAction "undock") after
+                        , stepMsg (ScreenAction "end-run") after
+                        ]
+                in
+                Expect.equal True (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.glide /= Nothing && m.screen == ScreenPlaying && m.known == after.known) inputs)
+        , test "a later undock leaves the station in place" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") docked
+
+                    advance x =
+                        if x.glide /= Nothing then
+                            advance (stepFrame (x.prevFrame + 16) x)
+
+                        else
+                            x
+
+                    settled =
+                        advance after
+
+                    redocked =
+                        { settled | screen = ScreenStation }
+
+                    again =
+                        stepMsg (ScreenAction "undock") redocked
+                in
+                Expect.equal ( ScreenPlaying, ( settled.stationAnchor, Nothing, settled.ship ) )
+                    ( again.screen, ( again.stationAnchor, again.glide, again.ship ) )
         ]
 
 
@@ -5236,7 +5480,7 @@ persistenceTests =
                         payloadOf finishedTurn
 
                     wrongVersion =
-                        String.replace "\"version\":1" "\"version\":2" valid
+                        String.replace "\"version\":2" "\"version\":1" valid
                 in
                 Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
                     [ decodeSave ""
@@ -5274,6 +5518,58 @@ persistenceTests =
                 Expect.equal ( True, True )
                     ( Maybe.map (\m -> List.all (\c -> Set.member (key c) m.known) [ stationCoord, { x = 17, y = 0 }, { x = 16, y = 1 }, { x = 17, y = 1 } ]) restored == Just True
                     , Maybe.map (\m -> Set.member ( 2, 0 ) m.known) restored == Just False
+                    )
+        , test "restoring a moved station keeps its destination footprint unseen" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") dockedRun
+
+                    advance x =
+                        if x.glide /= Nothing then
+                            advance (stepFrame (x.prevFrame + 16) x)
+
+                        else
+                            x
+
+                    settled =
+                        advance after
+
+                    restored =
+                        snapshot settled
+                            |> Maybe.map encodeSave
+                            |> Maybe.andThen decodeSave
+                            |> Maybe.map (\s -> restoreRun s base)
+
+                    destinationCells =
+                        stationCellsAt settled.stationAnchor
+
+                    drawnStationTiles m =
+                        let
+                            centered =
+                                { m | camera = settled.stationAnchor, camPos = { x = toFloat settled.stationAnchor.x, y = toFloat settled.stationAnchor.y } }
+
+                            ( cols, _ ) =
+                                gridSize m.viewport
+
+                            tiles =
+                                (drawView centered).world.tiles
+
+                            codeAt c =
+                                let
+                                    vp =
+                                        worldToViewport centered c
+                                in
+                                String.slice (2 * (vp.row * cols + vp.col)) (2 * (vp.row * cols + vp.col) + 2) tiles
+                        in
+                        List.filter (\c -> String.startsWith "5" (codeAt c)) destinationCells
+                in
+                Expect.equal ( True, ( True, 0, True ) )
+                    ( List.all (\c -> not (Set.member (key c) settled.known)) destinationCells
+                    , ( Maybe.map (\m -> List.all (\c -> not (Set.member (key c) m.known)) destinationCells) restored == Just True
+                      , List.length (drawnStationTiles settled)
+                      , Maybe.map (\m -> List.length (drawnStationTiles m)) restored == Just 0
+                      )
                     )
         , test "restoring a snapshot reproduces the durable fields and the world tiles" <|
             \_ ->
@@ -5497,7 +5793,7 @@ persistenceTests =
             \_ ->
                 let
                     wrongVersion =
-                        String.replace "\"version\":1" "\"version\":2" (payloadOf finishedTurn)
+                        String.replace "\"version\":2" "\"version\":1" (payloadOf finishedTurn)
 
                     malformed =
                         stepMsg (StateLoaded "not json") initialModel
