@@ -35,6 +35,9 @@ port screenAction : (String -> msg) -> Sub msg
 port dialogueTap : (String -> msg) -> Sub msg
 
 
+port shipTap : (Bool -> msg) -> Sub msg
+
+
 port requestSeed : () -> Cmd msg
 
 
@@ -889,6 +892,7 @@ type alias Model =
     , corridorPath : List Coord
     , corridorIndex : Dict ( Int, Int ) Int
     , debug : Bool
+    , debugTaps : Int
     , tutorial : Maybe TutorialState
     }
 
@@ -1467,16 +1471,6 @@ stationLayout width height tall title statParts rows footer =
                         , y = if box.h > height then 0 else box.y
                     }
             }
-
-
-cheatQueue : List Action
-cheatQueue =
-    [ North, South, East, West ]
-
-
-togglesDebug : List Action -> Bool
-togglesDebug queue =
-    queue == cheatQueue
 
 
 startFuel : Int
@@ -2176,6 +2170,7 @@ init seed =
     , corridorPath = path
     , corridorIndex = corridorIndexFrom path
     , debug = False
+    , debugTaps = 0
     , tutorial = Nothing
     }
 
@@ -2203,6 +2198,7 @@ startRun seed model =
         , viewport = model.viewport
         , prevFrame = model.prevFrame
         , debug = model.debug
+        , debugTaps = 0
     }
 
 
@@ -3279,6 +3275,7 @@ type Msg
     | HudAction String
     | ScreenAction String
     | DialogueTap
+    | ShipTap Bool
     | SeedReceived Int
     | Frame Float
 
@@ -3371,8 +3368,35 @@ update msg model =
             in
             ( next, drawCmd next )
 
+        ShipTap hit ->
+            let
+                next =
+                    debugShipTap hit model
+            in
+            ( next, drawCmd next )
+
         _ ->
             updateGame msg model
+
+
+debugTapThreshold : Int
+debugTapThreshold =
+    5
+
+
+debugShipTap : Bool -> Model -> Model
+debugShipTap hit model =
+    if model.screen /= ScreenPlaying then
+        model
+
+    else if not hit then
+        { model | debugTaps = 0 }
+
+    else if model.debugTaps + 1 >= debugTapThreshold then
+        { model | debug = not model.debug, debugTaps = 0 }
+
+    else
+        { model | debugTaps = model.debugTaps + 1 }
 
 
 updateGame : Msg -> Model -> ( Model, Cmd Msg )
@@ -3404,9 +3428,6 @@ updateGame msg model =
                 Submit ->
                     if not playing || executing model then
                         model
-
-                    else if togglesDebug model.queue then
-                        beginExecution { model | debug = not model.debug }
 
                     else
                         beginExecution model
@@ -3479,6 +3500,9 @@ updateGame msg model =
 
                     else
                         model
+
+                ShipTap _ ->
+                    model
 
                 ScreenAction _ ->
                     model
@@ -4456,6 +4480,7 @@ main =
                     , keyAction KeyAction
                     , screenAction ScreenAction
                     , dialogueTap (\_ -> DialogueTap)
+                    , shipTap ShipTap
                     , seedReceived SeedReceived
                     , frame Frame
                     ]

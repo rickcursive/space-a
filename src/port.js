@@ -1283,11 +1283,24 @@
     app.ports.tileHover.send(null);
   });
 
+  // The ship is drawn as a tile-size mask at floor(shipX), floor(shipY) on the
+  // playing screen; only then does a click inside that rect count as a ship tap.
+  function shipHit(f, screen, world, pos) {
+    if (!f || !world || screen || f.screen) {
+      return false;
+    }
+    var size = world.tileSize;
+    var x = Math.floor(f.shipX);
+    var y = Math.floor(f.shipY);
+    return pos.x >= x && pos.x < x + size && pos.y >= y && pos.y < y + size;
+  }
+
   canvas.addEventListener("click", function (e) {
     var pos = pointerLogical(e);
     if (!pos) {
       return;
     }
+    app.ports.shipTap.send(shipHit(lastFrame, lastScreen, lastWorld, pos));
     if (!lastScreen && lastFrame && lastFrame.dialogue) {
       app.ports.dialogueTap.send("tap");
       app.ports.tileHover.send(null);
