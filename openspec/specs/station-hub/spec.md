@@ -22,7 +22,7 @@ Every run SHALL start with zero salvage parts. Entering a fuel or oxygen salvage
 - **THEN** oxygen increases by 2 and salvage parts increase by 1
 
 ### Requirement: Station screen on docking
-When a turn's execution finishes with the ship on any tile of the station footprint and the run not lost, the game SHALL show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), three upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons.
+When a turn's execution finishes with the ship on any tile of the station footprint and the run not lost, the game SHALL show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), three upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays, so a move between two station tiles always re-opens the station screen after that turn's tick.
 
 #### Scenario: Docking opens the station screen
 - **WHEN** a turn's tick phase completes with the ship on any tile of the station footprint
@@ -35,6 +35,10 @@ When a turn's execution finishes with the ship on any tile of the station footpr
 #### Scenario: Moving between station tiles triggers docking
 - **WHEN** the ship is undocked on one station tile and a move lands on another station tile
 - **THEN** the move triggers docking again and the station screen opens
+
+#### Scenario: Moving between station tiles in the frame-driven turn
+- **WHEN** the ship is undocked on one station tile, the player queues a move to an adjacent station tile, submits the turn, and the turn executes frame by frame to its tick phase
+- **THEN** the tick phase completes with the ship on the destination station tile and the station screen is shown without the ship first leaving the station footprint
 
 #### Scenario: Station screen waits for execution to finish
 - **WHEN** the ship reaches a station footprint tile mid-queue during turn execution

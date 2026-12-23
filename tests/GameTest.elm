@@ -992,6 +992,17 @@ stationTests =
             in
             go m
 
+        runExecFrames m =
+            let
+                go x =
+                    if x.exec /= Nothing then
+                        go (stepMsg (Frame (x.prevFrame + 16)) x)
+
+                    else
+                        x
+            in
+            go m
+
         arrive =
             { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
     in
@@ -1142,6 +1153,49 @@ stationTests =
                 in
                 Expect.equal ( ( Playing, ScreenStation ), ( stationCoord, startOxygen ) )
                     ( ( done.status, done.screen ), ( done.ship, done.oxygen ) )
+        , test "frame-driven station-to-station moves stop, tick once and re-open the station" <|
+            \_ ->
+                let
+                    pairs =
+                        [ { from = { x = 16, y = 0 }, to = { x = 17, y = 0 }, move = East, extra = North }
+                        , { from = { x = 16, y = 0 }, to = { x = 16, y = 1 }, move = South, extra = East }
+                        , { from = { x = 17, y = 0 }, to = { x = 17, y = 1 }, move = South, extra = North }
+                        , { from = { x = 17, y = 1 }, to = { x = 16, y = 1 }, move = West, extra = North }
+                        ]
+
+                    check pair =
+                        let
+                            start =
+                                { base | ship = pair.from, screen = ScreenPlaying, oxygen = 3, fuel = 10, queue = [ pair.move, pair.extra ] }
+
+                            done =
+                                runExecFrames (stepMsg Submit start)
+                        in
+                        ( ( done.screen, done.ship ), ( done.turn, done.oxygen ) ) == ( ( ScreenStation, pair.to ), ( 1, startOxygen ) )
+                in
+                Expect.equal True (List.all check pairs)
+        , test "undock then a click on the adjacent station tile re-opens the station in the frame-driven turn" <|
+            \_ ->
+                let
+                    undocked =
+                        stepMsg (ScreenAction "undock") { docked | fuel = 10, oxygen = 3 }
+
+                    target =
+                        { x = 17, y = 0 }
+
+                    vp =
+                        worldToViewport undocked target
+
+                    queued =
+                        undocked
+                            |> stepMsg (HoverTile (Just vp))
+                            |> stepMsg (TapTile vp)
+
+                    done =
+                        runExecFrames (stepMsg Submit queued)
+                in
+                Expect.equal ( ( ScreenPlaying, [ East ] ), ( ScreenStation, { x = 17, y = 0 } ), startOxygen )
+                    ( ( undocked.screen, queued.queue ), ( done.screen, done.ship ), done.oxygen )
         ]
 
 
