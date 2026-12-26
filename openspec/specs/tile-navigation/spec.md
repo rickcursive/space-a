@@ -109,7 +109,7 @@ Path selection SHALL route around debris tiles that are already visited, and SHA
 - **THEN** that tile is not highlighted as reachable and cannot be selected
 
 ### Requirement: Pointer input on mouse and touch
-On a mouse device, moving over a tile SHALL set that tile as the hovered target and clicking a reachable tile SHALL commit it. On a touch device, the first tap on a tile SHALL preview it and a second tap on the same tile SHALL commit it; tapping a different tile SHALL preview that tile instead. Pointing outside the world area, onto the HUD bar, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing.
+On a mouse device, moving over a tile SHALL set that tile as the hovered target and clicking a reachable tile SHALL commit it. On a touch device, the first tap on a tile SHALL preview it and a second tap on the same tile SHALL commit it; tapping a different tile SHALL preview that tile instead. Pointing outside the world area, onto the HUD bar, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing. Middle-button dragging SHALL NOT set the hovered target, commit a path or open the tile menu; the hovered target SHALL be cleared when a middle-button drag starts and SHALL NOT be updated while the drag continues.
 
 #### Scenario: Mouse hover then click commits
 - **WHEN** the player hovers a reachable tile and clicks it
@@ -134,3 +134,11 @@ On a mouse device, moving over a tile SHALL set that tile as the hovered target 
 #### Scenario: Tile input is ignored during execution
 - **WHEN** the player hovers or taps a tile while a turn is executing
 - **THEN** the hovered target is not updated and no path or ability is committed
+
+#### Scenario: Middle-button drag does not hover or commit
+- **WHEN** the player middle-button drags over a reachable tile
+- **THEN** the camera pans, no tile becomes hovered, no path is appended and the tile menu does not open
+
+#### Scenario: Hover after a pan uses the panned camera
+- **WHEN** the player finishes a middle-button pan and then moves the mouse over a tile
+- **THEN** the hovered world coordinate is computed from the panned camera tile

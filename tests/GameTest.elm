@@ -3206,6 +3206,102 @@ cameraTests =
                         worldToViewport offset offset.ship
                 in
                 Expect.equal ( cols // 2 + 2, rows // 2 ) ( vp.col, vp.row )
+        , test "middle-button drag pans the camera with the pointer" <|
+            \_ ->
+                let
+                    dragged =
+                        base
+                            |> update (PanStart { x = 100, y = 100 })
+                            |> Tuple.first
+                            |> update (PanMove { x = 132, y = 100 })
+                            |> Tuple.first
+                            |> update (PanMove { x = 132, y = 84 })
+                            |> Tuple.first
+                in
+                Expect.equal ( { x = -2, y = 1 }, { x = -2, y = 1 } )
+                    ( dragged.camera, { x = round dragged.camPos.x, y = round dragged.camPos.y } )
+        , test "a pan clears the hover and leaves game state untouched" <|
+            \_ ->
+                let
+                    start =
+                        { base | hovered = Just { x = 1, y = 0 }, interactive = True }
+
+                    after =
+                        start
+                            |> update (PanStart { x = 100, y = 100 })
+                            |> Tuple.first
+                            |> update (PanMove { x = 116, y = 100 })
+                            |> Tuple.first
+                            |> update PanEnd
+                            |> Tuple.first
+                in
+                Expect.all
+                    [ \_ -> Expect.equal Nothing after.hovered
+                    , \_ -> Expect.equal Nothing after.pan
+                    , \_ -> Expect.equal start.ship after.ship
+                    , \_ -> Expect.equal start.queue after.queue
+                    , \_ -> Expect.equal start.turn after.turn
+                    , \_ -> Expect.equal ( start.fuel, start.oxygen ) ( after.fuel, after.oxygen )
+                    ]
+                    ()
+        , test "pan is ignored on the title and help screens" <|
+            \_ ->
+                let
+                    title =
+                        initialModel
+
+                    help =
+                        update (ScreenAction "how-to-play") title |> Tuple.first
+
+                    afterTitle =
+                        update (PanStart { x = 100, y = 100 }) title |> Tuple.first
+
+                    afterHelp =
+                        update (PanStart { x = 100, y = 100 }) help |> Tuple.first
+                in
+                Expect.equal ( title.camera, help.camera ) ( afterTitle.camera, afterHelp.camera )
+        , test "a pan suspends ship-follow until the ship next moves" <|
+            \_ ->
+                let
+                    panned =
+                        base
+                            |> update (PanStart { x = 100, y = 100 })
+                            |> Tuple.first
+                            |> update (PanMove { x = 100 + 16 * 6, y = 100 })
+                            |> Tuple.first
+                            |> update PanEnd
+                            |> Tuple.first
+
+                    stayed =
+                        runFrames 20 panned
+
+                    moved =
+                        runExecution (update Submit { stayed | queue = [ East ] } |> Tuple.first)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal { x = -6, y = 0 } stayed.camera
+                    , \_ -> Expect.equal { x = -6, y = 0 } { x = round stayed.camPos.x, y = round stayed.camPos.y }
+                    , \_ -> Expect.equal True (cameraSettled stayed)
+                    , \_ -> Expect.equal { x = 1, y = 0 } moved.camera
+                    , \_ -> Expect.equal True (cameraSettled moved)
+                    ]
+                    ()
+        , test "a short pan keeps the view when the ship moves inside the dead zone" <|
+            \_ ->
+                let
+                    panned =
+                        base
+                            |> update (PanStart { x = 100, y = 100 })
+                            |> Tuple.first
+                            |> update (PanMove { x = 100 + 16 * 2, y = 100 })
+                            |> Tuple.first
+                            |> update PanEnd
+                            |> Tuple.first
+
+                    moved =
+                        runExecution (update Submit { panned | queue = [ East ] } |> Tuple.first)
+                in
+                Expect.equal ( { x = -2, y = 0 }, { x = 1, y = 0 } ) ( moved.camera, moved.ship )
         ]
 
 

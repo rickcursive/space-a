@@ -1212,6 +1212,44 @@
   var lastFrame = null;
   var lastHud = null;
   var lastScreen = null;
+  var lastScreenKind = "";
+  var panning = false;
+
+  function endPan() {
+    if (!panning) {
+      return;
+    }
+    panning = false;
+    app.ports.pan.send({ phase: "end", x: 0, y: 0 });
+  }
+
+  canvas.addEventListener("mousedown", function (e) {
+    if (e.button === 1) {
+      e.preventDefault();
+    }
+  });
+
+  canvas.addEventListener("pointerdown", function (e) {
+    if (e.button !== 1 || e.pointerType !== "mouse") {
+      return;
+    }
+    if (lastScreenKind === "title" || lastScreenKind === "help") {
+      return;
+    }
+    var pos = pointerLogical(e);
+    if (!pos) {
+      return;
+    }
+    e.preventDefault();
+    panning = true;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (err) {
+      // pointer capture is best effort
+    }
+    app.ports.tileHover.send(null);
+    app.ports.pan.send({ phase: "start", x: pos.x, y: pos.y });
+  });
 
   var tileLayer = null;
   var tileLayerCtx = null;
@@ -1314,6 +1352,13 @@
     if (e.pointerType !== "mouse") {
       return;
     }
+    if (panning) {
+      var panPos = pointerLogical(e);
+      if (panPos) {
+        app.ports.pan.send({ phase: "move", x: panPos.x, y: panPos.y });
+      }
+      return;
+    }
     if (lastScreen || (lastFrame && lastFrame.dialogue)) {
       app.ports.tileHover.send(null);
       return;
@@ -1331,8 +1376,20 @@
   });
 
   canvas.addEventListener("pointerleave", function () {
+    if (panning) {
+      return;
+    }
     app.ports.tileHover.send(null);
   });
+
+  canvas.addEventListener("pointerup", function (e) {
+    if (e.button === 1) {
+      endPan();
+    }
+  });
+
+  canvas.addEventListener("pointercancel", endPan);
+  canvas.addEventListener("lostpointercapture", endPan);
 
   // The ship is drawn as a tile-size mask at floor(shipX), floor(shipY) on the
   // playing screen; only then does a click inside that rect count as a ship tap.
@@ -1429,6 +1486,7 @@
     ctx.fillRect(0, 0, world.width, world.height);
 
     var screenKind = frame.screen ? frame.screen.kind : "";
+    lastScreenKind = screenKind;
     if (screenKind === "title" || screenKind === "help") {
       lastHud = null;
       lastScreen = screenLayout(world, frame);

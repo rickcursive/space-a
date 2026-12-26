@@ -31,6 +31,9 @@ port viewportSize : (Viewport -> msg) -> Sub msg
 port frame : (Float -> msg) -> Sub msg
 
 
+port pan : (PanEvent -> msg) -> Sub msg
+
+
 port screenAction : (String -> msg) -> Sub msg
 
 
@@ -58,6 +61,13 @@ port stateLoaded : (String -> msg) -> Sub msg
 type alias TilePos =
     { col : Int
     , row : Int
+    }
+
+
+type alias PanEvent =
+    { phase : String
+    , x : Float
+    , y : Float
     }
 
 
@@ -936,6 +946,8 @@ type alias Model =
     , camera : Coord
     , camPos : { x : Float, y : Float }
     , camVel : { x : Float, y : Float }
+    , pan : Maybe { x : Float, y : Float }
+    , followSuspended : Bool
     , exec : Maybe Exec
     , glide : Maybe Glide
     , prevFrame : Float
@@ -1925,6 +1937,15 @@ tutorialAllows msg model =
                     HoverTile _ ->
                         True
 
+                    PanStart _ ->
+                        True
+
+                    PanMove _ ->
+                        True
+
+                    PanEnd ->
+                        True
+
                     _ ->
                         if state.cue /= Nothing then
                             False
@@ -2285,6 +2306,8 @@ init seed =
     , camera = startCoord
     , camPos = { x = toFloat startCoord.x, y = toFloat startCoord.y }
     , camVel = { x = 0, y = 0 }
+    , pan = Nothing
+    , followSuspended = False
     , exec = Nothing
     , glide = Nothing
     , prevFrame = 0
@@ -3082,7 +3105,7 @@ moveWithEvents d model =
                 tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed target
 
         moved =
-            { model | ship = target, heading = heading, fuel = max 0 (model.fuel - 1), known = Set.insert (key target) model.known }
+            { model | ship = target, heading = heading, fuel = max 0 (model.fuel - 1), known = Set.insert (key target) model.known, followSuspended = False }
     in
     if blocksMovement tile then
         ( { model | heading = heading, known = Set.insert (key target) model.known }, [ Bumped target ] )
@@ -3373,18 +3396,22 @@ deadZoneMargin model =
 
 recenter : Model -> Model
 recenter model =
-    let
-        ( mx, my ) =
-            deadZoneMargin model
-
-        ( shipX, shipY ) =
-            shipTrackFloat model
-    in
-    if abs (shipX - toFloat model.camera.x) > toFloat mx || abs (shipY - toFloat model.camera.y) > toFloat my then
-        { model | camera = model.ship }
+    if model.followSuspended || model.pan /= Nothing then
+        model
 
     else
-        model
+        let
+            ( mx, my ) =
+                deadZoneMargin model
+
+            ( shipX, shipY ) =
+                shipTrackFloat model
+        in
+        if abs (shipX - toFloat model.camera.x) > toFloat mx || abs (shipY - toFloat model.camera.y) > toFloat my then
+            { model | camera = model.ship }
+
+        else
+            model
 
 
 shipTrackFloat : Model -> ( Float, Float )
@@ -3501,6 +3528,15 @@ cameraSettleEpsilon =
 
 stepCamera : Float -> Model -> Model
 stepCamera dt model =
+    if model.followSuspended || model.pan /= Nothing then
+        model
+
+    else
+        stepCameraSpring dt model
+
+
+stepCameraSpring : Float -> Model -> Model
+stepCameraSpring dt model =
     let
         targetX =
             toFloat model.camera.x
@@ -3547,7 +3583,8 @@ stepCamera dt model =
 
 cameraSettled : Model -> Bool
 cameraSettled model =
-    model.camPos.x == toFloat model.camera.x && model.camPos.y == toFloat model.camera.y && model.camVel.x == 0 && model.camVel.y == 0
+    model.followSuspended
+        || (model.camPos.x == toFloat model.camera.x && model.camPos.y == toFloat model.camera.y && model.camVel.x == 0 && model.camVel.y == 0)
 
 
 advanceDialogueTime : Float -> Model -> Model
@@ -4173,6 +4210,59 @@ worldToViewport model c =
     }
 
 
+panAllowed : Model -> Bool
+panAllowed model =
+    model.screen /= ScreenTitle && model.screen /= ScreenHelp
+
+
+panStart : { x : Float, y : Float } -> Model -> Model
+panStart pos model =
+    if not (panAllowed model) then
+        model
+
+    else
+        { model
+            | pan = Just pos
+            , followSuspended = True
+            , hovered = Nothing
+            , camVel = { x = 0, y = 0 }
+            , camera = { x = round model.camPos.x, y = round model.camPos.y }
+        }
+
+
+panMove : { x : Float, y : Float } -> Model -> Model
+panMove pos model =
+    if not (panAllowed model) then
+        model
+
+    else
+        case model.pan of
+            Just prev ->
+                let
+                    dx =
+                        (pos.x - prev.x) / toFloat tileSize
+
+                    dy =
+                        (pos.y - prev.y) / toFloat tileSize
+
+                    next =
+                        { x = model.camPos.x - dx, y = model.camPos.y - dy }
+                in
+                { model | camPos = next, camera = { x = round next.x, y = round next.y }, pan = Just pos }
+
+            Nothing ->
+                model
+
+
+panEnd : Model -> Model
+panEnd model =
+    if not (panAllowed model) then
+        model
+
+    else
+        { model | pan = Nothing }
+
+
 hoverTile : Maybe TilePos -> Model -> Model
 hoverTile maybePos model =
     if not model.interactive || executing model then
@@ -4259,6 +4349,22 @@ type Msg
     | SeedReceived Int
     | StateLoaded String
     | Frame Float
+    | PanStart { x : Float, y : Float }
+    | PanMove { x : Float, y : Float }
+    | PanEnd
+
+
+panMessage : PanEvent -> Msg
+panMessage ev =
+    case ev.phase of
+        "start" ->
+            PanStart { x = ev.x, y = ev.y }
+
+        "move" ->
+            PanMove { x = ev.x, y = ev.y }
+
+        _ ->
+            PanEnd
 
 
 canRefuel : Model -> Bool
@@ -4492,6 +4598,15 @@ updateGame msg model =
 
                 Frame t ->
                     stepFrame t model
+
+                PanStart pos ->
+                    panStart pos model
+
+                PanMove pos ->
+                    panMove pos model
+
+                PanEnd ->
+                    panEnd model
 
                 Resize w h ->
                     { model | viewport = { width = w, height = h } }
@@ -5570,5 +5685,6 @@ main =
                     , seedReceived SeedReceived
                     , stateLoaded StateLoaded
                     , frame Frame
+                    , pan panMessage
                     ]
         }
