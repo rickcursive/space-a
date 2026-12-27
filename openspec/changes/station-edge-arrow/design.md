@@ -1,0 +1,104 @@
+# Design
+
+## Context
+
+See proposal.md — Why. The canvas presentation is split between Elm rules and
+`src/port.js` drawing: `drawView` in `src/Main.elm` builds the `WorldView`
+(tile string, camera fraction) and `FrameView` (HUD, minimap, map, ship at
+`shipX`/`shipY`, overlays) from `Model`; `src/port.js` draws it using the
+`drawMask` sprite helper and the `drawArrow` 7x7 arrow masks already used for
+path previews.
+
+World coordinates map to the logical canvas via
+`worldToViewport model c` → `{ col = c.x - round cx + cols // 2 }` (same for
+rows), where `(cx, cy)` is `cameraFloat model` and `(cols, rows)` is
+`gridSize model.viewport`. The drawn grid corners are therefore
+`camX - cols/2 .. camX + cols/2` horizontally and `camY - rows/2 .. camY +
+rows/2` vertically (fractional camera positions shift tiles by the
+`camFracX`/`camFracY` sub-tile offset). Fog knowledge is `model.known : Set
+(Int, Int)` and the station is drawn at `stationVisualAnchor model` (the
+destination while a glide is animating, `model.stationAnchor` otherwise).
+
+The world area is the canvas region above the HUD bar: `0..world.width` x
+`0..rows * tileSize` logical px. Title and help screens draw no world and
+`frame.minimap` is `Nothing` there; the full map overlay is `frame.map` when
+`model.mapOpen && mapAllowed model`.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One small pure Elm function computes the arrow (shown?, side, logical
+  `x`/`y`) so it is testable in `tests/GameTest.elm` without a browser.
+- `port.js` only draws the arrow sprite; it does not decide when or where.
+- No new model state, port, or save field.
+
+**Non-Goals:**
+- Pointer interaction with the arrow, tap-to-pan, or hover effects.
+- Changing the minimap or map (they already show the station when known).
+- Blinking, pulsing, or animating the arrow.
+
+## Decisions
+
+**Compute the arrow in Elm and send a `stationArrow : Maybe StationArrow`
+payload in the frame view.** The payload is `{ side : String, x : Int, y : Int
+}` with `side` one of `"left" | "right" | "top" | "bottom"` and `x`/`y` the
+logical-pixel top-left of the 7x7 arrow mask (drawn with `drawArrow`, which
+adds its 4 px padding). Alternatives: compute it in `port.js` (rejected — the
+grid/camera/fog maths and station visibility rules all live in Elm and are
+already covered by tests); reuse the `marks` list (rejected — marks are drawn
+in tile cells and carry scan/ping/laser semantics).
+
+**Visibility rule: known footprint, off the grid.** The arrow is shown when
+`world` is drawn (not title/help), `frame.map` is not open, at least one of
+the four `stationCellsAt anchor` tiles is in `model.known`, and none of the
+four maps inside the shown grid (`0 <= col < cols` and `0 <= row < rows` via
+`worldToViewport`). Note `worldToViewport` rounds the camera, matching the
+tile string and camera-relative ship position; the arrow shares that rounding
+so it agrees with the drawn tiles. During a glide the anchor is
+`stationVisualAnchor model`, matching what the tile string draws.
+
+**Side and placement.** Take the station centre in logical px:
+`cxTile = anchor.x - cameraXRound + cols // 2`, etc., with the footprint centre
+at `+ 1` tile (2x2 footprint). Compare the centre's offset from the world-area
+centre along each axis; the larger absolute offset picks the side (ties pick
+the horizontal side, matching `pingSide`'s `ax >= ay` rule). The arrow is
+placed on that edge: for `left`/`right`, `x` is `1` or `worldWidth - 8`, and
+`y` is the station centre's logical y clamped to the world area above the HUD
+bar, offset by half the arrow; for `top`/`bottom`, `y` is `1` or `worldHeight
+- 8` and `x` is the clamped station centre x. A 1 px inset keeps the arrow
+off the canvas edge. This produces the "nearest edge, closest position"
+behaviour from the spec and needs no per-tile direction geometry.
+
+**Drawing in `port.js`.** After the pickup log and before the minimap/HUD
+block, call `drawArrow(a.x, a.y, a.side, hudColors.tutorial)` — the existing
+warm yellow `#ffd27a` already used for tutorial cues — so the arrow is part
+of the world layer, under the HUD bar and under the map overlay dimming. No
+new colour constant is needed; a dedicated `stationArrow: "#ffd27a"` entry
+would duplicate `hudColors.tutorial`. Trade-off: the arrow shares the tutorial
+cue colour; acceptable because the tutorial overlay is separate and the
+arrow's fixed edge position and pointer shape keep it distinct.
+
+**Rounded camera.** `worldToViewport`/`cellCode` round the camera, while the
+ship sprite is drawn at fractional `shipScreenX/Y`. Using the rounded camera
+for the arrow keeps the side/visibility test aligned with the tiles that are
+actually drawn (the sub-tile `camFrac` offset is at most one tile and cannot
+flip visibility except at the exact boundary). Rejected: fractional camera,
+because it would disagree with the tile grid at boundaries and make the
+"no footprint tile inside the shown grid" scenario flaky.
+
+## Risks / Trade-offs
+
+- [Arrow overlaps a HUD control or the pickup log on narrow windows] → the
+  arrow is clamped inside the world area above the HUD bar; it may visually
+  sit on top of the pickup log panel, but both are display-only and the log
+  is transient, so this is acceptable. The HUD bar itself is never covered.
+- [Station is known only through a partial footprint (e.g. a scan revealed
+  one tile)] → "at least one footprint tile known" shows the arrow, which is
+  correct: the player has seen the station and can fly toward it.
+- [Station glides under fog to an unknown footprint] → the arrow disappears
+  once the footprint is no longer known; that matches the fog-honest map.
+- [Arrow direction disagrees with the tile grid at a rounding boundary] →
+  both use the same rounded camera, so they agree.
+- [Existing test "minimap payload ..." compares whole frame payloads] → add
+  the arrow field to expected payloads only where tests construct whole
+  views; most tests select specific fields, so impact is small.
