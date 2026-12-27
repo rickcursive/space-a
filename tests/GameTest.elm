@@ -34,6 +34,7 @@ suite =
         , escapeMenuTests
         , pickupLogTests
         , stationArrowTests
+        , singleSlotSkillTests
         ]
 
 
@@ -7736,4 +7737,124 @@ miningTests =
                         String.slice ((vp.row * 480 + vp.col) * 2) ((vp.row * 480 + vp.col) * 2 + 1) ""
                 in
                 Expect.equal "1" (String.left 1 (cellCode m ringIceCell))
+        ]
+
+
+singleSlotSkillTests : Test
+singleSlotSkillTests =
+    let
+        base =
+            init 42
+
+        step msg m =
+            update msg m |> Tuple.first
+
+        oneLeft =
+            { base | interactive = True, queue = List.repeat (maxActions - 1) North }
+
+        -- queue end at (-1,-2), adjacent to the ring ice at (-1,-1)
+        iceQueue =
+            { base | interactive = True, queue = [ North, North, West ] }
+
+        iceKnown =
+            { iceQueue | known = Set.insert (key ringIceCell) iceQueue.known }
+    in
+    describe "single remaining slot queues the skill immediately"
+        [ test "Scan queues immediately with one slot left" <|
+            \_ ->
+                let
+                    after =
+                        step (AbilitySlot 1) oneLeft
+                in
+                Expect.equal ( List.repeat (maxActions - 1) North ++ [ Scan ], Nothing )
+                    ( after.queue, after.armed )
+        , test "Ping queues immediately with one slot left" <|
+            \_ ->
+                let
+                    after =
+                        step (AbilitySlot 2) oneLeft
+                in
+                Expect.equal ( List.repeat (maxActions - 1) North ++ [ Ping ], Nothing )
+                    ( after.queue, after.armed )
+        , test "Laser queues immediately on an adjacent known mineable tile" <|
+            \_ ->
+                let
+                    after =
+                        step (AbilitySlot 3) iceKnown
+                in
+                Expect.equal ( [ North, North, West, Laser ringIceCell ], Nothing )
+                    ( after.queue, after.armed )
+        , test "Laser with no adjacent known mineable tile arms instead" <|
+            \_ ->
+                let
+                    noKnown =
+                        { iceQueue | known = Set.singleton (key startCoord) }
+
+                    after =
+                        step (AbilitySlot 3) noKnown
+                in
+                Expect.equal ( [ North, North, West ], True )
+                    ( after.queue, laserArmed after )
+        , test "more than one slot left arms instead of queueing" <|
+            \_ ->
+                let
+                    twoLeft =
+                        { base | interactive = True, queue = List.repeat (maxActions - 2) North }
+
+                    after =
+                        step (AbilitySlot 1) twoLeft
+                in
+                Expect.equal ( List.repeat (maxActions - 2) North, Just Scan )
+                    ( after.queue, after.armed )
+        , test "immediate queue works from key and HUD inputs" <|
+            \_ ->
+                let
+                    byKey =
+                        step (KeyAction "1") oneLeft
+
+                    byHud =
+                        step (HudAction "1") oneLeft
+
+                    expected =
+                        List.repeat (maxActions - 1) North ++ [ Scan ]
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( expected, Nothing ) ( byKey.queue, byKey.armed )
+                    , \_ -> Expect.equal ( expected, Nothing ) ( byHud.queue, byHud.armed )
+                    ]
+                    ()
+        , test "an already armed skill disarms instead of queueing" <|
+            \_ ->
+                let
+                    armed =
+                        { oneLeft | armed = Just Scan }
+
+                    after =
+                        step (AbilitySlot 1) armed
+                in
+                Expect.equal ( List.repeat (maxActions - 1) North, Nothing )
+                    ( after.queue, after.armed )
+        , test "the immediately queued skill is undone like any other action" <|
+            \_ ->
+                let
+                    after =
+                        step (AbilitySlot 1) oneLeft
+
+                    undone =
+                        removeAction after
+                in
+                Expect.equal ( List.repeat (maxActions - 1) North ) undone.queue
+        , test "the tutorial laser slot still arms at one slot left" <|
+            \_ ->
+                let
+                    tutorial =
+                        { oneLeft
+                            | tutorial = Just { initialTutorial | step = TutorialLaserSlot, scanShown = True }
+                        }
+
+                    after =
+                        step (AbilitySlot 3) tutorial
+                in
+                Expect.equal ( List.repeat (maxActions - 1) North, True )
+                    ( after.queue, laserArmed after )
         ]
