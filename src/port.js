@@ -1101,6 +1101,67 @@
     drawText(coordLine, x + pad, y + pad + lineH, hudColors.text);
   }
 
+  // Shared log panel geometry: bottom-left of the world area, just above the HUD bar.
+  function logLayout(world, frame) {
+    var entries = frame.log || [];
+    var pad = 3;
+    var lineH = CHAR_H + 3;
+    var boxW = textWidth("+8 FUEL") + pad * 2;
+    var maxH = 5 * lineH - 3 + pad * 2;
+    var boxH = entries.length > 0 ? entries.length * lineH - 3 + pad * 2 : maxH;
+    return { x: 2, y: world.height - frame.hudHeight - boxH - 2, w: boxW, h: boxH, pad: pad, lineH: lineH };
+  }
+
+  function drawPickupLog(world, frame) {
+    var entries = frame.log || [];
+    if (entries.length === 0) {
+      return;
+    }
+    var l = logLayout(world, frame);
+    ctx.fillStyle = hudColors.panelBg;
+    ctx.fillRect(l.x, l.y, l.w, l.h);
+    ctx.fillStyle = hudColors.accent;
+    ctx.fillRect(l.x, l.y, l.w, 1);
+    ctx.fillRect(l.x, l.y + l.h - 1, l.w, 1);
+    ctx.fillRect(l.x, l.y, 1, l.h);
+    ctx.fillRect(l.x + l.w - 1, l.y, 1, l.h);
+    for (var j = 0; j < entries.length; j++) {
+      var entry = entries[j];
+      var text = "+" + entry.amount + (entry.resource === "fuel" ? " FUEL" : " O2");
+      ctx.globalAlpha = Math.max(0, Math.min(1, entry.alpha));
+      drawText(text, l.x + l.pad, l.y + l.pad + j * l.lineH, entry.resource === "fuel" ? "#7fc48f" : "#a6ecff");
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Collected pickups dash from their tile to the log panel border before the
+  // entry appears in the log. Quadratic curve with an upward control point.
+  function drawLogFlights(world, frame) {
+    var flights = frame.logFlights || [];
+    if (flights.length === 0) {
+      return;
+    }
+    var l = logLayout(world, frame);
+    var targetX = l.x + l.w;
+    var targetY = world.height - frame.hudHeight - 4;
+    for (var i = 0; i < flights.length; i++) {
+      var f = flights[i];
+      var t = Math.max(0, Math.min(1, f.progress));
+      var cx = (f.x + targetX) / 2;
+      var cy = Math.min(f.y, targetY) - 18;
+      var u = 1 - t;
+      var px = Math.floor(u * u * f.x + 2 * u * t * cx + t * t * targetX);
+      var py = Math.floor(u * u * f.y + 2 * u * t * cy + t * t * targetY);
+      var fuel = f.resource === "fuel";
+      var mask = fuel ? fuelMask : oxygenMask;
+      var maskW = mask[0].length;
+      var maskH = mask.length;
+      ctx.globalAlpha = t > 0.85 ? (1 - t) / 0.15 : 1;
+      drawMask(mask, fuel ? fuelColors : oxygenColors, px - Math.floor(maskW / 2), py - Math.floor(maskH / 2));
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawMinimapTile(code, x, y, size) {
     if (code === "0") {
       return;
@@ -1875,6 +1936,14 @@
     // warm/cold ping flash on the ship
     if (frame.cue && frame.cue.kind === "ping") {
       drawPingCue(frame.cue, s);
+    }
+
+    if (frame.logFlights && frame.logFlights.length > 0) {
+      drawLogFlights(world, frame);
+    }
+
+    if (frame.log && frame.log.length > 0) {
+      drawPickupLog(world, frame);
     }
 
     drawMinimap(world, frame);

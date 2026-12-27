@@ -31,6 +31,7 @@ suite =
         , mapTests
         , tutorialPreferenceTests
         , escapeMenuTests
+        , pickupLogTests
         ]
 
 
@@ -7529,4 +7530,201 @@ escapeMenuTests =
                     , String.contains "menu" encoded
                     , restored.menuOpen
                     ]
+        ]
+
+
+pickupLogTests : Test
+pickupLogTests =
+    let
+        base =
+            init 37
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        fuelCoord =
+            firstTile 37 (\t -> t == Salvage Fuel)
+
+        oxygenCoord =
+            { x = 7, y = 0 }
+
+        fuelEntry =
+            { resource = Fuel, amount = fuelPickupAmount, age = 0, target = fuelCoord }
+
+        oxygenEntry =
+            { resource = Oxygen, amount = oxygenPickupAmount, age = 0, target = oxygenCoord }
+
+        fromLeftOf coord =
+            { base | ship = { x = coord.x - 1, y = coord.y }, queue = [ East ] }
+
+        pickedUp =
+            resolve (fromLeftOf oxygenCoord)
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        advanceTo prevFrameTime m =
+            let
+                go x =
+                    if x.prevFrame >= prevFrameTime then
+                        x
+
+                    else
+                        go (stepFrame (x.prevFrame + 16) x)
+            in
+            go (stepFrame 1 { m | prevFrame = 0 })
+
+        savedModel m =
+            { initialModel | saved = snapshot m }
+    in
+    describe "pickup log"
+        [ test "a fuel pickup logs the fuel amount" <|
+            \_ ->
+                Expect.equal [ fuelEntry ] (resolve (fromLeftOf fuelCoord)).log
+        , test "an oxygen pickup logs the oxygen amount" <|
+            \_ ->
+                Expect.equal [ oxygenEntry ] pickedUp.log
+        , test "the newest pickup is first" <|
+            \_ ->
+                let
+                    both =
+                        resolve { pickedUp | ship = { x = fuelCoord.x - 1, y = fuelCoord.y }, queue = [ East ] }
+                in
+                Expect.equal [ fuelEntry, oxygenEntry ] both.log
+        , test "the log keeps only the five most recent pickups" <|
+            \_ ->
+                let
+                    entries =
+                        List.range 1 6
+                            |> List.foldl (\i acc -> logPickup Fuel i oxygenCoord acc) []
+                in
+                Expect.equal [ 6, 5, 4, 3, 2 ] (List.map .amount entries)
+        , test "a pickup flies to the log, then sits there for four seconds" <|
+            \_ ->
+                let
+                    logged =
+                        { base | log = [ oxygenEntry ] }
+
+                    at ms =
+                        advanceTo ms logged
+
+                    afterFly =
+                        at 240
+
+                    settled =
+                        at 400
+
+                    late =
+                        at (logFlyDuration + 3900)
+
+                    expired =
+                        at (logFlyDuration + 4100)
+                in
+                Expect.equal [ 1, 0, 0, 1, 1, 0 ]
+                    [ List.length (drawView afterFly).frame.logFlights
+                    , List.length (drawView afterFly).frame.log
+                    , List.length (drawView settled).frame.logFlights
+                    , List.length (drawView settled).frame.log
+                    , List.length (drawView late).frame.log
+                    , List.length (drawView expired).frame.log
+                    ]
+        , test "a log entry fades during its last second" <|
+            \_ ->
+                drawView { base | log = [ { oxygenEntry | age = logFlyDuration + 3500 } ] }
+                    |> .frame
+                    |> .log
+                    |> List.map .alpha
+                    |> Expect.equal [ 0.5 ]
+        , test "pickups resolved without frames stay in the log unchanged" <|
+            \_ ->
+                let
+                    both =
+                        resolve { pickedUp | ship = { x = fuelCoord.x - 1, y = fuelCoord.y }, queue = [ East ] }
+                in
+                Expect.equal ( [ oxygenEntry ], [ fuelEntry, oxygenEntry ] )
+                    ( pickedUp.log, both.log )
+        , test "the draw payload lists entries newest first with alpha" <|
+            \_ ->
+                let
+                    view =
+                        drawView { base | log = [ { oxygenEntry | age = logFlyDuration + 500 }, { fuelEntry | age = logFlyDuration + 3500 } ] }
+                in
+                Expect.equal
+                    [ ( "oxygen", oxygenPickupAmount, 1 ), ( "fuel", fuelPickupAmount, 0.5 ) ]
+                    (List.map (\e -> ( e.resource, e.amount, e.alpha )) view.frame.log)
+        , test "a flying pickup starts at its tile and heads for the log" <|
+            \_ ->
+                let
+                    flying =
+                        { base | log = [ { oxygenEntry | age = 150 } ] }
+
+                    view =
+                        drawView flying
+
+                    vp =
+                        worldToViewport base oxygenCoord
+
+                    flight =
+                        List.head view.frame.logFlights
+                in
+                Expect.equal
+                    ( Just ( "oxygen", oxygenPickupAmount ), Just ( toFloat (vp.col * tileSize + tileSize // 2), toFloat (vp.row * tileSize + tileSize // 2) ) )
+                    ( Maybe.map (\f -> ( f.resource, f.amount )) flight
+                    , Maybe.map (\f -> ( f.x, f.y )) flight
+                    )
+        , test "frames keep coming while an entry fades and stop when it expires" <|
+            \_ ->
+                let
+                    done =
+                        runUntilExecEnd (stepMsg Submit (fromLeftOf oxygenCoord))
+
+                    whileVisible =
+                        drawView done
+
+                    hungry =
+                        { done | log = [ { oxygenEntry | age = logFlyDuration + 3500 } ] }
+
+                    aged =
+                        { done | log = [] }
+
+                    expired =
+                        advanceTo (logFlyDuration + 4100) done
+                in
+                Expect.equal [ True, True, True, True, False, True ]
+                    [ List.length done.log == 1
+                    , whileVisible.frame.animating
+                    , not (isIdleFrame (Frame 16) hungry done)
+                    , not (isIdleFrame (Frame 16) (advanceLog 16 hungry) hungry)
+                    , isIdleFrame (Frame 16) aged done
+                    , List.isEmpty expired.log && not (drawView expired).frame.animating
+                    ]
+        , test "starting a new run clears the log" <|
+            \_ ->
+                let
+                    fresh =
+                        stepMsg (ScreenAction "play-again") pickedUp |> stepMsg (SeedReceived 7)
+                in
+                Expect.equal ( 1, [] ) ( List.length pickedUp.log, fresh.log )
+        , test "the log is not saved and a restored run has an empty log" <|
+            \_ ->
+                let
+                    played =
+                        { pickedUp | turn = 1, log = [ { oxygenEntry | age = 100 } ] }
+
+                    encoded =
+                        Maybe.map encodeSave (snapshot played) |> Maybe.withDefault ""
+
+                    restored =
+                        stepMsg (ScreenAction "continue") (savedModel played)
+                in
+                Expect.equal [ False, True, True ]
+                    [ String.contains "log" encoded, restored.log == [], (drawView restored).frame.log == [] ]
         ]
