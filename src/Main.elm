@@ -1094,7 +1094,7 @@ actionSlotGain =
 
 scannerMax : Int
 scannerMax =
-    3
+    4
 
 
 scannerGain : Int
@@ -1167,12 +1167,12 @@ actionLimit model =
 
 scannerLevel : Model -> Int
 scannerLevel model =
-    1 + model.upgrades.scanner
+    model.upgrades.scanner
 
 
 scannerRadius : Model -> Int
 scannerRadius model =
-    1 + scannerLevel model
+    2 + scannerLevel model
 
 
 upgradeCost : UpgradeTrack -> Int -> Int
@@ -1186,8 +1186,11 @@ upgradeCost track level =
                 1 ->
                     15
 
-                _ ->
+                2 ->
                     40
+
+                _ ->
+                    100
 
         _ ->
             3 * 2 ^ level
@@ -1268,16 +1271,6 @@ upgradeEffect track =
             "+" ++ String.fromInt scannerGain ++ " RADIUS"
 
 
-upgradeLevelBase : UpgradeTrack -> Int
-upgradeLevelBase track =
-    case track of
-        Scanner ->
-            1
-
-        _ ->
-            0
-
-
 upgradeTracks : List UpgradeTrack
 upgradeTracks =
     [ FuelTank, OxygenTank, ActionSlots, Scanner ]
@@ -1294,16 +1287,13 @@ stationRows model =
                 maxLevel =
                     upgradeMaxLevel track
 
-                base =
-                    upgradeLevelBase track
-
                 atMax =
                     level >= maxLevel
             in
             { id = "upgrade:" ++ upgradeTrackId track
             , label = upgradeTrackName track
-            , level = base + level
-            , maxLevel = base + maxLevel
+            , level = level
+            , maxLevel = maxLevel
             , effect =
                 if atMax then
                     "MAX"

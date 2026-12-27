@@ -25,23 +25,23 @@ See proposal.md - Why. Current state in the worktree:
 
 ## Decisions
 
-- **Scanner max becomes 4 and drops the display offset.** Change `scannerMax = 3` to `4`; change `scannerLevel` to `model.upgrades.scanner`; keep `scannerRadius = 1 + scannerLevel`. Delete `upgradeLevelBase` and its use in `stationRows` (use `level` and `maxLevel` directly). Result: level 0 shows `0/4` and scans radius 1 (4 tiles); level 4 shows `4/4` and scans radius 5 (60 tiles). Alternative: keep a 1-based display offset and only change the start value. Rejected: it was the source of the inconsistency — the other three tracks already display the stored value directly.
+- **Scanner max becomes 4 and drops the display offset.** Change `scannerMax = 3` to `4`; change `scannerLevel` to `model.upgrades.scanner`; change `scannerRadius` to `2 + scannerLevel` so the radius stays `stored + 2` (2 at level 0 .. 6 at level 4). Delete `upgradeLevelBase` and its use in `stationRows` (use `level` and `maxLevel` directly). Result: level 0 shows `0/4` and scans radius 2 (12 tiles, the same as the old default); level 4 shows `4/4` and scans radius 6 (84 tiles). Alternative: keep a 1-based display offset and only change the start value. Rejected: it was the source of the inconsistency — the other three tracks already display the stored value directly. Alternative: radius `level + 1` (level 0 = 4 tiles): rejected because the default scan radius must stay unchanged.
 
 - **Price table 5, 15, 40, 100.** Add the level-3 arm to `upgradeCost Scanner`: `0 -> 5; 1 -> 15; 2 -> 40; _ -> 100`. Indexed by the current stored level, so level 0 → 1 costs 5, 1 → 2 costs 15, 2 → 3 costs 40, 3 → 4 costs 100. Per user decision the 4th price is 100.
 
-- **Save compatibility without a version bump.** The save field is the stored value; the old display offset was never persisted. A save made with the old code at old displayed level 1 (stored `0`) loads with stored `0` = new level 0, and its radius is now 1 instead of 2. `upgradesEncoder`/`upgradesDecoder` need no change; a save missing `"scanner"` still decodes to `0`, which is now the starting level. Alternative: bump `saveVersion` and migrate old stored values by subtracting one (rejected by user: saved runs would be discarded, and the stored value is already a valid level).
+- **Save compatibility without a version bump.** The save field is the stored value; the old display offset was never persisted. A save made with the old code at old displayed level 1 (stored `0`) loads with stored `0` = new level 0, and its radius is still 2. `upgradesEncoder`/`upgradesDecoder` need no change; a save missing `"scanner"` still decodes to `0`, which is now the starting level. Alternative: bump `saveVersion` and migrate old stored values (rejected by user: saved runs would be discarded, and the stored value is already a valid level).
 
 - **Pre-scanner-save test wording.** The existing test `a pre-scanner save decodes with the scanner at its starting level` (`tests/GameTest.elm:6847`) asserts stored `0` / starting level; it remains true and only its expectation of "level 1" wording in comments changes; no assertion change needed beyond the level meaning.
 
 ## Risks / Trade-offs
 
-- [A level-0 scan reveals only 4 tiles now (no diagonals), weaker than before] → intended by user choice; the starting pre-scan ring still reveals the 8 neighbours at run start, and the radius-1 diamond is the documented base level. Existing test `scan reveals the 8 neighbours` at `tests/GameTest.elm:1452` will fail and must be updated to the level-1 (radius 2) diamond or the level-0 4-tile diamond.
-- [A run saved with the old code carries its old stored scanner value over, so one more purchase is available for the same maximum radius] → intended: the old max stored 3 now displays `3/4` (radius 4) and the new level 4 costs 100 parts for radius 5; the stored value is preserved, never rewritten.
+- [The reveal diamond was not to change for the default scanner] → the radius stays `level + 2`, so the default (level 0) still reveals 12 tiles and the old radius-2 test `scan reveals the 8 neighbours` at `tests/GameTest.elm:1452` still passes unchanged; counts become `[ 12, 24, 40, 60, 84 ]` for stored 0..4.
+- [A run saved with the old code carries its old stored scanner value over] → intended: old stored 3 now displays `3/4` (radius 5) and the new level 4 costs 100 parts for radius 6; the stored value is preserved, never rewritten.
 
 ## Migration Plan
 
-1. `src/Main.elm`: `scannerMax = 4`, `scannerLevel = model.upgrades.scanner`, scanner price arm 100, delete `upgradeLevelBase` and its use in `stationRows`.
-2. `tests/GameTest.elm`: update reveal tests (`scan reveals the 8 neighbours`, `scan reveals the diamond sized by scanner level`), scanner price test, scanner row and purchase tests.
+1. `src/Main.elm`: `scannerMax = 4`, `scannerLevel = model.upgrades.scanner`, `scannerRadius = 2 + scannerLevel`, scanner price arm 100, delete `upgradeLevelBase` and its use in `stationRows`.
+2. `tests/GameTest.elm`: update reveal test counts (level 0 stays 12 tiles / 8 neighbours), scanner price test, scanner row and purchase tests.
 3. Run `devenv test` and `devenv shell --no-tui -- build`; sync specs on archive.
 
 Rollback: single commit; saves unchanged so a revert loses only the new price/level mapping.

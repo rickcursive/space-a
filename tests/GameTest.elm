@@ -1491,15 +1491,15 @@ fogTests =
                             revealed =
                                 Set.diff m.known moved.known
 
-                            ringAtLevel1 =
+                            ringAtLevel0 =
                                 Set.diff (submit { moved | queue = [ Scan ] }).known moved.known
                         in
                         ( Set.size revealed
-                        , Set.member ( 5, -1 ) ringAtLevel1 && Set.member ( 4, 0 ) ringAtLevel1 && Set.member ( 6, 1 ) ringAtLevel1
-                        , Set.member ( 5, 0 ) revealed == False && Set.member ( 5, -3 ) revealed == (scanner >= 1) && Set.member ( 5, -5 ) revealed == (scanner == 3)
+                        , Set.member ( 5, -1 ) ringAtLevel0 && Set.member ( 4, 0 ) ringAtLevel0 && Set.member ( 6, 1 ) ringAtLevel0
+                        , Set.member ( 5, 0 ) revealed == False && Set.member ( 5, -3 ) revealed == (scanner >= 1) && Set.member ( 5, -5 ) revealed == (scanner >= 3) && Set.member ( 5, -6 ) revealed == (scanner == 4)
                         )
                 in
-                Expect.equal [ ( 12, True, True ), ( 24, True, True ), ( 40, True, True ), ( 60, True, True ) ] (List.map countFor [ 0, 1, 2, 3 ])
+                Expect.equal [ ( 12, True, True ), ( 24, True, True ), ( 40, True, True ), ( 60, True, True ), ( 84, True, True ) ] (List.map countFor [ 0, 1, 2, 3, 4 ])
         , test "scanned tiles stay visible when the ship leaves" <|
             \_ ->
                 let
@@ -2585,9 +2585,9 @@ upgradeTests =
         , test "prices double per level: 3, 6, 12, 24, 48" <|
             \_ ->
                 Expect.equal [ 3, 6, 12, 24, 48 ] (List.map (upgradeCost FuelTank) [ 0, 1, 2, 3, 4 ])
-        , test "scanner prices are 5, 15 and 40" <|
+        , test "scanner prices are 5, 15, 40 and 100" <|
             \_ ->
-                Expect.equal [ 5, 15, 40 ] (List.map (upgradeCost Scanner) [ 0, 1, 2 ])
+                Expect.equal [ 5, 15, 40, 100 ] (List.map (upgradeCost Scanner) [ 0, 1, 2, 3 ])
         , test "buying a level deducts its price and raises the level" <|
             \_ ->
                 let
@@ -2701,9 +2701,9 @@ upgradeTests =
                     row =
                         rowById "upgrade:scanner" (rowsOf docked)
                 in
-                Expect.equal ( Just ( 1, ( 4, ( 5, "+1 RADIUS" ) ) ) )
+                Expect.equal ( Just ( 0, ( 4, ( 5, "+1 RADIUS" ) ) ) )
                     (Maybe.map (\r -> ( r.level, ( r.maxLevel, ( r.cost, r.effect ) ) )) row)
-        , test "buying scanner levels deducts 5, 15 and 40 and then stops" <|
+        , test "buying scanner levels deducts 5, 15, 40 and 100 and then stops" <|
             \_ ->
                 let
                     once =
@@ -2715,14 +2715,17 @@ upgradeTests =
                     thrice =
                         buy "upgrade:scanner" twice
 
+                    four =
+                        buy "upgrade:scanner" thrice
+
                     row =
-                        rowById "upgrade:scanner" (rowsOf thrice)
+                        rowById "upgrade:scanner" (rowsOf four)
                 in
                 Expect.equal
-                    ( ( ( 1, 195 ), ( 2, 180 ), ( 3, 140 ) )
+                    ( [ ( 1, 195 ), ( 2, 180 ), ( 3, 140 ), ( 4, 40 ) ]
                     , Just ( 4, ( 4, ( 0, False ) ) )
                     )
-                    ( ( ( once.upgrades.scanner, once.parts ), ( twice.upgrades.scanner, twice.parts ), ( thrice.upgrades.scanner, thrice.parts ) )
+                    ( [ ( once.upgrades.scanner, once.parts ), ( twice.upgrades.scanner, twice.parts ), ( thrice.upgrades.scanner, thrice.parts ), ( four.upgrades.scanner, four.parts ) ]
                     , Maybe.map (\r -> ( r.level, ( r.maxLevel, ( r.cost, r.enabled ) ) )) row
                     )
         , test "scanner buy is disabled without enough parts" <|

@@ -217,7 +217,7 @@ When the station starts its glide, its previous 2x2 footprint SHALL become empty
 - **THEN** the footprint it leaves becomes empty space and the earlier cleared footprints stay empty space
 
 ### Requirement: Station upgrade rows
-The station screen SHALL show one row per upgrade track with the track name, its current level against its maximum, the effect of the next level, and a buy button showing the next level's price. A row's buy button SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in salvage parts.
+The station screen SHALL show one row per upgrade track with the track name, its current level against its maximum, the effect of the next level, and a buy button showing the next level's price. Every track's level SHALL be shown 0-based. A row's buy button SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in salvage parts.
 
 #### Scenario: Upgrade row shows level and price
 - **WHEN** the station screen is shown with the fuel tank at level 1 and 10 salvage parts
@@ -225,7 +225,7 @@ The station screen SHALL show one row per upgrade track with the track name, its
 
 #### Scenario: Scanner row shows its own level and price
 - **WHEN** the station screen is shown with the scanner at its starting level and 6 salvage parts
-- **THEN** the scanner row shows level `1/4`, the next effect for one more radius, and an enabled buy button priced at 5 parts
+- **THEN** the scanner row shows level `0/4`, the next effect for one more radius, and an enabled buy button priced at 5 parts
 
 #### Scenario: Upgrade row disables when unaffordable
 - **WHEN** the station screen is shown with 2 salvage parts

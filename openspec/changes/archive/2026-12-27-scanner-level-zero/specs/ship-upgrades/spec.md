@@ -27,17 +27,17 @@ All upgrade tracks SHALL reset to their starting levels when a new run starts fr
 ## REMOVED Requirements
 
 ### Requirement: Scanner upgrades widen the scan radius
-**Reason**: Replaced by the 0-based scanner track: the scanner starts at level 0 with radius 1, has four purchases (levels 0 to 4) and prices 5, 15, 40 and 100.
+**Reason**: Replaced by the 0-based scanner track: the scanner starts at level 0 with radius 2, has four purchases (levels 0 to 4) and prices 5, 15, 40 and 100.
 **Migration**: Use `Scanner upgrades widen the scan radius from level 0` in `ship-upgrades`.
 
 ## ADDED Requirements
 
 ### Requirement: Scanner upgrades widen the scan radius from level 0
-The scanner track SHALL start at level 0 and have a maximum level of 4. Each scanner level SHALL increase the scanner's tile radius by 1, so a `Scan` action reveals a Manhattan diamond of radius `level + 1` around the ship: radius 1 (4 tiles) at level 0, up to radius 5 (60 tiles) at level 4. The scanner price table SHALL be 5 parts to buy level 1, 15 parts to buy level 2, 40 parts to buy level 3 and 100 parts to buy level 4; these prices SHALL NOT use the doubling formula of the other tracks. Buying a scanner level SHALL NOT change the ship, queue, fuel, oxygen or world visibility until a `Scan` executes.
+The scanner track SHALL start at level 0 and have a maximum level of 4. Each scanner level SHALL increase the scanner's tile radius by 1, so a `Scan` action reveals a Manhattan diamond of radius `level + 2` around the ship: radius 2 (12 tiles) at level 0, radius 3 (24 tiles) at level 1, radius 4 (40 tiles) at level 2, radius 5 (60 tiles) at level 3 and radius 6 (84 tiles) at level 4. The scanner price table SHALL be 5 parts to buy level 1, 15 parts to buy level 2, 40 parts to buy level 3 and 100 parts to buy level 4; these prices SHALL NOT use the doubling formula of the other tracks. Buying a scanner level SHALL NOT change the ship, queue, fuel, oxygen or world visibility until a `Scan` executes.
 
 #### Scenario: Scanner starts at level 0
 - **WHEN** a run starts from `START` or `PLAY AGAIN`
-- **THEN** the scanner is at level 0 and scanning reveals the radius-1 diamond
+- **THEN** the scanner is at level 0 and scanning reveals the radius-2 diamond
 
 #### Scenario: Scanner prices are 5, 15, 40 and 100
 - **WHEN** the scanner is at level 0, 1, 2 or 3 and the player buys the next level
