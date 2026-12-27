@@ -28,6 +28,381 @@ suite =
         , upgradeTests
         , tutorialTests
         , persistenceTests
+        , mapTests
+        ]
+
+
+mapTests : Test
+mapTests =
+    let
+        base =
+            init 42
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        ( baseCols, baseRows ) =
+            gridSize base.viewport
+
+        codeAt : String -> Int -> Int -> Int -> String
+        codeAt tiles cols col row =
+            String.slice (2 * (row * cols + col)) (2 * (row * cols + col) + 2) tiles
+
+        minimapCodeAt : MinimapView -> Int -> Int -> String
+        minimapCodeAt view col row =
+            codeAt view.tiles view.cols col row
+
+        mapCodeAt : MapView -> Int -> Int -> String
+        mapCodeAt view col row =
+            codeAt view.tiles view.cols col row
+    in
+    describe "minimap and map"
+        [ test "cellCode matches the world tile string for known, collected, unseen and station tiles" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+
+                    sample =
+                        [ startCoord
+                        , { x = -1, y = -1 }
+                        , { x = 0, y = 5 }
+                        , { x = 1, y = 0 }
+                        ]
+
+                    fromWorld c =
+                        let
+                            vp =
+                                worldToViewport base c
+                        in
+                        codeAt view.world.tiles baseCols vp.col vp.row
+
+                    collected =
+                        { base | collected = Set.singleton (key startCoord) }
+
+                    unknown =
+                        { x = 99, y = 99 }
+                in
+                Expect.equal ( [ True, True, True, True ], True, "50" )
+                    ( [ List.all (\c -> cellCode base c == fromWorld c) sample
+                      , cellCode collected startCoord == "10"
+                      , String.startsWith "0" (cellCode base unknown) && not (String.startsWith "0" (cellCode base startCoord))
+                      , String.startsWith "0" (cellCode base { x = 0, y = 5 })
+                      ]
+                    , cellCode base stationCoord == "50" && cellCode base { x = 17, y = 1 } == "53" && cellCode base { x = 0, y = 5 } == fromWorld { x = 0, y = 5 }
+                    , cellCode base stationCoord
+                    )
+        , test "minimap payload is a 25x25 fog-honest window with markers" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+
+                    focused =
+                        { base
+                            | camera = stationCoord
+                            , camPos = { x = toFloat stationCoord.x, y = toFloat stationCoord.y }
+                            , ship = { x = 16, y = 0 }
+                        }
+
+                    focusedView =
+                        (drawView focused).frame.minimap
+                in
+                Expect.equal ( True, True, True )
+                    ( Maybe.map (\m -> String.length m.tiles == 2 * 625 && m.cols == 25 && m.rows == 25 && m.cell == 1) view.frame.minimap == Just True
+                    , Maybe.map (\m -> List.all (\row -> List.all (\col -> String.startsWith "0" (minimapCodeAt m col row)) (List.range 0 24)) (List.range 0 24)) view.frame.minimap == Just False
+                    , Maybe.map (\m -> minimapCodeAt m m.shipCol m.shipRow == cellCode base base.ship && minimapCodeAt m 12 12 == cellCode base base.ship && ( m.viewCol, m.viewRow ) == ( -1, 6 ) && ( m.viewCols, m.viewRows ) == ( baseCols, baseRows ) && Maybe.map (\f -> minimapCodeAt f 12 12 == cellCode focused focused.ship && minimapCodeAt f 12 12 /= "0") focusedView == Just True) view.frame.minimap == Just True
+                    )
+        , test "minimap is absent on title and help and does not change the HUD payload" <|
+            \_ ->
+                let
+                    worldViews =
+                        [ base
+                        , { base | screen = ScreenResult }
+                        , { base | screen = ScreenStation }
+                        ]
+                in
+                Expect.equal ( True, True, True )
+                    ( List.all (\m -> (drawView m).frame.minimap /= Nothing) worldViews
+                    , (drawView initialModel).frame.minimap == Nothing && (drawView { base | screen = ScreenHelp }).frame.minimap == Nothing
+                    , (drawView base).frame.hud == (drawView { base | viewport = { width = 1920, height = 1080 } }).frame.hud
+                    )
+        , test "minimap re-centres when the camera or ship moves" <|
+            \_ ->
+                let
+                    moved =
+                        { base | camera = { x = 5, y = 3 }, camPos = { x = 5, y = 3 }, ship = { x = 5, y = 3 } }
+
+                    a =
+                        (drawView base).frame.minimap
+
+                    b =
+                        (drawView moved).frame.minimap
+                in
+                Expect.equal ( True, True )
+                    ( Maybe.map2 (\ma mb -> ma.tiles /= mb.tiles && ma.shipCol == 12 && mb.shipCol == 12 && minimapCodeAt mb 12 12 /= "0") a b == Just True
+                    , Maybe.map (\m -> m.shipCol == 12 && m.shipRow == 12) b == Just True
+                    )
+        , test "full map covers the known bounding box and is absent while closed" <|
+            \_ ->
+                let
+                    opened =
+                        { base | mapOpen = True }
+
+                    view =
+                        (drawView opened).frame.map
+
+                    knownMinX =
+                        Maybe.withDefault base.ship.x (List.minimum (List.map Tuple.first (Set.toList base.known)))
+
+                    knownMaxX =
+                        Maybe.withDefault base.ship.x (List.maximum (List.map Tuple.first (Set.toList base.known)))
+
+                    knownMinY =
+                        Maybe.withDefault base.ship.y (List.minimum (List.map Tuple.second (Set.toList base.known)))
+
+                    knownMaxY =
+                        Maybe.withDefault base.ship.y (List.maximum (List.map Tuple.second (Set.toList base.known)))
+
+                    hasAllKnown m =
+                        List.all (\k -> (Tuple.first k >= m.originX && Tuple.first k < m.originX + m.cols && Tuple.second k >= m.originY && Tuple.second k < m.originY + m.rows)) (Set.toList base.known)
+
+                    knownCellsDrawn m =
+                        List.all (\k -> not (String.startsWith "0" (mapCodeAt m (Tuple.first k - m.originX) (Tuple.second k - m.originY)))) (Set.toList base.known)
+                in
+                Expect.equal ( Just True, Just True, Just True )
+                    ( Maybe.map (\m -> m.cols == knownMaxX - knownMinX + 3 && m.rows == knownMaxY - knownMinY + 3 && m.originX == knownMinX - 1 && m.originY == knownMinY - 1 && hasAllKnown m && knownCellsDrawn m) view
+                    , Maybe.map (\m -> String.length m.tiles == 2 * m.cols * m.rows && m.close.label == "CLOSE" && m.close.enabled && (drawView base).frame.map == Nothing) view
+                    , Maybe.map (\m -> m.shipCol == base.ship.x - m.originX && m.shipRow == base.ship.y - m.originY && mapCodeAt m m.shipCol m.shipRow == cellCode base base.ship) view
+                    )
+        , test "full map cell size shrinks 4 to 1 as the known area grows and clips when too large" <|
+            \_ ->
+                let
+                    withBox w h =
+                        let
+                            coords =
+                                List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range 0 (h - 1))) (List.range 0 (w - 1))
+                        in
+                        { base | mapOpen = True, known = Set.fromList (List.map key coords) }
+
+                    cellFor w h =
+                        (drawView (withBox w h)).frame.map |> Maybe.map .cell
+                in
+                Expect.equal ( Just 4, Just 3, Just 1 )
+                    ( cellFor 20 20
+                    , cellFor 126 20
+                    , cellFor 204 20
+                    )
+        , test "full map clips to the visible area when the known box is too large" <|
+            \_ ->
+                let
+                    coords =
+                        List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range 0 299)) (List.range -300 299)
+
+                    added =
+                        Set.union base.known (Set.fromList (List.map key coords))
+
+                    huge =
+                        (drawView { base | mapOpen = True, known = added }).frame.map
+                in
+                Expect.equal ( Just True, Just True )
+                    ( Maybe.map (\m -> m.cell == 1 && m.cols == baseCols * tileSize - 8 && m.rows == baseRows * tileSize - 8 && m.originX <= base.ship.x && m.originX + m.cols > base.ship.x && m.originY <= base.ship.y && m.originY + m.rows > base.ship.y) huge
+                    , Maybe.map (\m -> String.length m.tiles == 2 * m.cols * m.rows) huge
+                    )
+        , test "full map is fog-honest: no station on an unseen glided footprint, collected salvage is empty" <|
+            \_ ->
+                let
+                    dockedRun =
+                        { base | ship = stationCoord, screen = ScreenStation, fuel = 5, oxygen = 3, parts = 5 }
+
+                    undocked =
+                        stepMsg (ScreenAction "undock") dockedRun
+
+                    advance x =
+                        if x.glide /= Nothing then
+                            advance (stepFrame (x.prevFrame + 16) x)
+
+                        else
+                            x
+
+                    settled =
+                        advance undocked
+
+                    destination =
+                        stationCellsAt settled.stationAnchor
+
+                    opened =
+                        { settled | mapOpen = True }
+
+                    drawAtDestination =
+                        Maybe.map
+                            (\m ->
+                                destination
+                                    |> List.filter (\c -> c.x >= m.originX && c.x < m.originX + m.cols && c.y >= m.originY && c.y < m.originY + m.rows)
+                                    |> List.filter (\c -> String.startsWith "5" (mapCodeAt m (c.x - m.originX) (c.y - m.originY)))
+                            )
+                            (drawView opened).frame.map
+
+                    collected =
+                        { base | mapOpen = True, collected = Set.singleton (key startCoord) }
+
+                    collectedCode =
+                        (drawView collected).frame.map
+                            |> Maybe.map (\m -> mapCodeAt m (startCoord.x - m.originX) (startCoord.y - m.originY))
+                in
+                Expect.equal ( True, True, True )
+                    ( List.all (\c -> not (Set.member (key c) settled.known)) destination
+                    , drawAtDestination == Just []
+                    , collectedCode == Just "10"
+                    )
+        , test "M opens and closes the map without changing game state" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "map") base
+
+                    closed =
+                        stepMsg (KeyAction "map") opened
+
+                    mapped =
+                        (drawView opened).frame.map
+                in
+                Expect.equal ( True, True, True )
+                    ( opened.mapOpen && not closed.mapOpen
+                    , opened.ship == base.ship && opened.queue == base.queue && opened.fuel == base.fuel && opened.oxygen == base.oxygen && opened.parts == base.parts && opened.turn == base.turn && opened.known == base.known && opened.status == base.status
+                    , mapped /= Nothing
+                    )
+        , test "minimap tap opens the map only when playing and idle" <|
+            \_ ->
+                let
+                    playing =
+                        stepMsg (MapAction "open") base
+
+                    dialogueActive =
+                        stepMsg (MapAction "open") { base | dialogue = Just { lines = [ "hi" ], line = 0, elapsed = 0 } }
+
+                    executingTurn =
+                        stepMsg (MapAction "open") (stepMsg Submit (stepMsg (AddAction East) base))
+
+                    otherScreens =
+                        [ stepMsg (MapAction "open") initialModel
+                        , stepMsg (MapAction "open") { base | screen = ScreenHelp }
+                        , stepMsg (MapAction "open") { base | screen = ScreenStation }
+                        , stepMsg (MapAction "open") { base | screen = ScreenResult }
+                        ]
+                in
+                Expect.equal ( True, True, True )
+                    ( playing.mapOpen
+                    , not dialogueActive.mapOpen && not executingTurn.mapOpen
+                    , List.all (\m -> not m.mapOpen) otherScreens
+                    )
+        , test "the map opens during the tutorial without changing the step, queue or cue" <|
+            \_ ->
+                let
+                    tut =
+                        { base
+                            | tutorial =
+                                Just
+                                    { initialTutorial
+                                        | queueShown = True
+                                        , oxygenShown = True
+                                        , fuelShown = True
+                                    }
+                        }
+
+                    opened =
+                        stepMsg (KeyAction "map") tut
+                in
+                Expect.equal ( True, True )
+                    ( opened.mapOpen
+                    , opened.tutorial == tut.tutorial && opened.queue == tut.queue
+                    )
+        , test "Escape closes an open map and does nothing when closed" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "map") base
+
+                    closed =
+                        stepMsg (KeyAction "escape") opened
+
+                    untouched =
+                        stepMsg (KeyAction "escape") base
+                in
+                Expect.equal ( False, False, True )
+                    ( closed.mapOpen, untouched.mapOpen, untouched.hovered == base.hovered && untouched.queue == base.queue && untouched.screen == base.screen )
+        , test "a new run or leaving the playing screen closes the map" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "map") base
+
+                    newRun =
+                        stepMsg (SeedReceived 7) opened
+
+                    advanceToEnd m =
+                        let
+                            go x =
+                                if x.exec /= Nothing then
+                                    go (stepFrame (x.prevFrame + 16) x)
+
+                                else
+                                    x
+                        in
+                        go m
+
+                    toResult =
+                        advanceToEnd (stepMsg Submit (stepMsg (AddAction North) (stepMsg (KeyAction "map") { opened | oxygen = 1, queue = [] })))
+                in
+                Expect.equal ( False, False )
+                    ( newRun.mapOpen, toResult.mapOpen )
+        , test "open maps block tile and HUD input, and close on MapAction close" <|
+            \_ ->
+                let
+                    opened =
+                        { base | mapOpen = True }
+
+                    vp =
+                        worldToViewport opened { x = 1, y = 0 }
+
+                    attempts =
+                        [ stepMsg (HoverTile (Just vp)) opened
+                        , stepMsg (TapTile vp) opened
+                        , stepMsg (AddAction East) opened
+                        , stepMsg (AbilitySlot 1) opened
+                        , stepMsg (HudAction "Submit") opened
+                        , stepMsg Submit opened
+                        , stepMsg (KeyAction "submit") opened
+                        ]
+
+                    closed =
+                        stepMsg (MapAction "close") opened
+                in
+                Expect.equal ( True, False, True )
+                    ( List.all (\m -> m.mapOpen && m.hovered == opened.hovered && m.queue == opened.queue && m.armed == opened.armed && m.exec == Nothing) attempts
+                    , closed.mapOpen
+                    , (drawView closed).frame.map == Nothing
+                    )
+        , test "the map is not part of the save" <|
+            \_ ->
+                let
+                    plain =
+                        snapshot base
+
+                    withMap =
+                        snapshot { base | mapOpen = True }
+
+                    restored =
+                        Maybe.map (\s -> restoreRun s { base | mapOpen = True }) plain
+
+                    encoded =
+                        Maybe.map encodeSave plain |> Maybe.withDefault ""
+                in
+                Expect.equal ( True, True, True )
+                    ( plain == withMap
+                    , not (String.contains "mapOpen" encoded)
+                    , Maybe.map (\m -> not m.mapOpen) restored == Just True
+                    )
         ]
 
 

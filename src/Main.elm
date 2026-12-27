@@ -25,6 +25,9 @@ port hudAction : (String -> msg) -> Sub msg
 port keyAction : (String -> msg) -> Sub msg
 
 
+port mapAction : (String -> msg) -> Sub msg
+
+
 port viewportSize : (Viewport -> msg) -> Sub msg
 
 
@@ -209,6 +212,8 @@ type alias FrameView =
     , hud : HudView
     , dialogue : Maybe DialogueView
     , marks : List MarkView
+    , minimap : Maybe MinimapView
+    , map : Maybe MapView
     , screen : Maybe ScreenView
     , interactive : Bool
     , borders : List BorderView
@@ -266,6 +271,68 @@ type alias DebugView =
     { seed : Int
     , x : Int
     , y : Int
+    }
+
+
+minimapCells : Int
+minimapCells =
+    25
+
+
+minimapMargin : Int
+minimapMargin =
+    2
+
+
+mapMargin : Int
+mapMargin =
+    4
+
+
+type alias MinimapView =
+    { x : Int
+    , y : Int
+    , w : Int
+    , h : Int
+    , cols : Int
+    , rows : Int
+    , cell : Int
+    , tiles : String
+    , shipCol : Int
+    , shipRow : Int
+    , viewCol : Int
+    , viewRow : Int
+    , viewCols : Int
+    , viewRows : Int
+    }
+
+
+type alias MapView =
+    { x : Int
+    , y : Int
+    , w : Int
+    , h : Int
+    , cols : Int
+    , rows : Int
+    , cell : Int
+    , gridX : Int
+    , gridY : Int
+    , originX : Int
+    , originY : Int
+    , tiles : String
+    , shipCol : Int
+    , shipRow : Int
+    , titleX : Int
+    , titleY : Int
+    , close : PlacedButton
+    }
+
+
+type alias Bounds =
+    { minX : Int
+    , maxX : Int
+    , minY : Int
+    , maxY : Int
     }
 
 
@@ -955,6 +1022,7 @@ type alias Model =
     , corridorIndex : Dict ( Int, Int ) Int
     , debug : Bool
     , debugTaps : Int
+    , mapOpen : Bool
     , tutorial : Maybe TutorialState
     , saved : Maybe SavedRun
     }
@@ -1853,6 +1921,9 @@ tutorialAfter msg before after =
     if before.screen /= ScreenPlaying || before.dialogue /= Nothing || executing before then
         after
 
+    else if isMapMessage msg then
+        after
+
     else
         case after.tutorial of
             Nothing ->
@@ -1937,6 +2008,15 @@ tutorialAllows msg model =
                     HoverTile _ ->
                         True
 
+                    MapAction _ ->
+                        True
+
+                    KeyAction "map" ->
+                        True
+
+                    KeyAction "escape" ->
+                        True
+
                     PanStart _ ->
                         True
 
@@ -1975,6 +2055,22 @@ isSubmitMsg msg =
             True
 
         HudAction "Submit" ->
+            True
+
+        _ ->
+            False
+
+
+isMapMessage : Msg -> Bool
+isMapMessage msg =
+    case msg of
+        MapAction _ ->
+            True
+
+        KeyAction "map" ->
+            True
+
+        KeyAction "escape" ->
             True
 
         _ ->
@@ -2315,6 +2411,7 @@ init seed =
     , corridorIndex = corridorIndexFrom path
     , debug = False
     , debugTaps = 0
+    , mapOpen = False
     , tutorial = Nothing
     , saved = Nothing
     }
@@ -4352,6 +4449,7 @@ type Msg
     | PanStart { x : Float, y : Float }
     | PanMove { x : Float, y : Float }
     | PanEnd
+    | MapAction String
 
 
 panMessage : PanEvent -> Msg
@@ -4569,12 +4667,56 @@ updateGame msg model =
         playing =
             model.screen == ScreenPlaying && model.dialogue == Nothing
 
+        mapMsg =
+            isMapMessage msg
+
+        mapPassThrough =
+            case msg of
+                Frame _ ->
+                    True
+
+                Resize _ _ ->
+                    True
+
+                PanStart _ ->
+                    True
+
+                PanMove _ ->
+                    True
+
+                PanEnd ->
+                    True
+
+                _ ->
+                    False
+
         next =
             if not (tutorialAllows msg model) then
                 model
 
+            else if model.mapOpen && not mapMsg && not mapPassThrough then
+                model
+
             else
                 case msg of
+                MapAction label ->
+                    if label == "open" then
+                        if mapAllowed model then
+                            { model | mapOpen = True, hovered = Nothing }
+
+                        else
+                            model
+
+                    else if label == "close" then
+                        if model.mapOpen then
+                            { model | mapOpen = False }
+
+                        else
+                            model
+
+                    else
+                        model
+
                 AddAction a ->
                     if not playing || executing model then
                         model
@@ -4600,7 +4742,11 @@ updateGame msg model =
                     stepFrame t model
 
                 PanStart pos ->
-                    panStart pos model
+                    if model.mapOpen then
+                        model
+
+                    else
+                        panStart pos model
 
                 PanMove pos ->
                     panMove pos model
@@ -4636,7 +4782,27 @@ updateGame msg model =
                         model
 
                 KeyAction label ->
-                    if model.screen /= ScreenPlaying then
+                    if label == "map" then
+                        if model.screen /= ScreenPlaying then
+                            model
+
+                        else if model.mapOpen then
+                            { model | mapOpen = False }
+
+                        else if mapAllowed model then
+                            { model | mapOpen = True, hovered = Nothing }
+
+                        else
+                            model
+
+                    else if label == "escape" then
+                        if model.mapOpen then
+                            { model | mapOpen = False }
+
+                        else
+                            model
+
+                    else if model.screen /= ScreenPlaying then
                         model
 
                     else if label == "submit" then
@@ -4852,10 +5018,13 @@ tileCodeAt model cols rows col row =
     let
         ( cx, cy ) =
             cameraFloat model
+    in
+    cellCode model { x = round cx + col - (cols // 2), y = round cy + row - (rows // 2) }
 
-        c =
-            { x = round cx + col - (cols // 2), y = round cy + row - (rows // 2) }
 
+cellCode : Model -> Coord -> String
+cellCode model c =
+    let
         variant =
             String.fromInt (rockVariant c)
 
@@ -4893,6 +5062,237 @@ tileString model cols rows =
         (\row -> List.map (\col -> tileCodeAt model cols rows col row) (List.range 0 (cols - 1)))
         (List.range 0 (rows - 1))
     |> String.concat
+
+
+mapCellsString : Model -> Int -> Int -> Int -> Int -> String
+mapCellsString model originX originY cCols rRows =
+    List.concatMap
+        (\row -> List.map (\col -> cellCode model { x = originX + col, y = originY + row }) (List.range 0 (cCols - 1)))
+        (List.range 0 (rRows - 1))
+    |> String.concat
+
+
+knownBounds : Model -> Bounds
+knownBounds model =
+    let
+        coords =
+            Set.toList model.known
+
+        xs =
+            List.map Tuple.first coords
+
+        ys =
+            List.map Tuple.second coords
+
+        baseX =
+            model.ship.x
+
+        baseY =
+            model.ship.y
+
+        minX =
+            Maybe.withDefault baseX (List.minimum xs)
+
+        maxX =
+            Maybe.withDefault baseX (List.maximum xs)
+
+        minY =
+            Maybe.withDefault baseY (List.minimum ys)
+
+        maxY =
+            Maybe.withDefault baseY (List.maximum ys)
+    in
+    { minX = min minX baseX
+    , maxX = max maxX baseX
+    , minY = min minY baseY
+    , maxY = max maxY baseY
+    }
+
+
+minimapView : Model -> Int -> Int -> MinimapView
+minimapView model cols rows =
+    let
+        ( camX, camY ) =
+            cameraFloat model
+
+        centreX =
+            round camX
+
+        centreY =
+            round camY
+
+        half =
+            minimapCells // 2
+
+        originX =
+            centreX - half
+
+        originY =
+            centreY - half
+
+        size =
+            minimapCells + 2
+
+        worldW =
+            cols * tileSize
+    in
+    { x = max 0 (worldW - minimapMargin - size)
+    , y = minimapMargin
+    , w = size
+    , h = size
+    , cols = minimapCells
+    , rows = minimapCells
+    , cell = 1
+    , tiles = mapCellsString model originX originY minimapCells minimapCells
+    , shipCol = model.ship.x - originX
+    , shipRow = model.ship.y - originY
+    , viewCol = (centreX - cols // 2) - originX
+    , viewRow = (centreY - rows // 2) - originY
+    , viewCols = cols
+    , viewRows = rows
+    }
+
+
+mapView : Model -> Int -> Int -> MapView
+mapView model cols rows =
+    let
+        bounds =
+            knownBounds model
+
+        bboxCols =
+            bounds.maxX - bounds.minX + 3
+
+        bboxRows =
+            bounds.maxY - bounds.minY + 3
+
+        worldW =
+            cols * tileSize
+
+        worldH =
+            rows * tileSize
+
+        availW =
+            max 1 (worldW - 2 * mapMargin)
+
+        availH =
+            max 1 (worldH - 2 * mapMargin)
+
+        fits c =
+            bboxCols * c <= availW && bboxRows * c <= availH
+
+        cell =
+            case List.filter fits [ 4, 3, 2, 1 ] of
+                first :: _ ->
+                    first
+
+                [] ->
+                    1
+
+        clipped =
+            not (fits 1)
+
+        ( mapCols, mapRows ) =
+            if clipped then
+                ( max 1 (min bboxCols availW), max 1 (min bboxRows availH) )
+
+            else
+                ( bboxCols, bboxRows )
+
+        originX =
+            if clipped then
+                model.ship.x - mapCols // 2
+
+            else
+                bounds.minX - 1
+
+        originY =
+            if clipped then
+                model.ship.y - mapRows // 2
+
+            else
+                bounds.minY - 1
+
+        gridW =
+            mapCols * cell
+
+        gridH =
+            mapRows * cell
+
+        tall =
+            hudHeight model.viewport >= 64
+
+        pad =
+            4
+
+        title =
+            "MAP"
+
+        titleW =
+            textW title
+
+        closeLabel =
+            "CLOSE"
+
+        closeW =
+            max 24 (textW closeLabel + 8)
+
+        closeH =
+            if tall then
+                24
+
+            else
+                12
+
+        innerW =
+            max gridW (max titleW closeW)
+
+        panelW =
+            innerW + pad * 2
+
+        panelH =
+            pad + 7 + 6 + gridH + 6 + closeH + pad
+
+        x =
+            max 0 ((worldW - panelW) // 2)
+
+        y =
+            max 0 ((worldH - panelH) // 2)
+
+        gridX =
+            x + pad + (innerW - gridW) // 2
+
+        gridY =
+            y + pad + 7 + 6
+
+        closeX =
+            x + pad + (innerW - closeW) // 2
+
+        closeY =
+            gridY + gridH + 6
+    in
+    { x = x
+    , y = y
+    , w = panelW
+    , h = panelH
+    , cols = mapCols
+    , rows = mapRows
+    , cell = cell
+    , gridX = gridX
+    , gridY = gridY
+    , originX = originX
+    , originY = originY
+    , tiles = mapCellsString model originX originY mapCols mapRows
+    , shipCol = model.ship.x - originX
+    , shipRow = model.ship.y - originY
+    , titleX = x + pad + (innerW - titleW) // 2
+    , titleY = y + pad
+    , close = { id = "close", label = closeLabel, enabled = True, x = closeX, y = closeY, w = closeW, h = closeH }
+    }
+
+
+mapAllowed : Model -> Bool
+mapAllowed model =
+    model.screen == ScreenPlaying && model.dialogue == Nothing && not (executing model)
 
 
 rockVariant : Coord -> Int
@@ -5468,6 +5868,20 @@ drawView model =
                         tileString model cols rows
                 }
 
+            minimap =
+                if activeScreen then
+                    Nothing
+
+                else
+                    Just (minimapView model cols rows)
+
+            map =
+                if model.mapOpen && mapAllowed model then
+                    Just (mapView model cols rows)
+
+                else
+                    Nothing
+
             frameView =
                 { logicalWidth = logicalWidth model.viewport
                 , logicalHeight = logicalHeight model.viewport
@@ -5476,6 +5890,8 @@ drawView model =
                 , hud = hud
                 , dialogue = dialogue
                 , marks = marks
+                , minimap = minimap
+                , map = map
                 , screen = screen
                 , interactive = interactiveNow
                 , borders =
@@ -5686,5 +6102,6 @@ main =
                     , stateLoaded StateLoaded
                     , frame Frame
                     , pan panMessage
+                    , mapAction MapAction
                     ]
         }

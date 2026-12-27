@@ -109,7 +109,7 @@ Path selection SHALL route around debris tiles that are already visited, and SHA
 - **THEN** that tile is not highlighted as reachable and cannot be selected
 
 ### Requirement: Pointer input on mouse and touch
-On a mouse device, moving over a tile SHALL set that tile as the hovered target and clicking a reachable tile SHALL commit it. On a touch device, the first tap on a tile SHALL preview it and a second tap on the same tile SHALL commit it; tapping a different tile SHALL preview that tile instead. Pointing outside the world area, onto the HUD bar, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing. Middle-button dragging SHALL NOT set the hovered target, commit a path or open the tile menu; the hovered target SHALL be cleared when a middle-button drag starts and SHALL NOT be updated while the drag continues.
+On a mouse device, moving over a tile SHALL set that tile as the hovered target and clicking a reachable tile SHALL commit it. On a touch device, the first tap on a tile SHALL preview it and a second tap on the same tile SHALL commit it; tapping a different tile SHALL preview that tile instead. Pointing outside the world area, onto the HUD bar, over the minimap, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing. Middle-button dragging SHALL NOT set the hovered target, commit a path or open the tile menu; the hovered target SHALL be cleared when a middle-button drag starts and SHALL NOT be updated while the drag continues. While the full map overlay is open, pointing or tapping anywhere SHALL NOT set a hovered tile or commit a path, and SHALL NOT open the tile menu.
 
 #### Scenario: Mouse hover then click commits
 - **WHEN** the player hovers a reachable tile and clicks it
@@ -142,3 +142,11 @@ On a mouse device, moving over a tile SHALL set that tile as the hovered target 
 #### Scenario: Hover after a pan uses the panned camera
 - **WHEN** the player finishes a middle-button pan and then moves the mouse over a tile
 - **THEN** the hovered world coordinate is computed from the panned camera tile
+
+#### Scenario: Pointing over the minimap clears the hover
+- **WHEN** the player moves the pointer from a world tile onto the minimap region
+- **THEN** the hovered target is cleared and no world tile becomes hovered
+
+#### Scenario: Open map overlay blocks tile input
+- **WHEN** the full map overlay is open and the player hovers or taps over the world, including the world tile under the pointer
+- **THEN** no tile becomes hovered, no path is appended, no ability is committed and the tile menu does not open

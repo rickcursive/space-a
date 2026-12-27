@@ -991,6 +991,92 @@
     drawText(coordLine, x + pad, y + pad + lineH, hudColors.text);
   }
 
+  function drawMinimapTile(code, x, y, size) {
+    if (code === "0") {
+      return;
+    }
+    if (code === "2") {
+      ctx.fillStyle = rockColors.m;
+    } else if (code === "3") {
+      ctx.fillStyle = fuelColors.m;
+    } else if (code === "4") {
+      ctx.fillStyle = oxygenColors.m;
+    } else if (code === "5") {
+      ctx.fillStyle = stationColors.m;
+    } else {
+      ctx.fillStyle = palette.empty;
+    }
+    ctx.fillRect(x, y, size, size);
+  }
+
+  function drawMinimap(world, frame) {
+    var m = frame.minimap;
+    if (!m) {
+      return;
+    }
+    ctx.fillStyle = hudColors.panelBg;
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+    ctx.fillStyle = hudColors.accent;
+    ctx.fillRect(m.x, m.y, m.w, 1);
+    ctx.fillRect(m.x, m.y + m.h - 1, m.w, 1);
+    ctx.fillRect(m.x, m.y, 1, m.h);
+    ctx.fillRect(m.x + m.w - 1, m.y, 1, m.h);
+    var gx = m.x + 1;
+    var gy = m.y + 1;
+    var cell = m.cell || 1;
+    var tiles = m.tiles || "";
+    for (var i = 0; i + 1 < tiles.length; i += 2) {
+      var index = i / 2;
+      var col = index % m.cols;
+      var row = Math.floor(index / m.cols);
+      drawMinimapTile(tiles[i], gx + col * cell, gy + row * cell, cell);
+    }
+    ctx.strokeStyle = "rgba(244, 248, 255, 0.6)";
+    ctx.lineWidth = 1;
+    var vx0 = Math.max(0, m.viewCol);
+    var vy0 = Math.max(0, m.viewRow);
+    var vx1 = Math.min(m.cols, m.viewCol + m.viewCols);
+    var vy1 = Math.min(m.rows, m.viewRow + m.viewRows);
+    if (vx1 > vx0 && vy1 > vy0) {
+      ctx.strokeRect(
+        gx + vx0 * cell + 0.5,
+        gy + vy0 * cell + 0.5,
+        Math.max(1, (vx1 - vx0) * cell - 1),
+        Math.max(1, (vy1 - vy0) * cell - 1)
+      );
+    }
+    ctx.fillStyle = hudColors.accent;
+    ctx.fillRect(gx + m.shipCol * cell, gy + m.shipRow * cell, cell, cell);
+  }
+
+  function drawMapOverlay(world, frame) {
+    var m = frame.map;
+    if (!m) {
+      return;
+    }
+    ctx.fillStyle = "rgba(5, 6, 10, 0.72)";
+    ctx.fillRect(0, 0, world.width, world.height);
+    ctx.fillStyle = hudColors.panelBg;
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+    ctx.fillStyle = hudColors.accent;
+    ctx.fillRect(m.x, m.y, m.w, 1);
+    ctx.fillRect(m.x, m.y + m.h - 1, m.w, 1);
+    ctx.fillRect(m.x, m.y, 1, m.h);
+    ctx.fillRect(m.x + m.w - 1, m.y, 1, m.h);
+    drawText("MAP", m.titleX, m.titleY, hudColors.accent);
+    var cell = m.cell || 1;
+    var tiles = m.tiles || "";
+    for (var i = 0; i + 1 < tiles.length; i += 2) {
+      var index = i / 2;
+      var col = index % m.cols;
+      var row = Math.floor(index / m.cols);
+      drawMinimapTile(tiles[i], m.gridX + col * cell, m.gridY + row * cell, cell);
+    }
+    ctx.fillStyle = hudColors.accent;
+    ctx.fillRect(m.gridX + m.shipCol * cell, m.gridY + m.shipRow * cell, Math.max(2, cell), Math.max(2, cell));
+    drawButton(m.close, buttonColors());
+  }
+
   function drawScreen(world, frame) {
     var s = frame.screen;
     var layout = screenLayout(world, frame);
@@ -1240,6 +1326,12 @@
     if (!pos) {
       return;
     }
+    if (lastFrame && lastFrame.map) {
+      return;
+    }
+    if (lastFrame && lastFrame.minimap && inside(lastFrame.minimap, pos.x, pos.y)) {
+      return;
+    }
     e.preventDefault();
     panning = true;
     try {
@@ -1363,8 +1455,17 @@
       app.ports.tileHover.send(null);
       return;
     }
+    if (lastFrame && lastFrame.map) {
+      app.ports.tileHover.send(null);
+      return;
+    }
     var pos = pointerLogical(e);
     if (!pos) {
+      app.ports.tileHover.send(null);
+      return;
+    }
+    var zone = lastFrame && lastFrame.minimap;
+    if (zone && inside(zone, pos.x, pos.y)) {
       app.ports.tileHover.send(null);
       return;
     }
@@ -1408,9 +1509,24 @@
     if (!pos) {
       return;
     }
-    app.ports.shipTap.send(shipHit(lastFrame, lastScreen, lastWorld, pos));
+    if (!(lastFrame && lastFrame.map)) {
+      app.ports.shipTap.send(shipHit(lastFrame, lastScreen, lastWorld, pos));
+    }
     if (!lastScreen && lastFrame && lastFrame.dialogue) {
       app.ports.dialogueTap.send("tap");
+      app.ports.tileHover.send(null);
+      return;
+    }
+    if (lastFrame && lastFrame.map) {
+      var mp = lastFrame.map;
+      if (inside(mp.close, pos.x, pos.y) || !inside(mp, pos.x, pos.y)) {
+        app.ports.mapAction.send("close");
+      }
+      app.ports.tileHover.send(null);
+      return;
+    }
+    if (lastFrame && lastFrame.minimap && inside(lastFrame.minimap, pos.x, pos.y)) {
+      app.ports.mapAction.send("open");
       app.ports.tileHover.send(null);
       return;
     }
@@ -1459,6 +1575,10 @@
     } else if (key === "Space") {
       e.preventDefault();
       app.ports.keyAction.send("submit");
+    } else if (key === "KeyM") {
+      app.ports.keyAction.send("map");
+    } else if (key === "Escape") {
+      app.ports.keyAction.send("escape");
     }
   });
 
@@ -1595,6 +1715,8 @@
       drawSalvageCue(frame.cue);
     }
 
+    drawMinimap(world, frame);
+
     // HUD bar
     var layout = hudLayout(world, frame);
     lastHud = layout;
@@ -1606,6 +1728,7 @@
     if (frame.dialogue) {
       drawDialogueBox(world, frame, layout);
       drawDebugPanel(world, frame);
+      drawMinimap(world, frame);
       if (lastScreen) {
         drawScreen(world, frame);
       }
@@ -1693,5 +1816,6 @@
     if (lastScreen) {
       drawScreen(world, frame);
     }
+    drawMapOverlay(world, frame);
   });
 })();
