@@ -10,9 +10,18 @@
   # https://devenv.sh/basics/
   env.GREET = "devenv";
 
+  # devenv 2.3+ runs the shell in its own PTY and forwards OSC 11 (background
+  # colour) to the real terminal while answering CSI 6n itself, so gh's
+  # termenv probe gets replies out of order and interactive prompts fail with
+  # "unexpected escape sequence from terminal: ['\x1b' ']']" (cachix/devenv#3413,
+  # fixed on devenv main in #3408 after v2.4.0). A concrete GLAMOUR_STYLE makes
+  # gh skip the OSC 11 probe. Drop this once devenv includes the fix.
+  env.GLAMOUR_STYLE = "dark";
+
   # https://devenv.sh/packages/
   packages = [
     pkgs.git
+    pkgs.gh
     pkgs.openspec
     pkgs.elmPackages.elm-test-rs
     pkgs.elmPackages.elm-live
