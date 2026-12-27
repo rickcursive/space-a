@@ -1955,14 +1955,25 @@ stationTests =
                     undocked =
                         stepMsg (ScreenAction "undock") redocked
 
+                    settled =
+                        let
+                            go x =
+                                if x.glide /= Nothing then
+                                    go (stepFrame (x.prevFrame + 16) x)
+
+                                else
+                                    x
+                        in
+                        go undocked
+
                     target =
                         { x = 31, y = 5 }
 
                     vp =
-                        worldToViewport undocked target
+                        worldToViewport settled target
 
                     queued =
-                        undocked
+                        settled
                             |> stepMsg (HoverTile (Just vp))
                             |> stepMsg (TapTile vp)
 
@@ -1970,7 +1981,7 @@ stationTests =
                         runExecFrames (stepMsg Submit queued)
                 in
                 Expect.equal ( ( ScreenPlaying, [ East ] ), ( ScreenPlaying, target ), 2 )
-                    ( ( undocked.screen, queued.queue ), ( done.screen, done.ship ), done.oxygen )
+                    ( ( settled.screen, queued.queue ), ( done.screen, done.ship ), done.oxygen )
         , test "a moved anchor resolves its new footprint to Station and old footprint to Empty" <|
             \_ ->
                 let
@@ -1994,6 +2005,7 @@ stationTests =
                             | turn = 3
                             , stationAnchor = { x = 30, y = 5 }
                             , cleared = Set.fromList (List.map key stationCells)
+                            , stationHops = 2
                         }
 
                     saved =
@@ -2003,10 +2015,10 @@ stationTests =
                         Maybe.andThen decodeSave (Maybe.map encodeSave saved)
                             |> Maybe.map (\s -> restoreRun s base)
                 in
-                Expect.equal ( True, Just { x = 30, y = 5 }, Just (Set.fromList (List.map key stationCells)) )
+                Expect.equal ( True, Just { x = 30, y = 5 }, ( Just (Set.fromList (List.map key stationCells)), Just 2 ) )
                     ( restored /= Nothing
                     , Maybe.map .stationAnchor restored
-                    , Maybe.map .cleared restored
+                    , ( Maybe.map .cleared restored, Maybe.map .stationHops restored )
                     )
         , test "small known debris clusters do not block the station" <|
             \_ ->
@@ -2106,7 +2118,7 @@ stationTests =
                                 stationGlidePath model
                         in
                         path == again
-                            && List.length path - 1 == stationReach
+                            && List.length path - 1 == stationReach model.stationHops
                             && stationDestination model == (List.reverse path |> List.head)
                 in
                 Expect.equal True (List.all check seeds)
@@ -2312,7 +2324,7 @@ stationTests =
                         ]
                 in
                 Expect.equal True (List.all (\m -> m.queue == [] && m.exec == Nothing && m.hovered == Nothing && m.glide /= Nothing && m.screen == ScreenPlaying && m.known == after.known) inputs)
-        , test "a later undock leaves the station in place" <|
+        , test "a later undock glides the station again at the next ladder reach" <|
             \_ ->
                 let
                     after =
@@ -2333,9 +2345,55 @@ stationTests =
 
                     again =
                         stepMsg (ScreenAction "undock") redocked
+
+                    destination =
+                        Maybe.withDefault redocked.stationAnchor (stationDestination redocked)
                 in
-                Expect.equal ( ScreenPlaying, ( settled.stationAnchor, Nothing, settled.ship ) )
-                    ( again.screen, ( again.stationAnchor, again.glide, again.ship ) )
+                Expect.equal ( ScreenPlaying, ( True, True, True ) )
+                    ( again.screen
+                    , ( again.stationAnchor == destination && destination /= settled.stationAnchor
+                      , again.glide /= Nothing && List.all (\c -> Set.member (key c) again.cleared) (stationCellsAt settled.stationAnchor)
+                      , again.stationHops == 2
+                      )
+                    )
+        , test "repeated undocks follow the uncapped ladder 32, 48, 64, ..." <|
+            \_ ->
+                let
+                    seedBase =
+                        init 42
+
+                    hops =
+                        [ 0, 1, 2, 6 ]
+
+                    lengths =
+                        List.map (\h -> List.length (stationGlidePath { seedBase | stationHops = h }) - 1) hops
+                in
+                Expect.equal [ 32, 48, 64, 128 ] lengths
+        , test "repeated hops clear every previous footprint" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") docked
+
+                    advance x =
+                        if x.glide /= Nothing then
+                            advance (stepFrame (x.prevFrame + 16) x)
+
+                        else
+                            x
+
+                    first =
+                        advance after
+
+                    second =
+                        advance (stepMsg (ScreenAction "undock") { first | screen = ScreenStation })
+                in
+                Expect.equal True
+                    (List.all (\c -> Set.member (key c) second.cleared) stationCells
+                        && List.all (\c -> Set.member (key c) second.cleared) (stationCellsAt first.stationAnchor)
+                        && List.all (\c -> not (onStationAt second.stationAnchor c)) stationCells
+                        && List.all (\c -> not (onStationAt second.stationAnchor c)) (stationCellsAt first.stationAnchor)
+                    )
         ]
 
 
@@ -3456,9 +3514,74 @@ navigationTests =
             \_ ->
                 let
                     after =
-                        List.map (\slot -> update (AbilitySlot slot) base |> Tuple.first) [ 2, 3, 4 ]
+                        List.map (\slot -> update (AbilitySlot slot) base |> Tuple.first) [ 3, 4 ]
                 in
                 Expect.equal True (List.all (\m -> m.armed == Nothing && m.queue == []) after)
+        , test "clicking a distant tile with Ping armed queues path plus ping" <|
+            \_ ->
+                let
+                    armed =
+                        { base | interactive = True, armed = Just Ping }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt armed target) target
+                in
+                Expect.equal ( [ East, East, Ping ], Nothing )
+                    ( committed.queue, committed.armed )
+        , test "a committed ping is an ordinary queue action undone like any other" <|
+            \_ ->
+                let
+                    armed =
+                        { base | interactive = True, armed = Just Ping }
+
+                    target =
+                        { x = 2, y = 0 }
+
+                    committed =
+                        tapAt (tapAt armed target) target
+
+                    undone =
+                        removeAction committed
+                in
+                Expect.equal ( [ East, East ], Nothing )
+                    ( undone.queue, undone.armed )
+        , test "slot 2 arms Ping and arms only one ability at a time" <|
+            \_ ->
+                let
+                    pinged =
+                        update (AbilitySlot 2) base |> Tuple.first
+
+                    switched =
+                        update (AbilitySlot 1) pinged |> Tuple.first
+
+                    disarmed =
+                        update (AbilitySlot 2) pinged |> Tuple.first
+                in
+                Expect.equal ( Just Ping, Just Scan, Nothing )
+                    ( pinged.armed, switched.armed, disarmed.armed )
+        , test "Ping reserves an action slot like Scan" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True }
+
+                    reach m =
+                        Dict.keys (reachableCells m)
+
+                    pinged =
+                        { on | armed = Just Ping }
+
+                    scanned =
+                        { on | armed = Just Scan }
+
+                    unarmed =
+                        on
+                in
+                Expect.equal ( List.length (reach scanned), List.length (reach unarmed) )
+                    ( List.length (reach pinged), List.length (reach unarmed) )
         , test "arming is refused while the queue is full" <|
             \_ ->
                 let
@@ -3796,14 +3919,14 @@ hudTests =
                     ( (drawView base).frame.hud.status
                     , (drawView { base | status = Lost }).frame.hud.status
                     )
-        , test "ability bar has four slots with Scan in slot 1" <|
+        , test "ability bar has four slots with Scan in 1 and Ping in 2" <|
             \_ ->
                 let
                     slots =
                         (drawView base).frame.hud.abilities
                 in
                 Expect.equal
-                    [ ( "1", "scan", True ), ( "2", "", False ), ( "3", "", False ), ( "4", "", False ) ]
+                    [ ( "1", "scan", True ), ( "2", "ping", True ), ( "3", "", False ), ( "4", "", False ) ]
                     (List.map (\a -> ( a.key, a.ability, a.enabled )) slots)
         , test "Scan slot is disabled when the queue is full" <|
             \_ ->
@@ -3861,7 +3984,7 @@ hudTests =
                         runExecution (step (KeyAction "submit") { base | queue = [ East ] })
 
                     emptySlot =
-                        step (KeyAction "2") base
+                        step (KeyAction "3") base
                 in
                 Expect.equal ( Just Scan, True, ( 1, base ) )
                     ( armed.armed, armed.interactive, ( submitted.turn, emptySlot ) )
@@ -4244,6 +4367,98 @@ executionTests =
                         stepWithEvents Scan base
                 in
                 Expect.equal [ Scanned ] events
+        , test "ping classifies distance into cool, warm and hot steps" <|
+            \_ ->
+                let
+                    station =
+                        { x = 0, y = 0 }
+
+                    at dx dy =
+                        pingStep { x = dx, y = dy } station
+                in
+                Expect.equal ( "hot", ( "warm", ( "cool", "cold" ) ) )
+                    ( at 5 0, ( at 15 0, ( at 30 0, at 40 0 ) ) )
+        , test "ping flash shows the reading and axis on the ship for one beat" <|
+            \_ ->
+                let
+                    started =
+                        submitted { base | queue = [ Ping ] }
+
+                    at n =
+                        List.foldl (\_ m -> stepFrame (m.prevFrame + 16) m) started (List.range 1 n)
+
+                    pingFrame n =
+                        let
+                            m =
+                                at n
+                        in
+                        (drawView m).frame.cue
+
+                    first =
+                        pingFrame 1
+                in
+                Expect.equal [ True, True, True ]
+                    [ Maybe.map .kind first == Just "ping"
+                    , Maybe.map .resource first
+                        == Just (pingStep (at 1).ship (at 1).stationAnchor ++ ":" ++ pingSide (at 1).ship (at 1).stationAnchor)
+                    , Maybe.map .kind (pingFrame 100) == Nothing
+                    ]
+        , test "ping side picks the screen edge the station lies toward" <|
+            \_ ->
+                let
+                    station =
+                        { x = 0, y = 0 }
+
+                    side dx dy =
+                        pingSide { x = dx, y = dy } station
+                in
+                Expect.equal ( "bottom", ( "left", ( "top", "right" ) ) )
+                    ( side 0 -20, ( side 20 2, ( side 0 20, side -20 0 ) ) )
+        , test "ping emits a Pinged reading and side, reveals nothing and leaves the ship in place" <|
+            \_ ->
+                let
+                    ( after, events ) =
+                        stepWithEvents Ping { base | ship = { x = 0, y = 0 } }
+                in
+                Expect.equal [ True, True, True ]
+                    [ events == [ Pinged "cool" "right" ]
+                    , after.known == base.known && after.ship == base.ship && after.fuel == base.fuel
+                    , after.oxygen == base.oxygen
+                    ]
+        , test "ping is a queue action and costs a turn when submitted" <|
+            \_ ->
+                let
+                    done =
+                        submit { base | queue = [ East, Ping ] }
+
+                    r =
+                        resolve { base | queue = [ Ping ] }
+                in
+                Expect.equal [ True, True, True ]
+                    [ List.member Ping (List.foldl addAction base [ East, Ping ]).queue
+                    , done.turn == 1 && done.oxygen == base.oxygen - 1
+                    , r.known == base.known && r.ship == base.ship && r.oxygen == base.oxygen
+                    ]
+        , test "committed ping markers sit where they run and hover markers follow the armed ability" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East, Ping, East ] }
+
+                    marked =
+                        List.map (\m -> ( { col = m.col, row = m.row }, m.kind, m.bright )) (drawView on).frame.marks
+
+                    pingVp =
+                        worldToViewport on { x = 1, y = 0 }
+
+                    hovered =
+                        { base | interactive = True, armed = Just Ping, hovered = Just { x = 2, y = 0 } }
+
+                    hoverKind =
+                        (drawView hovered).frame.marks |> List.map .kind
+                in
+                Expect.equal ( [ ( pingVp, "ping", True ) ], [ "ping" ] )
+                    ( marked, hoverKind )
         , test "salvage emits a Moved and a Salvaged event" <|
             \_ ->
                 let
@@ -6549,7 +6764,7 @@ persistenceTests =
                         payloadOf finishedTurn
 
                     wrongVersion =
-                        String.replace "\"version\":2" "\"version\":1" valid
+                        String.replace "\"version\":3" "\"version\":2" valid
                 in
                 Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
                     [ decodeSave ""
@@ -6890,7 +7105,7 @@ persistenceTests =
             \_ ->
                 let
                     wrongVersion =
-                        String.replace "\"version\":2" "\"version\":1" (payloadOf finishedTurn)
+                        String.replace "\"version\":3" "\"version\":2" (payloadOf finishedTurn)
 
                     malformed =
                         stepMsg (StateLoaded "not json") initialModel

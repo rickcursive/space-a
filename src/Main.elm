@@ -406,6 +406,7 @@ type Action
     | South
     | West
     | Scan
+    | Ping
 
 
 type Dir
@@ -1003,6 +1004,7 @@ type alias Model =
     , collected : Set ( Int, Int )
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
+    , stationHops : Int
     , turn : Int
     , parts : Int
     , upgrades : Upgrades
@@ -2402,6 +2404,7 @@ init seed =
     , collected = Set.empty
     , stationAnchor = stationCoord
     , cleared = Set.empty
+    , stationHops = 0
     , turn = 0
     , parts = 0
     , upgrades = noUpgrades
@@ -2488,6 +2491,7 @@ type alias SavedRun =
     , collected : Set ( Int, Int )
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
+    , stationHops : Int
     , status : Status
     , screen : Screen
     , tutorial : Maybe SavedTutorial
@@ -2496,7 +2500,7 @@ type alias SavedRun =
 
 saveVersion : Int
 saveVersion =
-    2
+    3
 
 
 seedOnly : Seed -> SavedRun
@@ -2517,6 +2521,7 @@ seedOnly seed =
     , collected = base.collected
     , stationAnchor = base.stationAnchor
     , cleared = base.cleared
+    , stationHops = base.stationHops
     , status = base.status
     , screen = ScreenPlaying
     , tutorial = Nothing
@@ -2583,6 +2588,7 @@ snapshot model =
                         , collected = model.collected
                         , stationAnchor = model.stationAnchor
                         , cleared = model.cleared
+                        , stationHops = model.stationHops
                         , status = model.status
                         , screen = model.screen
                         , tutorial = Maybe.map saveTutorial model.tutorial
@@ -2614,6 +2620,7 @@ restoreRun saved current =
             , collected = saved.collected
             , stationAnchor = saved.stationAnchor
             , cleared = saved.cleared
+            , stationHops = saved.stationHops
             , status = saved.status
             , screen = saved.screen
             , interactive = saved.screen == ScreenPlaying
@@ -2671,6 +2678,7 @@ encodeSave saved =
                 , ( "collected", coordsEncoder saved.collected )
                 , ( "stationAnchor", coordEncoder saved.stationAnchor )
                 , ( "cleared", coordsEncoder saved.cleared )
+                , ( "stationHops", E.int saved.stationHops )
                 , ( "status", E.string (statusName saved.status) )
                 , ( "screen", E.string (screenName saved.screen) )
                 , ( "tutorial", tutorialEncoder saved.tutorial )
@@ -2816,24 +2824,29 @@ fullSaveDecoder seed turn =
                                                                                                                                             |> JD.andThen
                                                                                                                                                 (\stationAnchor ->
                                                                                                                                                     JD.field "cleared" coordsDecoder
-                                                                                                                                                        |> JD.map
+                                                                                                                                                        |> JD.andThen
                                                                                                                                                             (\cleared ->
-                                                                                                                                                                { seed = seed
-                                                                                                                                                                , turn = turn
-                                                                                                                                                                , ship = ship
-                                                                                                                                                                , heading = heading
-                                                                                                                                                                , fuel = fuel
-                                                                                                                                                                , oxygen = oxygen
-                                                                                                                                                                , parts = parts
-                                                                                                                                                                , upgrades = upgrades
-                                                                                                                                                                , known = known
-                                                                                                                                                                , collected = collected
-                                                                                                                                                                , stationAnchor = stationAnchor
-                                                                                                                                                                , cleared = cleared
-                                                                                                                                                                , status = status
-                                                                                                                                                                , screen = screen
-                                                                                                                                                                , tutorial = tutorial
-                                                                                                                                                                }
+                                                                                                                                                                JD.field "stationHops" JD.int
+                                                                                                                                                                    |> JD.map
+                                                                                                                                                                        (\stationHops ->
+                                                                                                                                                                            { seed = seed
+                                                                                                                                                                            , turn = turn
+                                                                                                                                                                            , ship = ship
+                                                                                                                                                                            , heading = heading
+                                                                                                                                                                            , fuel = fuel
+                                                                                                                                                                            , oxygen = oxygen
+                                                                                                                                                                            , parts = parts
+                                                                                                                                                                            , upgrades = upgrades
+                                                                                                                                                                            , known = known
+                                                                                                                                                                            , collected = collected
+                                                                                                                                                                            , stationAnchor = stationAnchor
+                                                                                                                                                                            , cleared = cleared
+                                                                                                                                                                            , stationHops = stationHops
+                                                                                                                                                                            , status = status
+                                                                                                                                                                            , screen = screen
+                                                                                                                                                                            , tutorial = tutorial
+                                                                                                                                                                            }
+                                                                                                                                                                        )
                                                                                                                                                             )
                                                                                                                                                 )
                                                                                                                                     )
@@ -3152,6 +3165,7 @@ type Event
     | Bumped Coord
     | Stalled Coord
     | Scanned
+    | Pinged String String
     | Salvaged Resource Int
     | Ticked
 
@@ -3173,6 +3187,9 @@ stepWithEvents action model =
 
         Scan ->
             ( { model | known = Set.union model.known (scanReveal (scannerRadius model) model.ship) }, [ Scanned ] )
+
+        Ping ->
+            ( model, [ Pinged (pingStep model.ship model.stationAnchor) (pingSide model.ship model.stationAnchor) ] )
 
 
 moveWithEvents : Coord -> Model -> ( Model, List Event )
@@ -3374,6 +3391,7 @@ type Phase
     | BumpPhase Coord
     | StallPhase Coord
     | ScanPhase
+    | PingPhase String String
     | SalvagePhase Resource Coord
     | TickPhase
 
@@ -3435,6 +3453,18 @@ scanDuration : Float
 scanDuration =
     250
 
+pingDuration : Float
+pingDuration =
+    3 * pingPulse + 2 * pingPulseGap
+
+pingPulse : Float
+pingPulse =
+    220
+
+pingPulseGap : Float
+pingPulseGap =
+    110
+
 
 salvageDuration : Float
 salvageDuration =
@@ -3460,6 +3490,9 @@ phaseDuration phase =
 
         ScanPhase ->
             scanDuration
+
+        PingPhase _ _ ->
+            pingDuration
 
         SalvagePhase _ _ ->
             salvageDuration
@@ -3815,6 +3848,9 @@ phasesFor events =
         Scanned :: _ ->
             Just ( ScanPhase, Nothing )
 
+        Pinged reading tilt :: _ ->
+            Just ( PingPhase reading tilt, Nothing )
+
         Salvaged _ _ :: _ ->
             Nothing
 
@@ -4036,6 +4072,9 @@ previewStep action model =
         Scan ->
             model
 
+        Ping ->
+            model
+
 
 queueOrigin : Model -> Coord
 queueOrigin model =
@@ -4185,9 +4224,62 @@ pathActions model target =
 -- STATION GLIDE
 
 
-stationReach : Int
-stationReach =
-    32
+pingStep : Coord -> Coord -> String
+pingStep ship station =
+    let
+        distance =
+            abs (ship.x - station.x) + abs (ship.y - station.y)
+    in
+    if distance <= 5 then
+        "hot"
+
+    else if distance <= 15 then
+        "warm"
+
+    else if distance <= 32 then
+        "cool"
+
+    else
+        "cold"
+
+
+-- Direction from the ship to the station as a screen side: "left" or
+-- "right" when the station is mostly on the horizontal axis, "top" or
+-- "bottom" when mostly vertical, and the horizontal side when level.
+
+
+pingSide : Coord -> Coord -> String
+pingSide ship station =
+    let
+        dx =
+            station.x - ship.x
+
+        dy =
+            station.y - ship.y
+
+        ax =
+            abs dx
+
+        ay =
+            abs dy
+    in
+    if ax >= ay then
+        if dx < 0 then
+            "left"
+
+        else
+            "right"
+
+    else if dy < 0 then
+        "top"
+
+    else
+        "bottom"
+
+
+stationReach : Int -> Int
+stationReach hops =
+    32 + 16 * hops
 
 
 clusterSize : Model -> Coord -> Int
@@ -4256,7 +4348,7 @@ stationGlidePath model =
                 frontier
 
         loop depth frontier parents =
-            if depth >= stationReach || List.isEmpty frontier then
+            if depth >= stationReach model.stationHops || List.isEmpty frontier then
                 ( depth, List.sort (List.map key frontier), parents )
 
             else
@@ -4555,27 +4647,24 @@ updateScreen action model =
 
         "undock" ->
             ( if model.screen == ScreenStation then
-                if model.stationAnchor == stationCoord then
-                    let
-                        path =
-                            stationGlidePath model
-                    in
-                    if List.isEmpty path then
-                        leaveStation { model | screen = ScreenPlaying }
-
-                    else
-                        { model
-                            | screen = ScreenPlaying
-                            , cleared = Set.union model.cleared (Set.fromList (List.map key (stationCellsAt model.stationAnchor)))
-                            , stationAnchor = Maybe.withDefault model.stationAnchor (List.reverse path |> List.head)
-                            , glide = Just { path = path, elapsed = 0, endSteps = glideEndSteps path model.known }
-                            , interactive = False
-                            , hovered = Nothing
-                            , armed = Nothing
-                        }
+                let
+                    path =
+                        stationGlidePath model
+                in
+                if List.isEmpty path then
+                    leaveStation { model | screen = ScreenPlaying }
 
                 else
-                    leaveStation { model | screen = ScreenPlaying }
+                    { model
+                        | screen = ScreenPlaying
+                        , cleared = Set.union model.cleared (Set.fromList (List.map key (stationCellsAt model.stationAnchor)))
+                        , stationAnchor = Maybe.withDefault model.stationAnchor (List.reverse path |> List.head)
+                        , stationHops = model.stationHops + 1
+                        , glide = Just { path = path, elapsed = 0, endSteps = glideEndSteps path model.known }
+                        , interactive = False
+                        , hovered = Nothing
+                        , armed = Nothing
+                    }
 
               else
                 model
@@ -4803,6 +4892,9 @@ updateGame msg model =
 
                     else if slot == 1 then
                         toggleArmed Scan model
+
+                    else if slot == 2 then
+                        toggleArmed Ping model
 
                     else
                         model
@@ -5453,6 +5545,16 @@ drawView model =
                                     , y = shipScreenY
                                     }
 
+                            Just (PingPhase reading tilt) ->
+                                Just
+                                    { kind = "ping"
+                                    , resource = reading ++ ":" ++ tilt
+                                    , amount = 0
+                                    , progress = clamp 0 1 (exec.elapsed / pingDuration)
+                                    , x = shipScreenX
+                                    , y = shipScreenY
+                                    }
+
                             Just (SalvagePhase resource target) ->
                                 let
                                     ( px, py ) =
@@ -5576,7 +5678,10 @@ drawView model =
                     Scan ->
                         ""
 
-            scanMarks : List ( Coord, Bool )
+                    Ping ->
+                        ""
+
+            scanMarks : List ( Coord, String, Bool )
             scanMarks =
                 let
                     collect action ( m, acc ) =
@@ -5586,7 +5691,10 @@ drawView model =
                         in
                         case action of
                             Scan ->
-                                ( nextModel, ( nextModel.ship, True ) :: acc )
+                                ( nextModel, ( nextModel.ship, "scan", True ) :: acc )
+
+                            Ping ->
+                                ( nextModel, ( nextModel.ship, "ping", True ) :: acc )
 
                             _ ->
                                 ( nextModel, acc )
@@ -5601,24 +5709,35 @@ drawView model =
                                     Maybe.withDefault model.ship model.hovered
                             in
                             if Dict.member (key target) parents then
-                                [ ( target, False ) ]
+                                [ ( target, markKind, False ) ]
 
                             else
                                 []
 
                         else
                             []
+
+                    markKind =
+                        case model.armed of
+                            Just Scan ->
+                                "scan"
+
+                            Just Ping ->
+                                "ping"
+
+                            _ ->
+                                "scan"
                 in
                 List.reverse committed ++ hoverMark
 
             marks =
                 List.map
-                    (\( coord, bright ) ->
+                    (\( coord, kind, bright ) ->
                         let
                             vp =
                                 worldToViewport model coord
                         in
-                        { col = vp.col, row = vp.row, kind = "scan", bright = bright }
+                        { col = vp.col, row = vp.row, kind = kind, bright = bright }
                     )
                     scanMarks
 
@@ -6075,7 +6194,11 @@ abilitySlots model canAdd =
       , armed = model.armed == Just Scan
       , enabled = canAdd
       }
-    , { key = "2", ability = "", armed = False, enabled = False }
+    , { key = "2"
+      , ability = "ping"
+      , armed = model.armed == Just Ping
+      , enabled = canAdd
+      }
     , { key = "3", ability = "", armed = False, enabled = False }
     , { key = "4", ability = "", armed = False, enabled = False }
     ]
@@ -6098,6 +6221,9 @@ actionLabel action =
 
         Scan ->
             "Scan"
+
+        Ping ->
+            "Ping"
 
 
 main : Program () Model Msg

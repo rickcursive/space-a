@@ -424,6 +424,31 @@
     }
   }
 
+  // 9x9 signal dot with two arcs above it.
+  var pingIcon = [
+    "....#....",
+    ".........",
+    "..#####..",
+    "...#.#...",
+    "....#....",
+    ".........",
+    "..#...#..",
+    "...#.#...",
+    "....#....",
+  ];
+
+  function drawPingIcon(x, y, color) {
+    ctx.fillStyle = color;
+    for (var row = 0; row < pingIcon.length; row++) {
+      var line = pingIcon[row];
+      for (var col = 0; col < line.length; col++) {
+        if (line[col] === "#") {
+          ctx.fillRect(x + col, y + row, 1, 1);
+        }
+      }
+    }
+  }
+
   // 15x15 round red Submit button, pixel-art mask drawn at the button's scale.
   var submitMask = [
     "......ooo......",
@@ -626,6 +651,77 @@
     }
   }
 
+  var pingColors = {
+    hot: "#ff3b30",
+    warm: "#ffb020",
+    cool: "#2fe0ff",
+    cold: "#8a7dff",
+  };
+
+  var pingOrder = ["cold", "cool", "warm", "hot"];
+
+  function pingHotter(reading) {
+    var i = pingOrder.indexOf(reading);
+    if (i < 0) {
+      return pingColors.cold;
+    }
+    return pingColors[pingOrder[Math.min(pingOrder.length - 1, i + 1)]];
+  }
+
+  // Warm/cold ping: three expanding square flashes with a short gap between
+  // them. Linear progress (not eased) so the three pulses are evenly spaced.
+  // The reading arrives as "<step>:<side>", where side is the screen edge the
+  // station lies toward ("left", "right", "top", "bottom"). All four edges
+  // of the square flash the reading colour; the one edge on the station's side
+  // flashes the next-hotter colour, thicker and brighter.
+  function drawPingCue(cue, s) {
+    var parts = String(cue.resource || "cold").split(":");
+    var reading = parts[0];
+    var side = parts[1] || "";
+    var base = pingColors[reading] || pingColors.cold;
+    var hot = pingHotter(reading);
+    var p = Math.max(0, Math.min(1, cue.progress || 0));
+    if (p >= 1) {
+      return;
+    }
+    var within = (p * 3) % 1;
+    if (within > 0.62) {
+      return;
+    }
+    var t = within / 0.62;
+    var alpha = 1 - 0.7 * t;
+    var r = 2 + Math.floor(t * 26);
+    var x0 = cue.x - r;
+    var y0 = cue.y - r;
+    var w = s + r * 2;
+    ctx.globalAlpha = 0.35 * alpha;
+    ctx.fillStyle = base;
+    ctx.fillRect(cue.x, cue.y, s - 1, s - 1);
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = base;
+    ctx.strokeRect(x0, y0, w, w);
+    if (side) {
+      var dx = side === "left" ? -1 : side === "right" ? 1 : 0;
+      var dy = side === "top" ? -1 : side === "bottom" ? 1 : 0;
+      ctx.strokeStyle = hot;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      if (dx !== 0) {
+        var ex = dx < 0 ? x0 : x0 + w;
+        ctx.moveTo(ex, y0);
+        ctx.lineTo(ex, y0 + w);
+      } else {
+        var ey = dy < 0 ? y0 : y0 + w;
+        ctx.moveTo(x0, ey);
+        ctx.lineTo(x0 + w, ey);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+  }
+
   function drawSalvageCue(cue) {
     // ghost of the collected resource, rising and fading off the tile
     var fuel = cue.resource === "fuel";
@@ -683,6 +779,8 @@
     drawText(slot.label, slot.x + 2, slot.y + Math.floor((slot.h - CHAR_H) / 2), textColor);
     if (slot.ability === "scan") {
       drawScanIcon(slot.x + 10, slot.y + Math.floor((slot.h - 9) / 2), textColor);
+    } else if (slot.ability === "ping") {
+      drawPingIcon(slot.x + 10, slot.y + Math.floor((slot.h - 9) / 2), textColor);
     }
   }
 
@@ -1664,7 +1762,11 @@
       var mx = mark.col * s + ox;
       var my = mark.row * s + oy;
       var mcolor = mark.bright ? "#f4f8ff" : "rgba(127, 216, 255, 0.85)";
-      drawScanIcon(mx + Math.floor((s - 9) / 2), my + Math.floor((s - 9) / 2), mcolor);
+      if (mark.kind === "ping") {
+        drawPingIcon(mx + Math.floor((s - 9) / 2), my + Math.floor((s - 9) / 2), mcolor);
+      } else {
+        drawScanIcon(mx + Math.floor((s - 9) / 2), my + Math.floor((s - 9) / 2), mcolor);
+      }
     }
 
     // overlays
@@ -1738,6 +1840,11 @@
       drawSalvageCue(frame.cue);
     }
 
+    // warm/cold ping flash on the ship
+    if (frame.cue && frame.cue.kind === "ping") {
+      drawPingCue(frame.cue, s);
+    }
+
     drawMinimap(world, frame);
 
     // HUD bar
@@ -1805,6 +1912,12 @@
         var label = frame.hud.queue[j];
         if (label === "Scan") {
           drawScanIcon(
+            slotX + Math.floor((layout.slotW - 9) / 2),
+            layout.slotY + Math.floor((layout.slotH - 9) / 2),
+            hudColors.text
+          );
+        } else if (label === "Ping") {
+          drawPingIcon(
             slotX + Math.floor((layout.slotW - 9) / 2),
             layout.slotY + Math.floor((layout.slotH - 9) / 2),
             hudColors.text
