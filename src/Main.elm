@@ -4796,6 +4796,9 @@ tapTile pos model =
     if model.status /= Playing || executing model then
         model
 
+    else if tutorialTileTarget model world then
+        commitTutorialTile world model
+
     else if world == model.ship && List.isEmpty model.queue then
         if model.armed /= Nothing then
             commitArmed model
@@ -4830,6 +4833,92 @@ tapTile pos model =
 
     else
         { model | hovered = Just world }
+
+
+tutorialTileTarget : Model -> Coord -> Bool
+tutorialTileTarget model world =
+    if not model.interactive then
+        False
+
+    else
+        case model.tutorial of
+            Just state ->
+                if state.cue /= Nothing then
+                    False
+
+                else
+                    case state.step of
+                        TutorialPath ->
+                            tutorialNextTile model == Just world
+
+                        TutorialSalvagePath ->
+                            tutorialNextTile model == Just world
+
+                        TutorialLaserTarget ->
+                            laserArmed model && world == ringIceCell
+
+                        TutorialSalvageTarget ->
+                            laserArmed model && world == ringMineableCell
+
+                        TutorialScanTarget ->
+                            model.armed == Just Scan && scanTargetFits model world
+
+                        _ ->
+                            False
+
+            Nothing ->
+                False
+
+
+commitTutorialTile : Coord -> Model -> Model
+commitTutorialTile world model =
+    case model.tutorial of
+        Just state ->
+            if state.cue /= Nothing then
+                model
+
+            else
+                case state.step of
+                    TutorialPath ->
+                        queueTutorialPath world model
+
+                    TutorialSalvagePath ->
+                        queueTutorialPath world model
+
+                    TutorialLaserTarget ->
+                        laserCommit model world (reachableCells model)
+                            |> Maybe.map (\actions -> List.foldl queueAction model actions |> disarm)
+                            |> Maybe.withDefault model
+
+                    TutorialSalvageTarget ->
+                        laserCommit model world (reachableCells model)
+                            |> Maybe.map (\actions -> List.foldl queueAction model actions |> disarm)
+                            |> Maybe.withDefault model
+
+                    TutorialScanTarget ->
+                        case pathActions model world of
+                            Just actions ->
+                                List.foldl queueAction model (actions ++ List.filterMap identity [ model.armed ])
+                                    |> disarm
+
+                            Nothing ->
+                                model
+
+                    _ ->
+                        model
+
+        Nothing ->
+            model
+
+
+queueTutorialPath : Coord -> Model -> Model
+queueTutorialPath world model =
+    case pathActions model world of
+        Just actions ->
+            List.foldl queueAction model actions
+
+        Nothing ->
+            model
 
 
 laserCommit : Model -> Coord -> Parents -> Maybe (List Action)

@@ -1674,6 +1674,57 @@
   var lastScreen = null;
   var lastScreenKind = "";
   var panning = false;
+  var touchPoints = {};
+  var touchPanning = false;
+  var multiTouch = false;
+  var suppressClick = false;
+
+  function touchCount() {
+    return Object.keys(touchPoints).length;
+  }
+
+  function touchMidpoint() {
+    var pts = Object.keys(touchPoints).map(function (id) {
+      return touchPoints[id];
+    });
+    var a = pts[0];
+    var b = pts[1];
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+    };
+  }
+
+  function touchPanAllowed() {
+    if (lastScreenKind === "title" || lastScreenKind === "help") {
+      return false;
+    }
+    if (lastFrame && lastFrame.map) {
+      return false;
+    }
+    var mid = touchMidpoint();
+    if (lastFrame && lastFrame.minimap && inside(lastFrame.minimap, mid.x, mid.y)) {
+      return false;
+    }
+    return true;
+  }
+
+  function endTouch(e) {
+    if (e.pointerType !== "touch") {
+      return;
+    }
+    delete touchPoints[e.pointerId];
+    if (touchPanning && touchCount() < 2) {
+      touchPanning = false;
+      app.ports.pan.send({ phase: "end", x: 0, y: 0 });
+    }
+    if (touchCount() === 0) {
+      if (multiTouch) {
+        suppressClick = true;
+      }
+      multiTouch = false;
+    }
+  }
 
   function endPan() {
     if (!panning) {
@@ -1690,6 +1741,27 @@
   });
 
   canvas.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "touch") {
+      if (touchCount() === 0) {
+        suppressClick = false;
+      }
+      var tpos = pointerLogical(e);
+      if (!tpos) {
+        return;
+      }
+      touchPoints[e.pointerId] = tpos;
+      if (touchCount() >= 2) {
+        multiTouch = true;
+        if (!touchPanning && touchPanAllowed()) {
+          var mid = touchMidpoint();
+          touchPanning = true;
+          app.ports.tileHover.send(null);
+          app.ports.pan.send({ phase: "start", x: mid.x, y: mid.y });
+        }
+      }
+      return;
+    }
+    suppressClick = false;
     if (e.button !== 1 || e.pointerType !== "mouse") {
       return;
     }
@@ -1817,6 +1889,19 @@
   }
 
   canvas.addEventListener("pointermove", function (e) {
+    if (e.pointerType === "touch") {
+      if (touchPoints[e.pointerId]) {
+        var tpos = pointerLogical(e);
+        if (tpos) {
+          touchPoints[e.pointerId] = tpos;
+          if (touchPanning && touchCount() >= 2) {
+            var mid = touchMidpoint();
+            app.ports.pan.send({ phase: "move", x: mid.x, y: mid.y });
+          }
+        }
+      }
+      return;
+    }
     if (e.pointerType !== "mouse") {
       return;
     }
@@ -1853,19 +1938,23 @@
   });
 
   canvas.addEventListener("pointerleave", function () {
-    if (panning) {
+    if (panning || touchPanning) {
       return;
     }
     app.ports.tileHover.send(null);
   });
 
   canvas.addEventListener("pointerup", function (e) {
+    endTouch(e);
     if (e.button === 1) {
       endPan();
     }
   });
 
-  canvas.addEventListener("pointercancel", endPan);
+  canvas.addEventListener("pointercancel", function (e) {
+    endTouch(e);
+    endPan();
+  });
   canvas.addEventListener("lostpointercapture", endPan);
 
   // The ship is drawn as a tile-size mask at floor(shipX), floor(shipY) on the
@@ -1881,6 +1970,10 @@
   }
 
   canvas.addEventListener("click", function (e) {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
     var pos = pointerLogical(e);
     if (!pos) {
       return;
