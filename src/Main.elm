@@ -235,6 +235,8 @@ type alias FrameView =
     , shipHeading : String
     , thrusting : Bool
     , cue : Maybe CueView
+    , log : List LogView
+    , logFlights : List LogFlight
     , executing : Bool
     , animating : Bool
     , tutorial : Maybe TutorialView
@@ -350,6 +352,30 @@ type alias Bounds =
 type alias CueView =
     { kind : String
     , resource : String
+    , amount : Int
+    , progress : Float
+    , x : Float
+    , y : Float
+    }
+
+
+type alias PickupLogEntry =
+    { resource : Resource
+    , amount : Int
+    , age : Float
+    , target : Coord
+    }
+
+
+type alias LogView =
+    { resource : String
+    , amount : Int
+    , alpha : Float
+    }
+
+
+type alias LogFlight =
+    { resource : String
     , amount : Int
     , progress : Float
     , x : Float
@@ -1031,6 +1057,7 @@ type alias Model =
     , debugTaps : Int
     , mapOpen : Bool
     , menuOpen : Bool
+    , log : List PickupLogEntry
     , tutorial : Maybe TutorialState
     , tutorialEnabled : Bool
     , settingsTouched : Bool
@@ -1698,6 +1725,31 @@ pickupAmount resource =
 
         Oxygen ->
             oxygenPickupAmount
+
+
+logCap : Int
+logCap =
+    5
+
+
+logPickup : Resource -> Int -> Coord -> List PickupLogEntry -> List PickupLogEntry
+logPickup resource amount target entries =
+    List.take logCap ({ resource = resource, amount = amount, age = 0, target = target } :: entries)
+
+
+logFlyDuration : Float
+logFlyDuration =
+    300
+
+
+logDuration : Float
+logDuration =
+    4000
+
+
+logFade : Float
+logFade =
+    1000
 
 
 refuelCost : Int
@@ -2427,6 +2479,7 @@ init seed =
     , debugTaps = 0
     , mapOpen = False
     , menuOpen = False
+    , log = []
     , tutorial = Nothing
     , tutorialEnabled = True
     , settingsTouched = False
@@ -3220,12 +3273,12 @@ moveWithEvents d model =
     else
         case tile of
             Salvage Fuel ->
-                ( { moved | fuel = moved.fuel + fuelPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
+                ( { moved | fuel = moved.fuel + fuelPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected, log = logPickup Fuel fuelPickupAmount target model.log }
                 , [ Moved model.ship target, Salvaged Fuel fuelPickupAmount ]
                 )
 
             Salvage Oxygen ->
-                ( { moved | oxygen = model.oxygen + oxygenPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected }
+                ( { moved | oxygen = model.oxygen + oxygenPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected, log = logPickup Oxygen oxygenPickupAmount target model.log }
                 , [ Moved model.ship target, Salvaged Oxygen oxygenPickupAmount ]
                 )
 
@@ -3591,8 +3644,19 @@ stepFrame t model =
         |> advanceTutorialTime dt
         |> advanceGlide dt
         |> advanceExec dt
+        |> advanceLog dt
         |> recenter
         |> stepCamera dt
+
+
+advanceLog : Float -> Model -> Model
+advanceLog dt model =
+    { model
+        | log =
+            model.log
+                |> List.map (\entry -> { entry | age = entry.age + dt })
+                |> List.filter (\entry -> entry.age < logFlyDuration + logDuration)
+    }
 
 
 advanceGlide : Float -> Model -> Model
@@ -5046,6 +5110,9 @@ isIdleFrame msg next before =
             if next.exec /= Nothing || next.glide /= Nothing || before.exec /= Nothing || before.glide /= Nothing || not (cameraSettled next) || not (cameraSettled before) then
                 False
 
+            else if before.log /= next.log then
+                False
+
             else if next.tutorial /= Nothing || before.tutorial /= Nothing || next.dialogue /= Nothing || before.dialogue /= Nothing then
                 tutorialVisual next == tutorialVisual before && dialogueVisual next == dialogueVisual before
 
@@ -6164,8 +6231,45 @@ drawView model =
                         Nothing ->
                             False
                 , cue = cue
+                , log =
+                    List.filterMap
+                        (\entry ->
+                            if entry.age >= logFlyDuration then
+                                Just
+                                    { resource = resourceName entry.resource
+                                    , amount = entry.amount
+                                    , alpha = clamp 0 1 ((logDuration - (entry.age - logFlyDuration)) / logFade)
+                                    }
+
+                            else
+                                Nothing
+                        )
+                        model.log
+                , logFlights =
+                    List.filterMap
+                        (\entry ->
+                            if entry.age < logFlyDuration then
+                                let
+                                    px =
+                                        (toFloat entry.target.x - camX + toFloat (cols // 2)) * toFloat tileSize + toFloat tileSize / 2
+
+                                    py =
+                                        (toFloat entry.target.y - camY + toFloat (rows // 2)) * toFloat tileSize + toFloat tileSize / 2
+                                in
+                                Just
+                                    { resource = resourceName entry.resource
+                                    , amount = entry.amount
+                                    , progress = clamp 0 1 (entry.age / logFlyDuration)
+                                    , x = px
+                                    , y = py
+                                    }
+
+                            else
+                                Nothing
+                        )
+                        model.log
                 , executing = executing model
-                , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing || model.tutorial /= Nothing
+                , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing || model.tutorial /= Nothing || not (List.isEmpty model.log)
                 , tutorial = tutorial
                 , cockpit = cockpit
                 }

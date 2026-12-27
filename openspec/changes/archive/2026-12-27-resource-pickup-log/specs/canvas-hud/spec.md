@@ -3,11 +3,11 @@
 ## ADDED Requirements
 
 ### Requirement: Pickup log overlay on the left of the world
-While the world is drawn, the canvas SHALL draw a pickup log panel in the top-left corner of the world area in the same pixel-art panel style and bitmap font as the minimap, listing recent salvage pickups newest first, each as a gain and resource: `+8 FUEL` in the fuel colour or `+2 O2` in the oxygen colour. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
+While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent salvage pickups newest first, each as a gain and resource: `+8 FUEL` in the fuel colour or `+2 O2` in the oxygen colour. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
 
 #### Scenario: Fuel pickup appears in the log
 - **WHEN** a fuel salvage tile is picked up and the world is drawn
-- **THEN** the log panel in the top-left corner of the world area shows a `+8 FUEL` entry in the fuel colour
+- **THEN** the log panel in the bottom-left corner of the world area, just above the HUD bar, shows a `+8 FUEL` entry in the fuel colour
 
 #### Scenario: Oxygen pickup appears in the log
 - **WHEN** an oxygen salvage tile is picked up and the world is drawn
@@ -29,8 +29,23 @@ While the world is drawn, the canvas SHALL draw a pickup log panel in the top-le
 - **WHEN** the window width is below 720 px and the world is drawn
 - **THEN** the log is still drawn inside the world area above the HUD bar without covering the minimap or the HUD controls
 
+### Requirement: Collected pickup flies into the log
+When a salvage pickup resolves, its resource sprite SHALL fly from the picked tile along a fast curved path to the log panel border over 0.3 seconds (300 ms), fading out at the end; the pickup's entry SHALL then appear in the log and the flying sprite SHALL disappear. A pickup SHALL NOT be listed in the log while it is still flying.
+
+#### Scenario: Pickup flies from its tile to the log
+- **WHEN** a salvage pickup resolves and less than 300 ms of frame time has passed since the pickup
+- **THEN** the pickup's resource sprite is drawn along a path from the picked tile toward the log panel border and the log panel does not yet list that pickup
+
+#### Scenario: Entry appears in the log when the flight lands
+- **WHEN** 300 ms of frame time have passed since the pickup resolved
+- **THEN** the flying sprite is gone and the pickup's entry appears in the log panel
+
+#### Scenario: Flight leads the turn's next action
+- **WHEN** a queued turn picks up two salvage tiles in sequence
+- **THEN** each pickup flies from its own tile as it resolves, and each is added to the log when its own flight lands
+
 ### Requirement: Pickup log entries persist briefly and fade out
-Each pickup log entry SHALL last 4 seconds from when its pickup resolves: fully visible, then fading from full to transparent over the last second, then removed. The log SHALL hold at most the 5 most recent entries and SHALL be driven by the frame clock, keeping frames requested while any entry is visible.
+Each pickup log entry SHALL stay fully visible for 4 seconds once it appears in the log (after its 0.3 second flight), fading from full to transparent over the last second, then removed — so a pickup remains on screen about 4.3 seconds from resolution. The log SHALL hold at most the 5 most recent entries and SHALL be driven by the frame clock, keeping frames requested while any entry is flying or visible.
 
 #### Scenario: Entry stays visible after the turn finishes
 - **WHEN** a salvage pickup resolves and the turn execution ends
