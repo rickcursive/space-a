@@ -7,10 +7,14 @@ Defines the small playable scenario that proves the core loop: dock at the stati
 ## Requirements
 
 ### Requirement: PoC tiles
-The PoC world SHALL contain only empty space, debris, salvage, and the station, with debris blocking ship movement.
+The PoC world SHALL contain only empty space, non-mineable debris, mineable debris, ice, and the station, with debris, mineable debris, ice and the station blocking ship movement.
 
 #### Scenario: Debris blocks movement
 - **WHEN** a move action would enter a debris tile
+- **THEN** the ship does not enter that tile
+
+#### Scenario: Mineable tiles block movement
+- **WHEN** a move action would enter a mineable debris or ice tile
 - **THEN** the ship does not enter that tile
 
 #### Scenario: Empty space is passable
@@ -27,21 +31,6 @@ When a queued move targets a debris tile, the ship SHALL stay in place and that 
 #### Scenario: Bump is shown during resolution
 - **WHEN** a queued move targets a debris tile during turn execution
 - **THEN** the ship nudges toward the debris and returns, and the debris tile flashes, before the next phase begins
-
-### Requirement: Salvage restores resources
-Entering a salvage tile SHALL restore the resource it carries to the ship: a fuel salvage tile restores 8 fuel and an oxygen salvage tile restores 2 oxygen. During real-time resolution the pickup SHALL show a visible cue (a floating amount matching the resource's gain and a flash on the affected HUD gauge).
-
-#### Scenario: Fuel salvage restores fuel
-- **WHEN** the ship moves onto a fuel salvage tile
-- **THEN** the ship's fuel increases by 8
-
-#### Scenario: Oxygen salvage restores oxygen
-- **WHEN** the ship moves onto an oxygen salvage tile
-- **THEN** the ship's oxygen increases by 2
-
-#### Scenario: Pickup is shown during resolution
-- **WHEN** a queued move enters a salvage tile during turn execution
-- **THEN** the pickup cue shows the resource's gain (`+8` for fuel, `+2` for oxygen) at that tile and the affected gauge flashes before the next phase begins
 
 ### Requirement: Resource depletion loses
 When fuel or oxygen reaches zero after a world tick and the ship is not on the station tile, the game SHALL be lost.

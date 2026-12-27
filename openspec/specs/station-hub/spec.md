@@ -6,21 +6,6 @@ Defines the space station as the ship's home base: docking and the station menu,
 
 ## Requirements
 
-### Requirement: Salvage parts
-Every run SHALL start with zero salvage parts. Entering a fuel or oxygen salvage tile SHALL add exactly one salvage part in addition to restoring the resource (8 fuel or 2 oxygen). Salvage parts SHALL only be spent at the station.
-
-#### Scenario: Run starts with no parts
-- **WHEN** a new run starts from `START` or `PLAY AGAIN`
-- **THEN** the ship has 0 salvage parts
-
-#### Scenario: Fuel pickup grants a part
-- **WHEN** the ship moves onto a fuel salvage tile
-- **THEN** fuel increases by 8 and salvage parts increase by 1
-
-#### Scenario: Oxygen pickup grants a part
-- **WHEN** the ship moves onto an oxygen salvage tile
-- **THEN** oxygen increases by 2 and salvage parts increase by 1
-
 ### Requirement: Station screen on docking
 When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
 
@@ -242,3 +227,22 @@ The station screen SHALL show one row per upgrade track with the track name, its
 #### Scenario: Buying from the station screen updates the row
 - **WHEN** the player activates an enabled upgrade buy button
 - **THEN** the track level rises by one, salvage parts decrease by the price, and the row shows the new level and next price
+
+### Requirement: Scrap from mining
+Every run SHALL start with zero scrap. A laser hit on a mineable debris tile SHALL add exactly one scrap with a 50% chance (the static tutorial debris at `(1,1)` always adds one). Scrap SHALL only be spent at the station on refuel and upgrades. Moving onto any passable tile SHALL NOT change scrap, fuel or oxygen. The cockpit SHALL label the counter `SCR` and the tutorial highlights it with the scrap cue.
+
+#### Scenario: Run starts with no scrap
+- **WHEN** a new run starts from `START` or `PLAY AGAIN`
+- **THEN** the ship has 0 scrap
+
+#### Scenario: Mining debris grants scrap
+- **WHEN** a laser hit on a mineable debris tile rolls its scrap outcome
+- **THEN** scrap increases by 1
+
+#### Scenario: No pickup grants scrap
+- **WHEN** the ship moves onto any passable tile
+- **THEN** scrap is unchanged
+
+#### Scenario: Only mining adds scrap
+- **WHEN** a turn contains only moves, scans and pings
+- **THEN** scrap is unchanged

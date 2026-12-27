@@ -7,7 +7,7 @@ Defines what happens on each world tick: the hooks that drain resources and adva
 ## Requirements
 
 ### Requirement: Fuel per move
-Ship fuel SHALL decrease by one for each successful ship move. Scanning, a move blocked by debris, and a stalled move SHALL NOT consume fuel. The world tick SHALL NOT change fuel.
+Ship fuel SHALL decrease by one for each successful ship move. Scanning, a move blocked by debris, and a stalled move SHALL NOT consume fuel. The world tick SHALL NOT change fuel. Executing `Laser` SHALL NOT consume fuel.
 
 #### Scenario: Successful move consumes fuel
 - **WHEN** a queued move moves the ship onto a passable tile
@@ -19,6 +19,10 @@ Ship fuel SHALL decrease by one for each successful ship move. Scanning, a move 
 
 #### Scenario: Scan costs no fuel
 - **WHEN** a queued Scan action executes
+- **THEN** fuel is unchanged
+
+#### Scenario: Laser costs no fuel
+- **WHEN** a queued Laser action executes
 - **THEN** fuel is unchanged
 
 #### Scenario: Tick leaves fuel unchanged

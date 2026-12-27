@@ -342,16 +342,86 @@
     drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
   }
 
-  function drawOxygen(x, y) {
+  var oreColors = {
+    o: "#1a2130",
+    l: "#d8c46a",
+    m: "#a48a3a",
+    d: "#5c4a1c",
+  };
+
+  // Mineable debris: rock with a gold mineral seam; cracks show fewer cycles.
+  function drawMineableDebris(x, y, variant, cycles) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
-    drawMask(oxygenMask, oxygenColors, x, y);
+    drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
+    drawMask([
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....ll.........",
+      "....lmm.........",
+      ".....lmm........",
+      "......lmm.......",
+      ".......lm.......",
+      "........l.......",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+    ], oreColors, x, y);
+    if (cycles <= 1) {
+      ctx.fillStyle = "rgba(5, 6, 10, 0.55)";
+      ctx.fillRect(x + 2, y + 5, 1, 1);
+      ctx.fillRect(x + 3, y + 6, 1, 1);
+      ctx.fillRect(x + 4, y + 5, 1, 1);
+      ctx.fillRect(x + 10, y + 9, 1, 1);
+      ctx.fillRect(x + 11, y + 10, 1, 1);
+      ctx.fillRect(x + 12, y + 9, 1, 1);
+    }
   }
 
-  function drawFuel(x, y) {
+  var iceColors = {
+    o: "#123040",
+    l: "#d8f6ff",
+    m: "#7fd8ff",
+    d: "#2a7896",
+  };
+
+  var iceMask = [
+    "................",
+    ".......oo.......",
+    "......ollo......",
+    ".....olmo.......",
+    "....olmmo....oo.",
+    "...olmmdo...olo.",
+    "...olmmdo..olmo.",
+    "..olmmddo..omdo.",
+    "..olmmddo..omdo.",
+    "..ommdddo...oo..",
+    "..ommdddo.......",
+    "...omddddo......",
+    "...omdddo.......",
+    "....oddo........",
+    ".....oo.........",
+    "................",
+  ];
+
+  // Ice: cool crystalline cluster; cracks show fewer cycles.
+  function drawIce(x, y, cycles) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
-    drawMask(fuelMask, fuelColors, x, y);
+    drawMask(iceMask, iceColors, x, y);
+    if (cycles <= 1) {
+      ctx.fillStyle = "rgba(5, 6, 10, 0.55)";
+      ctx.fillRect(x + 4, y + 6, 1, 1);
+      ctx.fillRect(x + 5, y + 7, 1, 1);
+      ctx.fillRect(x + 6, y + 6, 1, 1);
+      ctx.fillRect(x + 11, y + 7, 1, 1);
+      ctx.fillRect(x + 12, y + 8, 1, 1);
+    }
   }
 
   function drawStation(x, y, quadrant) {
@@ -453,6 +523,31 @@
     ctx.fillStyle = color;
     for (var row = 0; row < pingIcon.length; row++) {
       var line = pingIcon[row];
+      for (var col = 0; col < line.length; col++) {
+        if (line[col] === "#") {
+          ctx.fillRect(x + col, y + row, 1, 1);
+        }
+      }
+    }
+  }
+
+  // 9x9 crossed-beam laser icon.
+  var laserIcon = [
+    "#.......#",
+    ".#.....#.",
+    "..#...#..",
+    "...#.#...",
+    "....#....",
+    "...#.#...",
+    "..#...#..",
+    ".#.....#.",
+    "#.......#",
+  ];
+
+  function drawLaserIcon(x, y, color) {
+    ctx.fillStyle = color;
+    for (var row = 0; row < laserIcon.length; row++) {
+      var line = laserIcon[row];
       for (var col = 0; col < line.length; col++) {
         if (line[col] === "#") {
           ctx.fillRect(x + col, y + row, 1, 1);
@@ -651,6 +746,23 @@
       ctx.strokeStyle = "rgba(127, 216, 255, " + (1 - cue.progress).toFixed(3) + ")";
       ctx.lineWidth = 1;
       ctx.strokeRect(cue.x - r, cue.y - r, s + r * 2, s + r * 2);
+    } else if (cue.kind === "laser") {
+      // laser spark on the targeted tile plus a floating yield
+      var pulse = Math.sin(Math.PI * cue.progress);
+      ctx.fillStyle = "rgba(255, 120, 90, " + (0.25 + 0.6 * pulse).toFixed(3) + ")";
+      ctx.fillRect(cue.x + 4, cue.y + 4, s - 9, s - 9);
+      ctx.fillStyle = "rgba(255, 220, 200, " + (0.5 * pulse).toFixed(3) + ")";
+      ctx.fillRect(cue.x + 7, cue.y + 7, 2, 2);
+      if (cue.amount > 0) {
+        var gain = "+" + cue.amount;
+        var riseAmt = Math.floor(cue.progress * 8);
+        var gx = Math.floor(cue.x + (s - textWidth(gain)) / 2);
+        var gy = Math.floor(cue.y) - riseAmt;
+        var gcolor = cue.resource === "fuel" ? "#7fc48f" : cue.resource === "oxygen" ? "#a6ecff" : "#d8c46a";
+        ctx.globalAlpha = 1 - cue.progress;
+        drawText(gain, gx, gy, gcolor);
+        ctx.globalAlpha = 1;
+      }
     } else if (cue.kind === "stall") {
       // rising NO FUEL label above the stalled ship
       var label = "NO FUEL";
@@ -734,21 +846,6 @@
     ctx.lineWidth = 1;
   }
 
-  function drawSalvageCue(cue) {
-    // ghost of the collected resource, rising and fading off the tile
-    var fuel = cue.resource === "fuel";
-    var mask = fuel ? fuelMask : oxygenMask;
-    var colors = fuel ? fuelColors : oxygenColors;
-    var rise = Math.floor(cue.progress * 8);
-    var gx = Math.floor(cue.x);
-    var gy = Math.floor(cue.y) - rise;
-    ctx.globalAlpha = 1 - cue.progress;
-    drawMask(mask, colors, gx, gy);
-    ctx.globalAlpha = 1;
-    var amount = typeof cue.amount === "number" ? cue.amount : 2;
-    drawText("+" + amount, gx + 4, gy, fuel ? "#7fc48f" : "#a6ecff");
-  }
-
   function drawButton(btn, colors) {
     ctx.fillStyle = btn.enabled ? colors.bg : colors.bgDisabled;
     ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
@@ -793,6 +890,8 @@
       drawScanIcon(slot.x + 10, slot.y + Math.floor((slot.h - 9) / 2), textColor);
     } else if (slot.ability === "ping") {
       drawPingIcon(slot.x + 10, slot.y + Math.floor((slot.h - 9) / 2), textColor);
+    } else if (slot.ability === "laser") {
+      drawLaserIcon(slot.x + 10, slot.y + Math.floor((slot.h - 9) / 2), textColor);
     }
   }
 
@@ -827,7 +926,7 @@
     var bh = tall ? 24 : 14;
     var rowGap = 2;
 
-    // Top row: fuel gauge, oxygen gauge, salvage parts, turn counter (relative to block left).
+    // Top row: fuel gauge, oxygen gauge, scrap, turn counter (relative to block left).
     var ck = f.cockpit || { queue: true, submit: true, abilities: true, fuel: true, oxygen: true, stats: true };
     var topW = 0;
     var labelGap = w.width < 240 ? 3 : 4;
@@ -849,7 +948,7 @@
     var o2Value = topW;
     topW += oxygenShown ? textWidth(String(f.hud.oxygen)) + valueGap : 0;
     var partsLabel = topW;
-    topW += statsShown ? textWidth("SAL") + labelGap : 0;
+    topW += statsShown ? textWidth("SCR") + labelGap : 0;
     var partsValue = topW;
     topW += statsShown ? textWidth(String(f.hud.parts)) + valueGap : 0;
     var turnLabel = topW;
@@ -1101,6 +1200,56 @@
     drawText(coordLine, x + pad, y + pad + lineH, hudColors.text);
   }
 
+  // Scrap pile for a mined part yield.
+  var scrapMask = [
+    "................",
+    "................",
+    "......oooo......",
+    ".....olllmo.....",
+    "....olllmmmo....",
+    "...ollmmmmddo...",
+    "..ollmmmmdddo...",
+    "..ollmmmddddo...",
+    "...olmmmddddo...",
+    "....ommmdddo....",
+    ".....ommdddo....",
+    "......ooddo.....",
+    ".......ooo......",
+    "................",
+    "................",
+    "................",
+  ];
+
+  function logText(entry) {
+    if (entry.resource === "fuel") {
+      return "+" + entry.amount + " FUEL";
+    }
+    if (entry.resource === "oxygen") {
+      return "+" + entry.amount + " O2";
+    }
+    return "+" + entry.amount + " SCR";
+  }
+
+  function logColor(entry) {
+    if (entry.resource === "fuel") {
+      return "#7fc48f";
+    }
+    if (entry.resource === "oxygen") {
+      return "#a6ecff";
+    }
+    return "#d8c46a";
+  }
+
+  function logMask(entry) {
+    if (entry.resource === "fuel") {
+      return { mask: fuelMask, colors: fuelColors };
+    }
+    if (entry.resource === "oxygen") {
+      return { mask: oxygenMask, colors: oxygenColors };
+    }
+    return { mask: scrapMask, colors: oreColors };
+  }
+
   // Shared log panel geometry: bottom-left of the world area, just above the HUD bar.
   function logLayout(world, frame) {
     var entries = frame.log || [];
@@ -1127,14 +1276,13 @@
     ctx.fillRect(l.x + l.w - 1, l.y, 1, l.h);
     for (var j = 0; j < entries.length; j++) {
       var entry = entries[j];
-      var text = "+" + entry.amount + (entry.resource === "fuel" ? " FUEL" : " O2");
       ctx.globalAlpha = Math.max(0, Math.min(1, entry.alpha));
-      drawText(text, l.x + l.pad, l.y + l.pad + j * l.lineH, entry.resource === "fuel" ? "#7fc48f" : "#a6ecff");
+      drawText(logText(entry), l.x + l.pad, l.y + l.pad + j * l.lineH, logColor(entry));
     }
     ctx.globalAlpha = 1;
   }
 
-  // Collected pickups dash from their tile to the log panel border before the
+  // Mined yields dash from their tile to the log panel border before the
   // entry appears in the log. Quadratic curve with an upward control point.
   function drawLogFlights(world, frame) {
     var flights = frame.logFlights || [];
@@ -1152,12 +1300,12 @@
       var u = 1 - t;
       var px = Math.floor(u * u * f.x + 2 * u * t * cx + t * t * targetX);
       var py = Math.floor(u * u * f.y + 2 * u * t * cy + t * t * targetY);
-      var fuel = f.resource === "fuel";
-      var mask = fuel ? fuelMask : oxygenMask;
+      var sprite = logMask(f);
+      var mask = sprite.mask;
       var maskW = mask[0].length;
       var maskH = mask.length;
       ctx.globalAlpha = t > 0.85 ? (1 - t) / 0.15 : 1;
-      drawMask(mask, fuel ? fuelColors : oxygenColors, px - Math.floor(maskW / 2), py - Math.floor(maskH / 2));
+      drawMask(mask, sprite.colors, px - Math.floor(maskW / 2), py - Math.floor(maskH / 2));
     }
     ctx.globalAlpha = 1;
   }
@@ -1168,10 +1316,10 @@
     }
     if (code === "2") {
       ctx.fillStyle = rockColors.m;
-    } else if (code === "3") {
-      ctx.fillStyle = fuelColors.m;
-    } else if (code === "4") {
-      ctx.fillStyle = oxygenColors.m;
+    } else if (code === "6") {
+      ctx.fillStyle = oreColors.m;
+    } else if (code === "7") {
+      ctx.fillStyle = iceColors.m;
     } else if (code === "5") {
       ctx.fillStyle = stationColors.m;
     } else {
@@ -1376,9 +1524,21 @@
       var submit = tutorialButton(layout, "submit");
       return submit ? { x: submit.x - 1, y: submit.y - 1, w: submit.w + 2, h: submit.h + 2 } : null;
     }
+    if (name === "scrap") {
+      return {
+        x: layout.partsLabelX - 2,
+        y: layout.topY - 3,
+        w: layout.partsValueX + textWidth(String(frame.hud.parts)) - layout.partsLabelX + 4,
+        h: 12,
+      };
+    }
     if (name === "scan") {
       var slot = tutorialButton(layout, "slot", "scan");
       return slot ? { x: slot.x - 1, y: slot.y - 1, w: slot.w + 2, h: slot.h + 2 } : null;
+    }
+    if (name === "laser") {
+      var lslot = tutorialButton(layout, "slot", "laser");
+      return lslot ? { x: lslot.x - 1, y: lslot.y - 1, w: lslot.w + 2, h: lslot.h + 2 } : null;
     }
     return null;
   }
@@ -1408,7 +1568,7 @@
   function drawCockpitCue(world, frame, layout) {
     var ck = frame.cockpit || {};
     var name = ck.blink || "";
-    if (!ck.blinkOn || (name !== "queue" && name !== "oxygen" && name !== "fuel" && name !== "submit" && name !== "scan")) {
+    if (!ck.blinkOn || (name !== "queue" && name !== "oxygen" && name !== "fuel" && name !== "submit" && name !== "scan" && name !== "laser" && name !== "scrap")) {
       return;
     }
     var rect = cockpitHighlight(layout, world, frame);
@@ -1430,7 +1590,7 @@
     for (var i = 0; i < tiles.length; i++) {
       var tx = tiles[i].col * s + ox;
       var ty = tiles[i].row * s + oy;
-      if (t.step === "path" && !t.blinkOn) {
+      if ((t.step === "path" || t.step === "laser-target") && !t.blinkOn) {
         continue;
       }
       outlineRect(tx + 1, ty + 1, s - 3, s - 3, color);
@@ -1562,8 +1722,9 @@
   var layerKey = null;
 
   // Tile string codes (two chars per tile, row-major): kind/visibility code
-  // 0 unseen, 1 empty, 2 debris, 3 fuel, 4 oxygen, 5 station; followed by
-  // the rock variant digit (0-2).
+  // 0 unseen, 1 empty, 2 debris, 5 station, 6 mineable debris, 7 ice;
+  // followed by the rock variant digit (0-2) or, for mineable tiles, the
+  // remaining cycle count.
   function renderTileLayer(world, frame) {
     var s = world.tileSize;
     var worldH = world.height - frame.hudHeight;
@@ -1591,12 +1752,13 @@
         continue;
       }
       var variant = (tiles.charCodeAt(i + 1) - 48) % 3;
+      var second = tiles.charCodeAt(i + 1) - 48;
       if (code === "2") {
         drawRock(x, y, variant);
-      } else if (code === "4") {
-        drawOxygen(x, y);
-      } else if (code === "3") {
-        drawFuel(x, y);
+      } else if (code === "6") {
+        drawMineableDebris(x, y, (col * 7 + row * 13) % 3, second);
+      } else if (code === "7") {
+        drawIce(x, y, second);
       } else if (code === "5") {
         drawStation(x, y, tiles.charCodeAt(i + 1) - 48);
       } else {
@@ -1857,6 +2019,8 @@
       var mcolor = mark.bright ? "#f4f8ff" : "rgba(127, 216, 255, 0.85)";
       if (mark.kind === "ping") {
         drawPingIcon(mx + Math.floor((s - 9) / 2), my + Math.floor((s - 9) / 2), mcolor);
+      } else if (mark.kind === "laser") {
+        drawLaserIcon(mx + Math.floor((s - 9) / 2), my + Math.floor((s - 9) / 2), mcolor);
       } else {
         drawScanIcon(mx + Math.floor((s - 9) / 2), my + Math.floor((s - 9) / 2), mcolor);
       }
@@ -1928,11 +2092,6 @@
     }
     drawMask(shipMasks[heading], shipColors, sx, sy);
 
-    // salvage pickup ghost above the ship
-    if (frame.cue && frame.cue.kind === "salvage") {
-      drawSalvageCue(frame.cue);
-    }
-
     // warm/cold ping flash on the ship
     if (frame.cue && frame.cue.kind === "ping") {
       drawPingCue(frame.cue, s);
@@ -1980,7 +2139,7 @@
     }
 
     if (layout.statsShown) {
-      drawText("SAL", layout.partsLabelX, topY, hudColors.text);
+      drawText("SCR", layout.partsLabelX, topY, hudColors.text);
       drawText(String(frame.hud.parts), layout.partsValueX, topY, hudColors.text);
 
       drawText("TURN", layout.turnLabelX, topY, hudColors.text);
@@ -2019,6 +2178,12 @@
           );
         } else if (label === "Ping") {
           drawPingIcon(
+            slotX + Math.floor((layout.slotW - 9) / 2),
+            layout.slotY + Math.floor((layout.slotH - 9) / 2),
+            hudColors.text
+          );
+        } else if (label === "Laser") {
+          drawLaserIcon(
             slotX + Math.floor((layout.slotW - 9) / 2),
             layout.slotY + Math.floor((layout.slotH - 9) / 2),
             hudColors.text

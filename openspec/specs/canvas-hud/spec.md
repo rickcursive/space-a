@@ -300,29 +300,6 @@ During a turn's execution, a move action SHALL animate the ship smoothly from it
 - **WHEN** the move tween completes
 - **THEN** the ship is drawn at the destination tile before the next action's phase begins
 
-### Requirement: Execution feedback cues
-While a turn executes, the canvas SHALL show a visible cue for each outcome. A blocked move nudges the ship toward the debris and springs it back while the debris tile is revealed and flashes. A scan expands a ring over the eight neighbouring tiles. A salvage pickup shows a rising, fading ghost of the collected resource sprite, a floating gain amount in that resource's colour, and a flash on the affected HUD gauge. The world tick flashes the oxygen gauge as oxygen drops. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
-
-#### Scenario: Blocked move shows a bump cue
-- **WHEN** a queued move targets a debris tile
-- **THEN** the ship nudges toward that tile and returns, and the debris tile is shown revealed with a flash
-
-#### Scenario: Scan shows an expanding ring
-- **WHEN** a queued Scan action executes
-- **THEN** a ring expands outward over the eight neighbouring tiles
-
-#### Scenario: Salvage shows a pickup cue
-- **WHEN** a move enters a salvage tile
-- **THEN** a ghost of that resource's sprite rises and fades on the pickup tile, a floating `+8` (fuel) or `+2` (oxygen) appears in the resource's colour, and the matching HUD gauge flashes
-
-#### Scenario: Tick flashes the gauges
-- **WHEN** the world tick phase runs
-- **THEN** the oxygen gauge flashes as oxygen drops and the fuel gauge does not flash
-
-#### Scenario: Cues clear after the turn
-- **WHEN** the turn's execution finishes
-- **THEN** no execution cue remains on screen
-
 ### Requirement: Empty-fuel stall cue
 A move attempted with zero fuel SHALL show a stall cue at the ship: the ship nudges toward the target tile and springs back without revealing it, and a rising `NO FUEL` label appears at the ship.
 
@@ -372,7 +349,7 @@ The game SHALL receive a frame clock from the browser (animation frames) that ad
 - **THEN** it produces the same final state as the timed execution
 
 ### Requirement: Tile kinds are visually distinct
-Each revealed world tile SHALL be drawn so its kind is recognizable from its shape and colour, not only its flat fill.
+Each revealed world tile SHALL be drawn so its kind is recognizable from its shape and colour, not only its flat fill: empty space, non-mineable debris, mineable debris, ice and the station each have a distinct sprite.
 
 #### Scenario: Debris reads as a rock
 - **WHEN** a debris tile is revealed on the canvas
@@ -381,6 +358,10 @@ Each revealed world tile SHALL be drawn so its kind is recognizable from its sha
 #### Scenario: Debris variants vary by position
 - **WHEN** several debris tiles are revealed next to each other
 - **THEN** the rock variant is chosen deterministically from each tile's world coordinate, so neighbouring rocks are not all identical
+
+#### Scenario: Mineable debris and ice are distinct from debris
+- **WHEN** a mineable debris tile and an ice tile are revealed next to a non-mineable debris tile
+- **THEN** each is drawn with its own sprite so the three kinds are distinguishable
 
 ### Requirement: Debris tile rendering
 Debris SHALL be rendered as a jagged rock cluster with a notched silhouette, a dark base, and light/dark tones plus an outline, and SHALL vary between a small number of rock variants chosen from the tile's world coordinate so adjacent debris does not look identical. Debris SHALL NOT be drawn as a plain flat-coloured square that resembles an overlay highlight.
@@ -392,21 +373,6 @@ Debris SHALL be rendered as a jagged rock cluster with a notched silhouette, a d
 #### Scenario: Adjacent debris uses different rock variants
 - **WHEN** several debris tiles are revealed next to each other
 - **THEN** their rock variants differ deterministically from each tile's world coordinate
-
-### Requirement: Salvage tile sprites
-Fuel and oxygen salvage tiles SHALL each be drawn as a pixel-art sprite with a notched silhouette, a dark tile base and shaded tones rather than a flat coloured square: oxygen as a cluster of gas bubbles and fuel as a canister.
-
-#### Scenario: Oxygen reads as a bubble cluster
-- **WHEN** an oxygen salvage tile is revealed on the canvas
-- **THEN** it is drawn as a cluster of gas bubbles in cyan tones on a dark tile base, distinct from a flat fill, from debris and from a path highlight
-
-#### Scenario: Fuel reads as a canister
-- **WHEN** a fuel salvage tile is revealed on the canvas
-- **THEN** it is drawn as a canister in dark green tones on a dark tile base, distinct from a flat fill, from debris, from oxygen and from a path highlight
-
-#### Scenario: Fuel gauge matches the canister colour
-- **WHEN** the HUD draws the fuel gauge
-- **THEN** its filled cells use the same green family as the fuel canister sprite, while the oxygen gauge keeps its cyan
 
 ### Requirement: Path preview is drawn as arrows
 While interactive mode is on, the committed queue path SHALL be drawn as directional arrows on each traversed tile over a faint tile tint, using a bright solid colour, and the hovered extension path SHALL be drawn as directional arrows in a dimmer style. Each arrow SHALL point in the direction the ship moves to enter that tile. Path arrows SHALL NOT use a flat filled square that can be confused with a debris tile. Overlays SHALL stay positioned relative to the camera tile.
@@ -477,7 +443,7 @@ Station footprint tiles SHALL carry a quadrant digit in the compact world tile s
 - **THEN** the four station footprint tiles encode quadrant digits `0`-`3` in footprint order, and their tile kind code is the station kind code
 
 #### Scenario: Non-station tiles keep their variant digit
-- **WHEN** the draw payload is produced for a viewport containing debris and salvage tiles
+- **WHEN** the draw payload is produced for a viewport containing debris, mineable debris and ice tiles
 - **THEN** the tile string length is unchanged and non-station tiles keep their existing variant digits
 
 ### Requirement: Static world tile layer cached across frames
@@ -636,18 +602,26 @@ Each ping flash SHALL draw a square border around the ship whose four edges use 
 - **THEN** the left edge (station to the left, or level with the ship) or right edge (station to the right) flashes the next-hotter colour
 
 ### Requirement: Pickup log overlay on the left of the world
-While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent salvage pickups newest first, each as a gain and resource: `+8 FUEL` in the fuel colour or `+2 O2` in the oxygen colour. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
+While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent mining yields newest first, each as a gain and resource: `+8 FUEL` in the fuel colour, `+2 O2` in the oxygen colour or `+1 SCR` in the scrap colour. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
 
-#### Scenario: Fuel pickup appears in the log
-- **WHEN** a fuel salvage tile is picked up and the world is drawn
+#### Scenario: Fuel yield appears in the log
+- **WHEN** a laser hit on ice yields fuel and the world is drawn
 - **THEN** the log panel in the bottom-left corner of the world area, just above the HUD bar, shows a `+8 FUEL` entry in the fuel colour
 
-#### Scenario: Oxygen pickup appears in the log
-- **WHEN** an oxygen salvage tile is picked up and the world is drawn
+#### Scenario: Oxygen yield appears in the log
+- **WHEN** a laser hit on ice yields oxygen and the world is drawn
 - **THEN** the log panel shows a `+2 O2` entry in the oxygen colour
 
-#### Scenario: Newest pickup is shown first
-- **WHEN** a fuel pickup is followed by an oxygen pickup
+#### Scenario: Scrap yield appears in the log
+- **WHEN** a laser hit on mineable debris yields a part and the world is drawn
+- **THEN** the log panel shows a `+1 SCR` entry in the scrap colour
+
+#### Scenario: A hit that yields nothing is not logged
+- **WHEN** a laser hit yields nothing and the world is drawn
+- **THEN** no log entry is added for that hit
+
+#### Scenario: Newest yield is shown first
+- **WHEN** a fuel yield is followed by an oxygen yield
 - **THEN** the oxygen entry is drawn above the fuel entry in the log panel
 
 #### Scenario: Log does not block world input
@@ -662,38 +636,38 @@ While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom
 - **WHEN** the window width is below 720 px and the world is drawn
 - **THEN** the log is still drawn inside the world area above the HUD bar without covering the minimap or the HUD controls
 
-### Requirement: Collected pickup flies into the log
-When a salvage pickup resolves, its resource sprite SHALL fly from the picked tile along a fast curved path to the log panel border over 0.3 seconds (300 ms), fading out at the end; the pickup's entry SHALL then appear in the log and the flying sprite SHALL disappear. A pickup SHALL NOT be listed in the log while it is still flying.
+### Requirement: Collected yield flies into the log
+When a laser hit yields fuel, oxygen or a part, its resource sprite SHALL fly from the mined tile along a fast curved path to the log panel border over 0.3 seconds (300 ms), fading out at the end; the yield's entry SHALL then appear in the log and the flying sprite SHALL disappear. A yield SHALL NOT be listed in the log while it is still flying.
 
-#### Scenario: Pickup flies from its tile to the log
-- **WHEN** a salvage pickup resolves and less than 300 ms of frame time has passed since the pickup
-- **THEN** the pickup's resource sprite is drawn along a path from the picked tile toward the log panel border and the log panel does not yet list that pickup
+#### Scenario: Yield flies from its tile to the log
+- **WHEN** a laser hit yields and less than 300 ms of frame time has passed since the hit
+- **THEN** the yield's resource sprite is drawn along a path from the mined tile toward the log panel border and the log panel does not yet list that yield
 
 #### Scenario: Entry appears in the log when the flight lands
-- **WHEN** 300 ms of frame time have passed since the pickup resolved
-- **THEN** the flying sprite is gone and the pickup's entry appears in the log panel
+- **WHEN** 300 ms of frame time have passed since the laser hit resolved
+- **THEN** the flying sprite is gone and the yield's entry appears in the log panel
 
 #### Scenario: Flight leads the turn's next action
-- **WHEN** a queued turn picks up two salvage tiles in sequence
-- **THEN** each pickup flies from its own tile as it resolves, and each is added to the log when its own flight lands
+- **WHEN** a queued turn hits two yielding mineable tiles in sequence
+- **THEN** each yield flies from its own tile as it resolves, and each is added to the log when its own flight lands
 
 ### Requirement: Pickup log entries persist briefly and fade out
-Each pickup log entry SHALL stay fully visible for 4 seconds once it appears in the log (after its 0.3 second flight), fading from full to transparent over the last second, then removed — so a pickup remains on screen about 4.3 seconds from resolution. The log SHALL hold at most the 5 most recent entries and SHALL be driven by the frame clock, keeping frames requested while any entry is flying or visible.
+Each pickup log entry SHALL stay fully visible for 4 seconds once it appears in the log (after its 0.3 second flight), fading from full to transparent over the last second, then removed — so a yield remains on screen about 4.3 seconds from resolution. The log SHALL hold at most the 5 most recent entries and SHALL be driven by the frame clock, keeping frames requested while any entry is flying or visible.
 
 #### Scenario: Entry stays visible after the turn finishes
-- **WHEN** a salvage pickup resolves and the turn execution ends
-- **THEN** the pickup's log entry is still shown for the remaining part of its 4 second lifetime
+- **WHEN** a laser hit yields and the turn execution ends
+- **THEN** the yield's log entry is still shown for the remaining part of its 4 second lifetime
 
 #### Scenario: Entry fades before it disappears
 - **WHEN** a pickup log entry is in the last second of its lifetime
 - **THEN** it is drawn with reduced opacity that falls to transparent as the lifetime ends, and it is removed once the lifetime has elapsed
 
-#### Scenario: Several pickups in one turn all appear
-- **WHEN** a queued turn picks up fuel and then oxygen
+#### Scenario: Several yields in one turn all appear
+- **WHEN** a queued turn hits ice yielding oxygen and then fuel
 - **THEN** both entries are shown, newest first, until each entry's own lifetime elapses
 
 #### Scenario: Log keeps only the most recent entries
-- **WHEN** more than 5 salvage pickups resolve within the log lifetime
+- **WHEN** more than 5 yields resolve within the log lifetime
 - **THEN** only the 5 most recent entries are shown and the oldest is dropped
 
 #### Scenario: Frames continue while the log is visible
@@ -701,10 +675,10 @@ Each pickup log entry SHALL stay fully visible for 4 seconds once it appears in 
 - **THEN** the game keeps requesting animation frames and is not treated as idle until the entry disappears
 
 ### Requirement: Pickup log is transient
-The pickup log SHALL be ephemeral: it SHALL NOT be stored in the saved run or restored from a save, and starting a new run SHALL clear all entries. Pickups resolved without the frame clock SHALL still be logged, with entries ageing only as frames advance.
+The pickup log SHALL be ephemeral: it SHALL NOT be stored in the saved run or restored from a save, and starting a new run SHALL clear all entries. Yields resolved without the frame clock SHALL still be logged, with entries ageing only as frames advance.
 
 #### Scenario: New run starts with an empty log
-- **WHEN** the player starts a new run or plays again after a run with logged pickups
+- **WHEN** the player starts a new run or plays again after a run with logged yields
 - **THEN** the pickup log has no entries
 
 #### Scenario: Saved run has no log state
@@ -712,5 +686,43 @@ The pickup log SHALL be ephemeral: it SHALL NOT be stored in the saved run or re
 - **THEN** the saved data contains no log entries and the restored run's log is empty
 
 #### Scenario: Log entries age only with frames
-- **WHEN** pickups resolve without any animation frames being delivered
+- **WHEN** yields resolve without any animation frames being delivered
 - **THEN** their entries remain in the log unchanged until frames advance
+
+### Requirement: Mineable tile rendering
+Mineable debris SHALL be drawn as a rock with a distinct mineral marking so it reads as harvestable and differs from non-mineable debris. Ice SHALL be drawn as a crystalline or icy sprite in cool tones on a dark tile base, distinct from debris, from the station and from path highlights. Both SHALL show their remaining cycle count (for example cracks or an intensity change) so an exhausted-looking tile reads differently from a fresh one.
+
+#### Scenario: Mineable debris reads as harvestable
+- **WHEN** a mineable debris tile is revealed on the canvas
+- **THEN** it is drawn as a rock with a distinct marking, different from a non-mineable debris tile
+
+#### Scenario: Ice reads as ice
+- **WHEN** an ice tile is revealed on the canvas
+- **THEN** it is drawn as a cool-toned crystalline sprite on a dark tile base, distinct from debris, mineable debris, the station and any path highlight
+
+#### Scenario: Remaining cycles are visible
+- **WHEN** a mineable tile has been hit and its remaining cycle count is lower than its initial count
+- **THEN** its drawn state differs from a fresh tile of the same kind
+
+### Requirement: Execution feedback cues with mining
+While a turn executes, the canvas SHALL show a visible cue for each outcome: a blocked-move bump, a scan ring, a laser mining spark with a floating yield, and the world-tick oxygen flash. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
+
+#### Scenario: Blocked move shows a bump cue
+- **WHEN** a queued move targets a debris tile
+- **THEN** the ship nudges toward that tile and returns, and the debris tile is shown revealed with a flash
+
+#### Scenario: Scan shows an expanding ring
+- **WHEN** a queued Scan action executes
+- **THEN** a ring expands outward over the eight neighbouring tiles
+
+#### Scenario: Laser hit shows a mining cue
+- **WHEN** a queued Laser action hits a mineable tile
+- **THEN** a laser beam or spark plays on the targeted tile and, when the hit yields, a floating `+1`, `+2` or `+8` appears in the matching colour
+
+#### Scenario: Tick flashes the gauges
+- **WHEN** the world tick phase runs
+- **THEN** the oxygen gauge flashes as oxygen drops and the fuel gauge does not flash
+
+#### Scenario: Cues clear after the turn
+- **WHEN** the turn's execution finishes
+- **THEN** no execution cue remains on screen

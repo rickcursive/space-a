@@ -360,7 +360,7 @@ type alias CueView =
 
 
 type alias PickupLogEntry =
-    { resource : Resource
+    { resource : Yield
     , amount : Int
     , age : Float
     , target : Coord
@@ -416,16 +416,19 @@ type alias Seed =
     Int
 
 
-type Resource
-    = Fuel
-    | Oxygen
-
-
 type Tile
     = Empty
     | Debris
-    | Salvage Resource
+    | MineableDebris
+    | Ice
     | Station
+
+
+type Yield
+    = YieldPart
+    | YieldOxygen
+    | YieldFuel
+    | YieldNothing
 
 
 type Action
@@ -435,6 +438,7 @@ type Action
     | West
     | Scan
     | Ping
+    | Laser Coord
 
 
 type Dir
@@ -540,41 +544,27 @@ ringCells =
         )
 
 
-ringSalvageIndices : Seed -> ( Int, Int )
-ringSalvageIndices seed =
-    let
-        count =
-            List.length ringCells
-
-        fuelIndex =
-            modBy count (hash seed 17 23)
-
-        second =
-            modBy (count - 1) (hash seed 29 41)
-
-        oxygenIndex =
-            if second >= fuelIndex then
-                second + 1
-
-            else
-                second
-    in
-    ( fuelIndex, oxygenIndex )
+-- The tutorial block is static: the starting ring is the same for every seed,
+-- with ice at the top-left ring tile and mineable debris at the bottom-right.
+ringIceCell : Coord
+ringIceCell =
+    add startCoord { x = -1, y = -1 }
 
 
-startingRing : Seed -> List ( Coord, Tile )
-startingRing seed =
-    let
-        ( fuelIndex, oxygenIndex ) =
-            ringSalvageIndices seed
-    in
-    List.indexedMap
-        (\i c ->
-            if i == fuelIndex then
-                ( c, Salvage Fuel )
+ringMineableCell : Coord
+ringMineableCell =
+    add startCoord { x = 1, y = 1 }
 
-            else if i == oxygenIndex then
-                ( c, Salvage Oxygen )
+
+startingRing : List ( Coord, Tile )
+startingRing =
+    List.map
+        (\c ->
+            if c == ringIceCell then
+                ( c, Ice )
+
+            else if c == ringMineableCell then
+                ( c, MineableDebris )
 
             else
                 ( c, Empty )
@@ -582,9 +572,9 @@ startingRing seed =
         ringCells
 
 
-ringTileAt : Seed -> Coord -> Maybe Tile
-ringTileAt seed c =
-    case List.filter (\( cell, _ ) -> cell == c) (startingRing seed) of
+ringTileAt : Coord -> Maybe Tile
+ringTileAt c =
+    case List.filter (\( cell, _ ) -> cell == c) startingRing of
         ( _, tile ) :: _ ->
             Just tile
 
@@ -592,41 +582,29 @@ ringTileAt seed c =
             Nothing
 
 
-ringFuelCoord : Seed -> Maybe Coord
-ringFuelCoord seed =
-    startingRing seed
-        |> List.filterMap
-            (\( c, tile ) ->
-                if tile == Salvage Fuel then
-                    Just c
-
-                else
-                    Nothing
-            )
-        |> List.head
+ringMineableCoord : Maybe Coord
+ringMineableCoord =
+    Just ringMineableCell
 
 
-ringOxygenCoord : Seed -> Maybe Coord
-ringOxygenCoord seed =
-    startingRing seed
-        |> List.filterMap
-            (\( c, tile ) ->
-                if tile == Salvage Oxygen then
-                    Just c
-
-                else
-                    Nothing
-            )
-        |> List.head
+ringIceCoord : Maybe Coord
+ringIceCoord =
+    Just ringIceCell
 
 
 tileAtWithIndex : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
 tileAtWithIndex index seed c =
-    tileAtWithIndexAt stationCoord Set.empty index seed c
+    tileAtWithIndexAt stationCoord Set.empty Dict.empty index seed c
 
 
-tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
-tileAtWithIndexAt anchor cleared index seed c =
+tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+tileAtWithIndexAt anchor cleared hits index seed c =
+    baseTileAt anchor cleared index seed c
+        |> applyHits hits seed c
+
+
+baseTileAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+baseTileAt anchor cleared index seed c =
     if onStationAt anchor c then
         Station
 
@@ -637,7 +615,7 @@ tileAtWithIndexAt anchor cleared index seed c =
         Empty
 
     else
-        case ringTileAt seed c of
+        case ringTileAt c of
             Just t ->
                 t
 
@@ -650,36 +628,90 @@ tileAtWithIndexAt anchor cleared index seed c =
                         seededTile seed c
 
 
-corridorTile : Int -> Seed -> Coord -> Int -> Tile
-corridorTile length seed c p =
-    case scheduledAt length p of
-        Just resource ->
-            Salvage resource
+initialCycles : Seed -> Coord -> Int
+initialCycles seed c =
+    if c == ringIceCell then
+        3
 
-        Nothing ->
-            let
-                t =
-                    seededTile seed c
-            in
-            if blocksMovement t then
+    else if c == ringMineableCell then
+        2
+
+    else
+        1 + modBy 3 (hash seed c.x (c.y + 101))
+
+
+hitsOn : Dict ( Int, Int ) Int -> Coord -> Int
+hitsOn hits c =
+    Maybe.withDefault 0 (Dict.get (key c) hits)
+
+
+applyHits : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile -> Tile
+applyHits hits seed c tile =
+    case tile of
+        MineableDebris ->
+            if hitsOn hits c >= initialCycles seed c then
                 Empty
 
             else
-                t
+                tile
+
+        Ice ->
+            if hitsOn hits c >= initialCycles seed c then
+                Empty
+
+            else
+                tile
+
+        _ ->
+            tile
+
+
+remainingCycles : Seed -> Dict ( Int, Int ) Int -> Coord -> Int
+remainingCycles seed hits c =
+    max 0 (initialCycles seed c - hitsOn hits c)
+
+
+isMineableTile : Tile -> Bool
+isMineableTile tile =
+    case tile of
+        MineableDebris ->
+            True
+
+        Ice ->
+            True
+
+        _ ->
+            False
+
+
+corridorTile : Int -> Seed -> Coord -> Int -> Tile
+corridorTile length seed c p =
+    let
+        t =
+            seededTile seed c
+    in
+    if blocksMovement t then
+        Empty
+
+    else
+        t
 
 
 seededTile : Seed -> Coord -> Tile
 seededTile seed c =
-    case modBy 100 (hash seed c.x c.y) of
+    case modBy 40 (hash seed c.x c.y) of
         n ->
-            if n < 15 then
+            if n < 28 then
+                Empty
+
+            else if n < 34 then
                 Debris
 
-            else if n < 20 then
-                Salvage Fuel
+            else if n < 36 then
+                MineableDebris
 
-            else if n < 25 then
-                Salvage Oxygen
+            else if n < 38 then
+                Ice
 
             else
                 Empty
@@ -689,6 +721,12 @@ blocksMovement : Tile -> Bool
 blocksMovement tile =
     case tile of
         Debris ->
+            True
+
+        MineableDebris ->
+            True
+
+        Ice ->
             True
 
         _ ->
@@ -774,6 +812,8 @@ walkCandidates start station pos visited =
             inCorridorBoxBetween start station n
                 && not (Set.member (key n) visited)
                 && (n == station || not (onStation n))
+                && n /= ringIceCell
+                && n /= ringMineableCell
         )
         (List.map (add pos) cardinalDeltas)
 
@@ -899,7 +939,7 @@ straightLegTiles a b =
             else
                 List.map (\i -> { x = b.x, y = a.y + i * sy }) (List.range 1 (abs (b.y - a.y)))
     in
-    horizontal ++ vertical
+    List.filter (\c -> c /= ringIceCell && c /= ringMineableCell) (horizontal ++ vertical)
 
 
 straightCorridorBetween : Coord -> Coord -> List Coord
@@ -927,48 +967,6 @@ corridorLength seed =
     max 0 (List.length (corridor seed) - 1)
 
 
-scheduledAt : Int -> Int -> Maybe Resource
-scheduledAt length p =
-    if p <= 0 || p >= length then
-        Nothing
-
-    else if maxActions >= 2 then
-        let
-            oxygenTurn =
-                (p - 2) // maxActions + 1
-
-            isFuel =
-                p >= startFuel && modBy fuelPickupAmount (p - startFuel) == 0
-
-            isOxygen =
-                p >= 2 && modBy maxActions (p - 2) == 0 && oxygenTurn >= startOxygen && modBy oxygenPickupAmount (oxygenTurn - startOxygen) == 0
-        in
-        if isFuel then
-            Just Fuel
-
-        else if isOxygen then
-            Just Oxygen
-
-        else
-            Nothing
-
-    else if p >= startOxygen - 1 && modBy oxygenPickupAmount (p - (startOxygen - 1)) == 0 then
-        Just Oxygen
-
-    else if p >= startFuel && modBy fuelPickupAmount (p - startFuel) == 0 then
-        Just Fuel
-
-    else
-        Nothing
-
-
-corridorSalvage : Int -> List ( Int, Resource )
-corridorSalvage length =
-    List.filterMap
-        (\p -> Maybe.map (Tuple.pair p) (scheduledAt length p))
-        (List.range 1 (length - 1))
-
-
 -- MODEL
 
 
@@ -984,6 +982,11 @@ type Tutorial
     | TutorialScanSlot
     | TutorialScanTarget
     | TutorialSubmit
+    | TutorialLaserSlot
+    | TutorialLaserTarget
+    | TutorialSalvagePath
+    | TutorialSalvageLaserSlot
+    | TutorialSalvageTarget
 
 
 type TutorialCue
@@ -992,12 +995,20 @@ type TutorialCue
     | CueFuel
     | CueSubmit
     | CueScan
+    | CueMining
+    | CueScrap
 
 
 type alias TutorialState =
     { step : Tutorial
     , elapsed : Float
     , scanQueued : Bool
+    , laserDone : Bool
+    , salvageDone : Bool
+    , miningCued : Bool
+    , oxygenCued : Bool
+    , fuelCued : Bool
+    , scrapCued : Bool
     , queueShown : Bool
     , oxygenShown : Bool
     , fuelShown : Bool
@@ -1012,6 +1023,12 @@ initialTutorial =
     { step = TutorialPath
     , elapsed = 0
     , scanQueued = False
+    , laserDone = False
+    , salvageDone = False
+    , miningCued = False
+    , oxygenCued = False
+    , fuelCued = False
+    , scrapCued = False
     , queueShown = False
     , oxygenShown = False
     , fuelShown = False
@@ -1029,7 +1046,7 @@ type alias Model =
     , oxygen : Int
     , queue : List Action
     , known : Set ( Int, Int )
-    , collected : Set ( Int, Int )
+    , mined : Dict ( Int, Int ) Int
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , stationHops : Int
@@ -1717,24 +1734,14 @@ oxygenPickupAmount =
     2
 
 
-pickupAmount : Resource -> Int
-pickupAmount resource =
-    case resource of
-        Fuel ->
-            fuelPickupAmount
-
-        Oxygen ->
-            oxygenPickupAmount
-
-
 logCap : Int
 logCap =
     5
 
 
-logPickup : Resource -> Int -> Coord -> List PickupLogEntry -> List PickupLogEntry
-logPickup resource amount target entries =
-    List.take logCap ({ resource = resource, amount = amount, age = 0, target = target } :: entries)
+logPickup : Yield -> Coord -> List PickupLogEntry -> List PickupLogEntry
+logPickup yield target entries =
+    List.take logCap ({ resource = yield, amount = yieldAmount yield, age = 0, target = target } :: entries)
 
 
 logFlyDuration : Float
@@ -1792,6 +1799,16 @@ fuelDialogue =
 scanDialogue : String
 scanDialogue =
     "SCANNING REVEALS NEARBY OBSTACLES AND RESOURCES"
+
+
+miningDialogue : String
+miningDialogue =
+    "MINING WITH THE LASER YIELDS FUEL, OXYGEN AND SCRAP"
+
+
+scrapDialogue : String
+scrapDialogue =
+    "SCRAP IS SPENT AT THE STATION ON FUEL AND UPGRADES"
 
 
 submitDialogue : String
@@ -1909,16 +1926,22 @@ nextCue model =
             else if not state.queueShown && not (List.isEmpty model.queue) then
                 startCue CueQueue { state | queueShown = True } model
 
-            else if pickupPending model (ringOxygenCoord model.seed) && not state.oxygenShown then
-                startCue CueOxygen { state | oxygenShown = True } model
+            else if state.step == TutorialLaserTarget && state.oxygenCued && not state.fuelCued then
+                startCue CueFuel { state | fuelCued = True, fuelShown = True } model
 
-            else if pickupPending model (ringFuelCoord model.seed) && not state.fuelShown then
-                startCue CueFuel { state | fuelShown = True } model
+            else if state.step == TutorialLaserTarget && state.fuelCued then
+                nextCue (setTutorialStep TutorialLaserSlot model)
+
+            else if state.step == TutorialSalvageTarget && state.scrapCued then
+                nextCue (setTutorialStep TutorialSalvageLaserSlot model)
 
             else if state.step == TutorialSubmit && not state.scanQueued && not state.submitShown then
                 startCue CueSubmit { state | submitShown = True } model
 
             else if state.step == TutorialScanSlot && not state.scanShown then
+                { model | tutorial = Just { state | scanShown = True } }
+
+            else if state.step == TutorialLaserSlot && not state.scanShown then
                 { model | tutorial = Just { state | scanShown = True } }
 
             else
@@ -1932,16 +1955,6 @@ startCue cue state model =
         , interactive = False
         , hovered = Nothing
     }
-
-
-pickupPending : Model -> Maybe Coord -> Bool
-pickupPending model maybeCoord =
-    case maybeCoord of
-        Just c ->
-            Set.member (key c) model.collected || List.any (\p -> key p == key c) (queuePositions model)
-
-        Nothing ->
-            False
 
 
 cueText : TutorialCue -> List String
@@ -1962,11 +1975,20 @@ cueText cue =
         CueScan ->
             [ scanDialogue ]
 
+        CueMining ->
+            [ miningDialogue ]
+
+        CueScrap ->
+            [ scrapDialogue ]
+
 
 timedCue : TutorialCue -> Bool
 timedCue cue =
     case cue of
         CueScan ->
+            False
+
+        CueMining ->
             False
 
         _ ->
@@ -1987,7 +2009,7 @@ tutorialAfter msg before after =
                 after
 
             Just state ->
-                if state.cue == Just CueScan then
+                if state.cue == Just CueScan || state.cue == Just CueMining then
                     after
 
                 else
@@ -1999,15 +2021,116 @@ tutorialAfter msg before after =
                             else if List.length after.queue >= actionLimit after then
                                 nextCue (setTutorialStep TutorialSubmit after)
 
-                            else if pickupsQueued after && not state.scanQueued && scanFitsSameRound after then
-                                nextCue (setTutorialStep TutorialScanSlot after)
+                            else if List.isEmpty (tutorialRoute after) then
+                                nextCue (setTutorialStep TutorialLaserSlot after)
+
+                            else
+                                nextCue after
+                        TutorialLaserSlot ->
+                            if laserArmed after then
+                                if state.miningCued then
+                                    setTutorialStep TutorialLaserTarget after
+
+                                else
+                                    { after
+                                        | dialogue = Just { lines = [ miningDialogue ], line = 0, elapsed = 0 }
+                                        , interactive = False
+                                        , hovered = Nothing
+                                        , tutorial =
+                                            Just
+                                                { state
+                                                    | step = TutorialLaserTarget
+                                                    , elapsed = 0
+                                                    , miningCued = True
+                                                    , cue = Just CueMining
+                                                }
+                                    }
+
+                            else
+                                after
+
+                        TutorialLaserTarget ->
+                            if lastQueuedLaser after && queuedIceLasers after > queuedIceLasers before then
+                                let
+                                    hitsQueued =
+                                        queuedIceLasers after
+                                in
+                                if hitsQueued >= tutorialIceHits then
+                                    let
+                                        nextState =
+                                            { after
+                                                | tutorial =
+                                                    Just
+                                                        { state
+                                                            | laserDone = True
+                                                        }
+                                            }
+                                    in
+                                    nextCue (setTutorialStep TutorialSubmit nextState)
+
+                                else if not state.oxygenCued then
+                                    startCue CueOxygen { state | oxygenCued = True, oxygenShown = True, fuelShown = True } after
+
+                                else
+                                    nextCue (setTutorialStep TutorialLaserSlot after)
+
+                            else
+                                after
+
+                        TutorialSalvagePath ->
+                            if state.cue /= Nothing then
+                                after
+
+                            else if List.isEmpty (tutorialRoute after) then
+                                nextCue (setTutorialStep TutorialSalvageLaserSlot after)
 
                             else
                                 nextCue after
 
+                        TutorialSalvageLaserSlot ->
+                            if laserArmed after then
+                                setTutorialStep TutorialSalvageTarget after
+
+                            else
+                                after
+
+                        TutorialSalvageTarget ->
+                            if lastQueuedLaser after && queuedDebrisLasers after > queuedDebrisLasers before then
+                                if queuedDebrisLasers after >= tutorialSalvageHits then
+                                    let
+                                        nextState =
+                                            { after
+                                                | tutorial =
+                                                    Just
+                                                        { state
+                                                            | salvageDone = True
+                                                        }
+                                            }
+                                    in
+                                    nextCue (setTutorialStep TutorialSubmit nextState)
+
+                                else if not state.scrapCued then
+                                    startCue CueScrap { state | scrapCued = True } after
+
+                                else
+                                    nextCue (setTutorialStep TutorialSalvageLaserSlot after)
+
+                            else
+                                after
                         TutorialScanSlot ->
                             if after.armed == Just Scan then
-                                setTutorialStep TutorialScanTarget after
+                                { after
+                                    | dialogue = Just { lines = [ scanDialogue ], line = 0, elapsed = 0 }
+                                    , interactive = False
+                                    , hovered = Nothing
+                                    , tutorial =
+                                        Just
+                                            { state
+                                                | step = TutorialScanTarget
+                                                , elapsed = 0
+                                                , cue = Just CueScan
+                                            }
+                                }
 
                             else
                                 after
@@ -2026,11 +2149,8 @@ tutorialAfter msg before after =
                                                     else
                                                         TutorialPath
                                                 , elapsed = 0
-                                                , cue = Just CueScan
+                                                , cue = Nothing
                                             }
-                                    , dialogue = Just { lines = [ scanDialogue ], line = 0, elapsed = 0 }
-                                    , interactive = False
-                                    , hovered = Nothing
                                 }
 
                             else
@@ -2092,6 +2212,21 @@ tutorialAllows msg model =
                                 TutorialPath ->
                                     tapOnNextPathTile msg model
 
+                                TutorialLaserSlot ->
+                                    isSlotThreeMsg msg
+
+                                TutorialLaserTarget ->
+                                    tapOnLaserTarget msg model
+
+                                TutorialSalvagePath ->
+                                    tapOnNextPathTile msg model
+
+                                TutorialSalvageLaserSlot ->
+                                    isSlotThreeMsg msg
+
+                                TutorialSalvageTarget ->
+                                    tapOnSalvageTarget msg model
+
                                 TutorialScanSlot ->
                                     isSlotOneMsg msg
 
@@ -2150,6 +2285,57 @@ isSlotOneMsg msg =
             False
 
 
+isSlotThreeMsg : Msg -> Bool
+isSlotThreeMsg msg =
+    case msg of
+        AbilitySlot 3 ->
+            True
+
+        KeyAction "3" ->
+            True
+
+        HudAction "3" ->
+            True
+
+        _ ->
+            False
+
+
+laserArmed : Model -> Bool
+laserArmed model =
+    case model.armed of
+        Just (Laser _) ->
+            True
+
+        _ ->
+            False
+
+
+lastQueuedLaser : Model -> Bool
+lastQueuedLaser model =
+    case List.reverse model.queue of
+        Laser _ :: _ ->
+            True
+
+        _ ->
+            False
+
+
+tapOnLaserTarget : Msg -> Model -> Bool
+tapOnLaserTarget msg model =
+    case msg of
+        TapTile pos ->
+            laserArmed model && viewportToWorld model pos == ringIceCell
+
+        _ ->
+            False
+
+
+isKnownMineable : Model -> Coord -> Bool
+isKnownMineable model c =
+    Set.member (key c) model.known && isMineableTile (tileInModelAt model c)
+
+
 tapOnNextPathTile : Msg -> Model -> Bool
 tapOnNextPathTile msg model =
     case msg of
@@ -2187,7 +2373,9 @@ scanTargetFits model c =
            )
 
 
--- Tutorial path: the tiles the player walks through this turn, in order.
+-- Tutorial path: the scripted tile the player clicks first. The starting block
+-- is static, so the script is fixed: move north onto (0,-1), then the Laser
+-- step mines the ice at (-1,-1) three times in the same turn.
 
 
 tutorialNextTile : Model -> Maybe Coord
@@ -2197,126 +2385,100 @@ tutorialNextTile model =
 
 tutorialRoute : Model -> List Coord
 tutorialRoute model =
-    if List.length model.queue >= actionLimit model then
-        []
-
-    else
-        let
-            origin =
-                queueOrigin model
-
-            budget =
-                actionLimit model - List.length model.queue
-
-            visited =
-                Set.fromList (key model.ship :: List.map key (queuePositions model))
-
-            beforeFirstScan =
-                Maybe.map .scanQueued model.tutorial /= Just True
-
-            allowed n =
-                not (blocked model n)
-                    && not (Set.member (key n) visited)
-                    && (not beforeFirstScan || Set.member (key n) model.known)
-
-            pendingPickups =
-                List.filterMap identity [ ringOxygenCoord model.seed, ringFuelCoord model.seed ]
-                    |> List.filter (\c -> not (Set.member (key c) model.collected) && not (Set.member (key c) visited))
-
-            pickupsVisited route =
-                List.length (List.filter (\c -> List.member c route) pendingPickups)
-
-            firstPickupIndex route =
-                List.indexedMap Tuple.pair route
-                    |> List.filter (\( _, c ) -> List.member c pendingPickups)
-                    |> List.head
-                    |> Maybe.map Tuple.first
-                    |> Maybe.withDefault 999
-
-            stationDistance c =
-                abs (c.x - stationCoord.x) + abs (c.y - stationCoord.y)
-
-            routeEnd route =
-                Maybe.withDefault origin (List.reverse route |> List.head)
-
-            rank a b =
-                let
-                    byLength =
-                        compare (List.length b) (List.length a)
-
-                    byStation =
-                        compare (stationDistance (routeEnd a)) (stationDistance (routeEnd b))
-
-                    byPickups =
-                        compare (pickupsVisited b) (pickupsVisited a)
-
-                    byPickupStep =
-                        compare (firstPickupIndex a) (firstPickupIndex b)
-
-                    byPath =
-                        compare (List.map key a) (List.map key b)
-                in
-                if byLength /= EQ then
-                    byLength
-
-                else if byPickups /= EQ then
-                    byPickups
-
-                else if byStation /= EQ then
-                    byStation
-
-                else if byPickupStep /= EQ then
-                    byPickupStep
-
-                else
-                    byPath
-
-            routes =
-                routesFrom budget allowed origin
-        in
-        routes
-            |> List.sortWith rank
-            |> List.head
-            |> Maybe.withDefault []
-
-
--- The guided route fills the remaining action slots: among walkable routes that
--- avoid blocked and already queued tiles, it prefers routes that pass the most
--- pending ring pickups, then ends closest to the station (reaching a pickup
--- earliest breaks ties). Before the first Scan is queued it stays inside the
--- known cluster.
-
-
-routesFrom : Int -> (Coord -> Bool) -> Coord -> List (List Coord)
-routesFrom budget allowed origin =
     let
-        extend depth current path seen =
-            let
-                here =
-                    List.reverse path
+        tutorialStep =
+            Maybe.map .step model.tutorial
 
-                further =
-                    if depth <= 0 then
-                        []
+        queued =
+            List.length model.queue
 
-                    else
-                        List.concatMap
-                            (\d ->
-                                let
-                                    next =
-                                        add current d
-                                in
-                                if allowed next && not (Set.member (key next) seen) then
-                                    extend (depth - 1) next (next :: path) (Set.insert (key next) seen)
+        salvagePath =
+            [ { x = 0, y = 0 }, { x = 0, y = 1 } ]
 
-                                else
-                                    []
-                            )
-                            cardinalDeltas
-            in
-            here :: further
+        salvageTargets =
+            List.drop queued salvagePath
     in
-    extend budget origin [] (Set.singleton (key origin))
+    case tutorialStep of
+        Just TutorialSalvagePath ->
+            if model.ship == { x = 0, y = -1 } && queued < List.length salvagePath then
+                List.take 1 salvageTargets
+
+            else
+                []
+
+        Just TutorialSalvageLaserSlot ->
+            if List.length model.queue >= List.length salvagePath && model.ship == { x = 0, y = 1 } then
+                [ ringMineableCell ]
+
+            else
+                []
+
+        Just TutorialSalvageTarget ->
+            if model.ship == { x = 0, y = 1 } then
+                [ ringMineableCell ]
+
+            else
+                []
+
+        _ ->
+            if List.length model.queue == 0 && model.ship == startCoord then
+                [ { x = 0, y = -1 } ]
+
+            else
+                []
+
+
+-- The ice tile at the start ring takes three hits; the tutorial round has the
+-- player arm the laser and click the ice three times (plus the north move).
+
+
+tutorialIceHits : Int
+tutorialIceHits =
+    3
+
+tutorialSalvageHits : Int
+tutorialSalvageHits =
+    2
+
+tapOnSalvageTarget : Msg -> Model -> Bool
+tapOnSalvageTarget msg model =
+    case msg of
+        TapTile pos ->
+            laserArmed model && viewportToWorld model pos == ringMineableCell
+
+        _ ->
+            False
+
+queuedDebrisLasers : Model -> Int
+queuedDebrisLasers model =
+    List.length
+        (List.filter
+            (\action ->
+                case action of
+                    Laser c ->
+                        c == ringMineableCell
+
+                    _ ->
+                        False
+            )
+            model.queue
+        )
+
+
+queuedIceLasers : Model -> Int
+queuedIceLasers model =
+    List.length
+        (List.filter
+            (\action ->
+                case action of
+                    Laser c ->
+                        c == ringIceCell
+
+                    _ ->
+                        False
+            )
+            model.queue
+        )
 
 
 -- end path helpers
@@ -2331,7 +2493,7 @@ setTutorialStep nextStep model =
                     { t
                         | step = nextStep
                         , elapsed = 0
-                        , scanShown = t.scanShown || nextStep == TutorialScanSlot
+                        , scanShown = t.scanShown || nextStep == TutorialScanSlot || nextStep == TutorialLaserSlot
                     }
                 )
                 model.tutorial
@@ -2367,53 +2529,6 @@ lastQueuedScanOnUnseen model =
             False
 
 
-pickupsQueued : Model -> Bool
-pickupsQueued model =
-    let
-        visited =
-            Set.fromList (List.map key (queuePositions model))
-
-        done c =
-            Set.member (key c) model.collected || Set.member (key c) visited
-    in
-    case ( ringOxygenCoord model.seed, ringFuelCoord model.seed ) of
-        ( Just oxygen, Just fuel ) ->
-            done oxygen && done fuel
-
-        _ ->
-            True
-
-
-scanFitsSameRound : Model -> Bool
-scanFitsSameRound model =
-    let
-        armed =
-            { model | armed = Just Scan }
-    in
-    Dict.keys (reachableCells armed)
-        |> List.any (\( x, y ) -> scanTargetFits armed (unkey ( x, y )))
-
-
-oxygenDone : Model -> Bool
-oxygenDone model =
-    case ringOxygenCoord model.seed of
-        Just oxygen ->
-            Set.member (key oxygen) model.collected
-
-        Nothing ->
-            True
-
-
-fuelDone : Model -> Bool
-fuelDone model =
-    case ringFuelCoord model.seed of
-        Just fuel ->
-            Set.member (key fuel) model.collected
-
-        Nothing ->
-            True
-
-
 tutorialAfterTurn : Model -> Model
 tutorialAfterTurn model =
     case model.tutorial of
@@ -2422,20 +2537,21 @@ tutorialAfterTurn model =
 
         Just state ->
             if state.step == TutorialSubmit then
-                if pickupsLeft model then
-                    { model | interactive = True, tutorial = Just { state | step = TutorialPath, elapsed = 0, cue = Nothing } }
+                let
+                    nextStep =
+                        if state.laserDone && state.salvageDone then
+                            { state | step = TutorialScanSlot, elapsed = 0, cue = Nothing, scanShown = True }
 
-                else
-                    { model | interactive = True, tutorial = Just { state | step = TutorialScanSlot, elapsed = 0, cue = Nothing, scanShown = True } }
+                        else if state.laserDone then
+                            { state | step = TutorialSalvagePath, elapsed = 0, cue = Nothing }
+
+                        else
+                            { state | step = TutorialLaserSlot, elapsed = 0, cue = Nothing }
+                in
+                { model | interactive = True, tutorial = Just nextStep }
 
             else
                 { model | interactive = True }
-
-
-pickupsLeft : Model -> Bool
-pickupsLeft model =
-    List.any (\c -> not (Set.member (key c) model.collected))
-        (List.filterMap identity [ ringOxygenCoord model.seed, ringFuelCoord model.seed ])
 
 
 init : Seed -> Model
@@ -2451,7 +2567,7 @@ init seed =
     , oxygen = startOxygen
     , queue = []
     , known = Set.union (neighbours startCoord) (Set.fromList (key startCoord :: List.map key stationCells))
-    , collected = Set.empty
+    , mined = Dict.empty
     , stationAnchor = stationCoord
     , cleared = Set.empty
     , stationHops = 0
@@ -2528,6 +2644,8 @@ type alias SavedTutorial =
     , submitShown : Bool
     , scanShown : Bool
     , scanQueued : Bool
+    , laserDone : Bool
+    , salvageDone : Bool
     }
 
 
@@ -2541,7 +2659,7 @@ type alias SavedRun =
     , parts : Int
     , upgrades : Upgrades
     , known : Set ( Int, Int )
-    , collected : Set ( Int, Int )
+    , mined : Dict ( Int, Int ) Int
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , stationHops : Int
@@ -2553,7 +2671,7 @@ type alias SavedRun =
 
 saveVersion : Int
 saveVersion =
-    3
+    4
 
 
 seedOnly : Seed -> SavedRun
@@ -2571,7 +2689,7 @@ seedOnly seed =
     , parts = base.parts
     , upgrades = base.upgrades
     , known = base.known
-    , collected = base.collected
+    , mined = base.mined
     , stationAnchor = base.stationAnchor
     , cleared = base.cleared
     , stationHops = base.stationHops
@@ -2590,6 +2708,8 @@ saveTutorial state =
     , submitShown = state.submitShown
     , scanShown = state.scanShown
     , scanQueued = state.scanQueued
+    , laserDone = state.laserDone
+    , salvageDone = state.salvageDone
     }
 
 
@@ -2603,6 +2723,12 @@ restoreTutorial saved =
     , fuelShown = saved.fuelShown
     , submitShown = saved.submitShown
     , scanShown = saved.scanShown
+    , laserDone = saved.laserDone
+    , salvageDone = saved.salvageDone
+    , miningCued = saved.laserDone
+    , oxygenCued = saved.oxygenShown
+    , fuelCued = saved.fuelShown
+    , scrapCued = saved.salvageDone
     , cue = Nothing
     }
 
@@ -2638,7 +2764,7 @@ snapshot model =
                         , parts = model.parts
                         , upgrades = model.upgrades
                         , known = model.known
-                        , collected = model.collected
+                        , mined = model.mined
                         , stationAnchor = model.stationAnchor
                         , cleared = model.cleared
                         , stationHops = model.stationHops
@@ -2670,7 +2796,7 @@ restoreRun saved current =
             , parts = saved.parts
             , upgrades = saved.upgrades
             , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
-            , collected = saved.collected
+            , mined = saved.mined
             , stationAnchor = saved.stationAnchor
             , cleared = saved.cleared
             , stationHops = saved.stationHops
@@ -2728,7 +2854,7 @@ encodeSave saved =
                 , ( "parts", E.int saved.parts )
                 , ( "upgrades", upgradesEncoder saved.upgrades )
                 , ( "known", coordsEncoder saved.known )
-                , ( "collected", coordsEncoder saved.collected )
+                , ( "mined", minedEncoder saved.mined )
                 , ( "stationAnchor", coordEncoder saved.stationAnchor )
                 , ( "cleared", coordsEncoder saved.cleared )
                 , ( "stationHops", E.int saved.stationHops )
@@ -2777,6 +2903,8 @@ tutorialEncoder saved =
                 , ( "submitShown", E.bool t.submitShown )
                 , ( "scanShown", E.bool t.scanShown )
                 , ( "scanQueued", E.bool t.scanQueued )
+                , ( "laserDone", E.bool t.laserDone )
+                , ( "salvageDone", E.bool t.salvageDone )
                 ]
 
 
@@ -2861,9 +2989,9 @@ fullSaveDecoder seed turn =
                                                                             JD.field "known" coordsDecoder
                                                                                 |> JD.andThen
                                                                                     (\known ->
-                                                                                        JD.field "collected" coordsDecoder
+                                                                                        JD.field "mined" minedDecoder
                                                                                             |> JD.andThen
-                                                                                                (\collected ->
+                                                                                                (\mined ->
                                                                                                     JD.field "status" statusDecoder
                                                                                                         |> JD.andThen
                                                                                                             (\status ->
@@ -2891,7 +3019,7 @@ fullSaveDecoder seed turn =
                                                                                                                                                                             , parts = parts
                                                                                                                                                                             , upgrades = upgrades
                                                                                                                                                                             , known = known
-                                                                                                                                                                            , collected = collected
+                                                                                                                                                                            , mined = mined
                                                                                                                                                                             , stationAnchor = stationAnchor
                                                                                                                                                                             , cleared = cleared
                                                                                                                                                                             , stationHops = stationHops
@@ -2921,6 +3049,31 @@ coordDecoder =
     JD.map2 Coord
         (JD.index 0 JD.int)
         (JD.index 1 JD.int)
+
+
+minedEncoder : Dict ( Int, Int ) Int -> E.Value
+minedEncoder mined =
+    mined
+        |> Dict.toList
+        |> List.map (\(( x, y ), hits ) -> E.list E.int [ x, y, hits ])
+        |> E.list identity
+
+
+minedDecoder : JD.Decoder (Dict ( Int, Int ) Int)
+minedDecoder =
+    JD.list (JD.list JD.int)
+        |> JD.map
+            (List.filterMap
+                (\entry ->
+                    case entry of
+                        [ x, y, hits ] ->
+                            Just ( ( x, y ), hits )
+
+                        _ ->
+                            Nothing
+                )
+                >> Dict.fromList
+            )
 
 
 coordsDecoder : JD.Decoder (Set ( Int, Int ))
@@ -3014,6 +3167,21 @@ tutorialStepDecoder =
                     "submit" ->
                         JD.succeed TutorialSubmit
 
+                    "laser-slot" ->
+                        JD.succeed TutorialLaserSlot
+
+                    "laser-target" ->
+                        JD.succeed TutorialLaserTarget
+
+                    "salvage-path" ->
+                        JD.succeed TutorialSalvagePath
+
+                    "salvage-laser-slot" ->
+                        JD.succeed TutorialSalvageLaserSlot
+
+                    "salvage-target" ->
+                        JD.succeed TutorialSalvageTarget
+
                     _ ->
                         JD.fail "unknown tutorial step"
             )
@@ -3040,16 +3208,26 @@ tutorialDecoder =
                                                                     |> JD.andThen
                                                                         (\scanShown ->
                                                                             JD.field "scanQueued" JD.bool
-                                                                                |> JD.map
+                                                                                |> JD.andThen
                                                                                     (\scanQueued ->
-                                                                                        { step = tutorialStep
-                                                                                        , queueShown = queueShown
-                                                                                        , oxygenShown = oxygenShown
-                                                                                        , fuelShown = fuelShown
-                                                                                        , submitShown = submitShown
-                                                                                        , scanShown = scanShown
-                                                                                        , scanQueued = scanQueued
-                                                                                        }
+                                                                                        JD.field "laserDone" JD.bool
+                                                                                            |> JD.andThen
+                                                                                                (\laserDone ->
+                                                                                                    JD.field "salvageDone" JD.bool
+                                                                                                        |> JD.map
+                                                                                                            (\salvageDone ->
+                                                                                                                { step = tutorialStep
+                                                                                                                , queueShown = queueShown
+                                                                                                                , oxygenShown = oxygenShown
+                                                                                                                , fuelShown = fuelShown
+                                                                                                                , submitShown = submitShown
+                                                                                                                , scanShown = scanShown
+                                                                                                                , scanQueued = scanQueued
+                                                                                                                , laserDone = laserDone
+                                                                                                                , salvageDone = salvageDone
+                                                                                                                }
+                                                                                                            )
+                                                                                                )
                                                                                     )
                                                                         )
                                                             )
@@ -3219,7 +3397,7 @@ type Event
     | Stalled Coord
     | Scanned
     | Pinged String String
-    | Salvaged Resource Int
+    | Mined Coord Yield
     | Ticked
 
 
@@ -3244,6 +3422,9 @@ stepWithEvents action model =
         Ping ->
             ( model, [ Pinged (pingStep model.ship model.stationAnchor) (pingSide model.ship model.stationAnchor) ] )
 
+        Laser target ->
+            laserWithEvents target model
+
 
 moveWithEvents : Coord -> Model -> ( Model, List Event )
 moveWithEvents d model =
@@ -3255,11 +3436,7 @@ moveWithEvents d model =
             Maybe.withDefault model.heading (dirOf d)
 
         tile =
-            if Set.member (key target) model.collected then
-                Empty
-
-            else
-                tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed target
+            tileInModelAt model target
 
         moved =
             { model | ship = target, heading = heading, fuel = max 0 (model.fuel - 1), known = Set.insert (key target) model.known, followSuspended = False }
@@ -3271,19 +3448,96 @@ moveWithEvents d model =
         ( { model | heading = heading }, [ Stalled target ] )
 
     else
-        case tile of
-            Salvage Fuel ->
-                ( { moved | fuel = moved.fuel + fuelPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected, log = logPickup Fuel fuelPickupAmount target model.log }
-                , [ Moved model.ship target, Salvaged Fuel fuelPickupAmount ]
-                )
+        ( moved, [ Moved model.ship target ] )
 
-            Salvage Oxygen ->
-                ( { moved | oxygen = model.oxygen + oxygenPickupAmount, parts = model.parts + 1, collected = Set.insert (key target) model.collected, log = logPickup Oxygen oxygenPickupAmount target model.log }
-                , [ Moved model.ship target, Salvaged Oxygen oxygenPickupAmount ]
-                )
 
-            _ ->
-                ( moved, [ Moved model.ship target ] )
+tileInModelAt : Model -> Coord -> Tile
+tileInModelAt model c =
+    tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.corridorIndex model.seed c
+
+
+laserWithEvents : Coord -> Model -> ( Model, List Event )
+laserWithEvents target model =
+    let
+        tile =
+            tileInModelAt model target
+
+        adjacent =
+            abs (target.x - model.ship.x) + abs (target.y - model.ship.y) == 1
+
+        mines =
+            adjacent && isMineableTile tile
+    in
+    if not mines then
+        ( model, [ Mined target YieldNothing ] )
+
+    else
+        let
+            hitIndex =
+                hitsOn model.mined target
+
+            outcome =
+                yieldFor model.seed target hitIndex tile
+
+            mined =
+                Dict.insert (key target) (hitIndex + 1) model.mined
+
+            withYield =
+                case outcome of
+                    YieldPart ->
+                        { model | mined = mined, parts = model.parts + 1, log = logPickup outcome target model.log }
+
+                    YieldOxygen ->
+                        { model | mined = mined, oxygen = model.oxygen + oxygenPickupAmount, log = logPickup outcome target model.log }
+
+                    YieldFuel ->
+                        { model | mined = mined, fuel = model.fuel + fuelPickupAmount, log = logPickup outcome target model.log }
+
+                    YieldNothing ->
+                        { model | mined = mined }
+        in
+        ( withYield, [ Mined target outcome ] )
+
+
+yieldFor : Seed -> Coord -> Int -> Tile -> Yield
+yieldFor seed c hitIndex tile =
+    let
+        roll =
+            modBy 4 (hash seed (c.x * 31 + hitIndex) (c.y * 17 + 7))
+    in
+    case tile of
+        MineableDebris ->
+            -- the tutorial debris tile always yields a part
+            if c == ringMineableCell then
+                YieldPart
+
+            else if modBy 2 roll == 0 then
+                YieldPart
+
+            else
+                YieldNothing
+
+        Ice ->
+            -- the tutorial ice tile is scripted: oxygen, fuel, oxygen
+            if c == ringIceCell then
+                case hitIndex of
+                    0 ->
+                        YieldOxygen
+
+                    1 ->
+                        YieldFuel
+
+                    _ ->
+                        YieldOxygen
+
+            else if modBy 2 roll == 0 then
+                YieldOxygen
+
+            else
+                YieldFuel
+
+        _ ->
+            YieldNothing
 
 
 step : Action -> Model -> Model
@@ -3445,7 +3699,7 @@ type Phase
     | StallPhase Coord
     | ScanPhase
     | PingPhase String String
-    | SalvagePhase Resource Coord
+    | LaserPhase Coord Yield
     | TickPhase
 
 
@@ -3519,8 +3773,8 @@ pingPulseGap =
     110
 
 
-salvageDuration : Float
-salvageDuration =
+laserDuration : Float
+laserDuration =
     300
 
 
@@ -3547,8 +3801,8 @@ phaseDuration phase =
         PingPhase _ _ ->
             pingDuration
 
-        SalvagePhase _ _ ->
-            salvageDuration
+        LaserPhase _ _ ->
+            laserDuration
 
         TickPhase ->
             tickDuration
@@ -3895,13 +4149,8 @@ phasesFor events =
         [] ->
             Nothing
 
-        Moved from to :: rest ->
-            case List.head (List.filter isSalvage rest) of
-                Just (Salvaged resource _) ->
-                    Just ( MovePhase from to, Just (SalvagePhase resource to) )
-
-                _ ->
-                    Just ( MovePhase from to, Nothing )
+        Moved from to :: _ ->
+            Just ( MovePhase from to, Nothing )
 
         Bumped target :: _ ->
             Just ( BumpPhase target, Nothing )
@@ -3915,21 +4164,11 @@ phasesFor events =
         Pinged reading tilt :: _ ->
             Just ( PingPhase reading tilt, Nothing )
 
-        Salvaged _ _ :: _ ->
-            Nothing
+        Mined target outcome :: _ ->
+            Just ( LaserPhase target outcome, Nothing )
 
         Ticked :: _ ->
             Just ( TickPhase, Nothing )
-
-
-isSalvage : Event -> Bool
-isSalvage event =
-    case event of
-        Salvaged _ _ ->
-            True
-
-        _ ->
-            False
 
 
 startTick : Model -> Exec -> Model
@@ -4100,9 +4339,8 @@ unkey pair =
 
 blocked : Model -> Coord -> Bool
 blocked model c =
-    not (Set.member (key c) model.collected)
-        && Set.member (key c) model.known
-        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed c)
+    Set.member (key c) model.known
+        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.corridorIndex model.seed c)
 
 
 previewMove : Coord -> Model -> Model
@@ -4137,6 +4375,9 @@ previewStep action model =
             model
 
         Ping ->
+            model
+
+        Laser _ ->
             model
 
 
@@ -4350,7 +4591,7 @@ clusterSize : Model -> Coord -> Int
 clusterSize model start =
     let
         isObstacle c =
-            blocksMovement (tileAtWithIndexAt stationCoord Set.empty model.corridorIndex model.seed c)
+            blocksMovement (tileAtWithIndexAt stationCoord Set.empty Dict.empty model.corridorIndex model.seed c)
 
         flood frontier seen count =
             case frontier of
@@ -4380,7 +4621,7 @@ clusterSize model start =
 stationBlocked : Model -> Coord -> Bool
 stationBlocked model c =
     Set.member (key c) model.known
-        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.corridorIndex model.seed c)
+        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.corridorIndex model.seed c)
         && clusterSize model c >= 3
 
 
@@ -4565,6 +4806,15 @@ tapTile pos model =
     else if not model.interactive then
         model
 
+    else if laserArmed model then
+        case laserCommit model world (reachableCells model) of
+            Just actions ->
+                List.foldl queueAction model actions
+                    |> disarm
+
+            Nothing ->
+                { model | hovered = Just world }
+
     else if model.hovered == Just world then
         case pathActions model world of
             Just actions ->
@@ -4580,6 +4830,48 @@ tapTile pos model =
 
     else
         { model | hovered = Just world }
+
+
+laserCommit : Model -> Coord -> Parents -> Maybe (List Action)
+laserCommit model target parents =
+    if not (isKnownMineable model target) then
+        Nothing
+
+    else
+        let
+            remaining =
+                actionLimit model - List.length model.queue
+
+            candidates =
+                List.filterMap
+                    (\d ->
+                        let
+                            c =
+                                add target d
+                        in
+                        if Dict.member (key c) parents then
+                            case pathActions model c of
+                                Just actions ->
+                                    Just actions
+
+                                Nothing ->
+                                    Nothing
+
+                        else
+                            Nothing
+                    )
+                    cardinalDeltas
+
+            fits actions =
+                List.length actions + 1 <= remaining
+
+            best =
+                candidates
+                    |> List.filter fits
+                    |> List.sortBy List.length
+                    |> List.head
+        in
+        Maybe.map (\actions -> actions ++ [ Laser target ]) best
 
 
 disarm : Model -> Model
@@ -5029,6 +5321,9 @@ gameCase msg model =
             else if slot == 2 then
                 toggleArmed Ping model
 
+            else if slot == 3 then
+                toggleLaser model
+
             else
                 model
 
@@ -5191,6 +5486,18 @@ toggleArmed ability model =
         { model | armed = Just ability, interactive = True }
 
 
+toggleLaser : Model -> Model
+toggleLaser model =
+    if laserArmed model then
+        { model | armed = Nothing }
+
+    else if List.length model.queue >= actionLimit model then
+        model
+
+    else
+        { model | armed = Just (Laser model.ship), interactive = True }
+
+
 tileSize : Int
 tileSize =
     16
@@ -5231,14 +5538,52 @@ gridSize viewport =
     )
 
 
-resourceName : Resource -> String
-resourceName resource =
-    case resource of
-        Fuel ->
+resourceName : Yield -> String
+resourceName yield =
+    case yield of
+        YieldPart ->
+            "part"
+
+        YieldOxygen ->
+            "oxygen"
+
+        YieldFuel ->
             "fuel"
 
-        Oxygen ->
+        YieldNothing ->
+            "nothing"
+
+
+yieldAmount : Yield -> Int
+yieldAmount yield =
+    case yield of
+        YieldPart ->
+            1
+
+        YieldOxygen ->
+            oxygenPickupAmount
+
+        YieldFuel ->
+            fuelPickupAmount
+
+        YieldNothing ->
+            0
+
+
+yieldTag : Yield -> String
+yieldTag yield =
+    case yield of
+        YieldPart ->
+            "part"
+
+        YieldOxygen ->
             "oxygen"
+
+        YieldFuel ->
+            "fuel"
+
+        YieldNothing ->
+            ""
 
 
 tileCode : Tile -> String
@@ -5250,11 +5595,11 @@ tileCode tile =
         Debris ->
             "2"
 
-        Salvage Fuel ->
-            "3"
+        MineableDebris ->
+            "6"
 
-        Salvage Oxygen ->
-            "4"
+        Ice ->
+            "7"
 
         Station ->
             "5"
@@ -5284,11 +5629,19 @@ cellCode model c =
     else if onStationAt anchor c then
         "5" ++ String.fromInt (stationQuadrant anchor c)
 
-    else if Set.member (key c) model.collected then
-        "1" ++ variant
-
     else
-        tileCode (tileAtWithIndexAt anchor model.cleared model.corridorIndex model.seed c) ++ variant
+        let
+            tile =
+                tileAtWithIndexAt anchor model.cleared model.mined model.corridorIndex model.seed c
+
+            second =
+                if isMineableTile tile then
+                    String.fromInt (remainingCycles model.seed model.mined c)
+
+                else
+                    variant
+        in
+        tileCode tile ++ second
 
 
 stationQuadrant : Coord -> Coord -> Int
@@ -5686,15 +6039,15 @@ drawView model =
                                     , y = shipScreenY
                                     }
 
-                            Just (SalvagePhase resource target) ->
+                            Just (LaserPhase target outcome) ->
                                 let
                                     ( px, py ) =
                                         tileScreen target
                                 in
                                 Just
-                                    { kind = "salvage"
-                                    , resource = resourceName resource
-                                    , amount = pickupAmount resource
+                                    { kind = "laser"
+                                    , resource = yieldTag outcome
+                                    , amount = yieldAmount outcome
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
@@ -5742,13 +6095,11 @@ drawView model =
                 case execInfo of
                     Just exec ->
                         case exec.phase of
-                            Just (SalvagePhase resource _) ->
-                                case resource of
-                                    Fuel ->
-                                        Just FuelFlash
+                            Just (LaserPhase _ YieldFuel) ->
+                                Just FuelFlash
 
-                                    Oxygen ->
-                                        Just OxygenFlash
+                            Just (LaserPhase _ YieldOxygen) ->
+                                Just OxygenFlash
 
                             Just TickPhase ->
                                 Just TickFlash
@@ -5812,6 +6163,9 @@ drawView model =
                     Ping ->
                         ""
 
+                    Laser _ ->
+                        ""
+
             scanMarks : List ( Coord, String, Bool )
             scanMarks =
                 let
@@ -5827,6 +6181,9 @@ drawView model =
                             Ping ->
                                 ( nextModel, ( nextModel.ship, "ping", True ) :: acc )
 
+                            Laser target ->
+                                ( nextModel, ( target, "laser", True ) :: acc )
+
                             _ ->
                                 ( nextModel, acc )
 
@@ -5834,27 +6191,32 @@ drawView model =
                         List.foldl collect ( model, [] ) model.queue
 
                     hoverMark =
-                        if model.armed /= Nothing && model.hovered /= Nothing then
-                            let
-                                target =
-                                    Maybe.withDefault model.ship model.hovered
-                            in
-                            if Dict.member (key target) parents then
-                                [ ( target, markKind, False ) ]
+                        case ( model.armed, model.hovered ) of
+                            ( Just a, Just target ) ->
+                                case a of
+                                    Laser _ ->
+                                        if isKnownMineable model target then
+                                            [ ( target, "laser", False ) ]
 
-                            else
+                                        else
+                                            []
+
+                                    _ ->
+                                        [ ( target, markKind a, False ) ]
+
+                            _ ->
                                 []
 
-                        else
-                            []
-
-                    markKind =
-                        case model.armed of
-                            Just Scan ->
+                    markKind a =
+                        case a of
+                            Scan ->
                                 "scan"
 
-                            Just Ping ->
+                            Ping ->
                                 "ping"
+
+                            Laser _ ->
+                                "laser"
 
                             _ ->
                                 "scan"
@@ -5905,7 +6267,7 @@ drawView model =
             slotEnabled =
                 canAdd
                     && (model.tutorial == Nothing
-                            || (tutorialCueIdle model && (tutorialStepIs TutorialScanSlot model || tutorialStepIs TutorialScanTarget model))
+                            || (tutorialCueIdle model && (tutorialStepIs TutorialLaserSlot model || tutorialStepIs TutorialLaserTarget model || tutorialStepIs TutorialSalvageLaserSlot model || tutorialStepIs TutorialSalvageTarget model || tutorialStepIs TutorialScanSlot model || tutorialStepIs TutorialScanTarget model))
                        )
 
             statusLabel =
@@ -6002,11 +6364,13 @@ drawView model =
                                 , "OXYGEN DRAINS EVERY TURN"
                                 , "FUEL DRAINS EVERY MOVE"
                                 , ""
-                                , "SALVAGE PICKUPS YIELD"
-                                , "SALVAGE PARTS."
+                                , "MINE ICE WITH LASER"
+                                , "FOR OXYGEN OR FUEL."
+                                , "MINE DEBRIS FOR"
+                                , "SCRAP."
                                 , "OXYGEN IS FREE. FUEL"
-                                , "COSTS 3 PARTS."
-                                , "SPEND PARTS ON UPGRADES"
+                                , "COSTS 3 SCRAP."
+                                , "SPEND SCRAP ON UPGRADES"
                                 , "AT THE STATION."
                                 , ""
                                 , "TAP TILES TO BUILD"
@@ -6066,7 +6430,7 @@ drawView model =
                             , title = resultTitle
                             , lines =
                                 [ "TURNS TAKEN " ++ String.fromInt model.turn
-                                , "SALVAGE " ++ String.fromInt model.parts
+                                , "SCRAP " ++ String.fromInt model.parts
                                 ]
                             , turns = model.turn
                             , buttons =
@@ -6089,12 +6453,26 @@ drawView model =
                         else
                             let
                                 eligible =
-                                    if state.step == TutorialPath then
+                                    if state.step == TutorialPath || state.step == TutorialSalvagePath then
                                         case tutorialNextTile model of
                                             Just next ->
                                                 [ worldToViewport model next ]
 
                                             Nothing ->
+                                                []
+
+                                    else if state.step == TutorialLaserTarget && laserArmed model then
+                                        [ worldToViewport model ringIceCell ]
+
+                                    else if state.step == TutorialSalvageTarget && laserArmed model then
+                                        [ worldToViewport model ringMineableCell ]
+
+                                    else if state.step == TutorialSalvageLaserSlot then
+                                        case tutorialRoute model of
+                                            c :: _ ->
+                                                [ worldToViewport model c ]
+
+                                            [] ->
                                                 []
 
                                     else if state.step == TutorialScanTarget && model.armed == Just Scan then
@@ -6280,6 +6658,15 @@ drawView model =
 tutorialStepName : Tutorial -> String
 tutorialStepName tutorialStep =
     case tutorialStep of
+        TutorialSalvagePath ->
+            "salvage-path"
+
+        TutorialSalvageLaserSlot ->
+            "salvage-laser-slot"
+
+        TutorialSalvageTarget ->
+            "salvage-target"
+
         TutorialPath ->
             "path"
 
@@ -6291,6 +6678,12 @@ tutorialStepName tutorialStep =
 
         TutorialSubmit ->
             "submit"
+
+        TutorialLaserSlot ->
+            "laser-slot"
+
+        TutorialLaserTarget ->
+            "laser-target"
 
 
 tutorialCueIdle : Model -> Bool
@@ -6320,9 +6713,15 @@ tutorialCockpit state =
                 Just CueSubmit ->
                     "submit"
 
+                Just CueScrap ->
+                    "scrap"
+
                 Nothing ->
                     if state.step == TutorialScanSlot then
                         "scan"
+
+                    else if state.step == TutorialLaserSlot || state.step == TutorialSalvageLaserSlot then
+                        "laser"
 
                     else if state.step == TutorialSubmit then
                         "submit"
@@ -6333,9 +6732,15 @@ tutorialCockpit state =
                 Just CueScan ->
                     ""
 
+                Just CueMining ->
+                    ""
+
         dim =
             case state.cue of
                 Just CueScan ->
+                    False
+
+                Just CueMining ->
                     False
 
                 Just _ ->
@@ -6346,10 +6751,10 @@ tutorialCockpit state =
     in
     { queue = state.queueShown
     , submit = state.step == TutorialSubmit
-    , abilities = state.scanShown
+    , abilities = state.scanShown || state.step == TutorialLaserSlot || state.step == TutorialLaserTarget || state.step == TutorialSalvageLaserSlot || state.step == TutorialSalvageTarget
     , fuel = state.fuelShown
     , oxygen = state.oxygenShown
-    , stats = state.scanQueued
+    , stats = state.scanQueued || state.scrapCued
     , blink = blinkName
     , blinkOn = modBy 1000 (floor state.elapsed) < 500
     , dim = dim
@@ -6383,7 +6788,11 @@ abilitySlots model canAdd =
       , armed = model.armed == Just Ping
       , enabled = canAdd
       }
-    , { key = "3", ability = "", armed = False, enabled = False }
+    , { key = "3"
+      , ability = "laser"
+      , armed = laserArmed model
+      , enabled = canAdd
+      }
     , { key = "4", ability = "", armed = False, enabled = False }
     ]
 
@@ -6408,6 +6817,9 @@ actionLabel action =
 
         Ping ->
             "Ping"
+
+        Laser _ ->
+            "Laser"
 
 
 main : Program () Model Msg

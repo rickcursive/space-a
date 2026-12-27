@@ -7,7 +7,7 @@ Defines the fog-honest minimap and full map views: which tiles they show, how th
 ## Requirements
 
 ### Requirement: Minimap shows a fog-honest window around the camera
-The minimap SHALL show a fixed 25x25-tile window centred on the camera tile, drawn with the same fog-honest tile codes as the world view: tiles outside the known set SHALL be drawn as unseen space, and known tiles SHALL show their kind (empty, debris, fuel, oxygen, station). It SHALL mark the ship tile with the heading-facing rocket sprite and outline the current view window.
+The minimap SHALL show a fixed 25x25-tile window centred on the camera tile, drawn with the same fog-honest tile codes as the world view: tiles outside the known set SHALL be drawn as unseen space, and known tiles SHALL show their kind (empty, debris, mineable debris, ice, station). It SHALL mark the ship tile with the heading-facing rocket sprite and outline the current view window.
 
 #### Scenario: Unseen tiles are blank on the minimap
 - **WHEN** the minimap is drawn for a new run
@@ -15,7 +15,7 @@ The minimap SHALL show a fixed 25x25-tile window centred on the camera tile, dra
 
 #### Scenario: Known tiles show their kind
 - **WHEN** a tile in the minimap window is in the known set
-- **THEN** the minimap draws it as its kind: empty, debris, fuel, oxygen or station, distinct from unseen space and from each other
+- **THEN** the minimap draws it as its kind: empty, debris, mineable debris, ice or station, distinct from unseen space and from each other
 
 #### Scenario: Ship and view window are marked
 - **WHEN** the minimap is drawn
@@ -32,29 +32,6 @@ The minimap SHALL show a fixed 25x25-tile window centred on the camera tile, dra
 #### Scenario: Station follows fog on the minimap
 - **WHEN** the station glides so that its new footprint is unseen
 - **THEN** the minimap shows no station at the new footprint and none at the old footprint, until the footprint tiles become known
-
-### Requirement: Full map shows all known tiles
-The full map SHALL be drawn over the canvas on demand and SHALL show the bounding box of every known tile, using the same fog-honest tile codes as the world view, the ship's heading-facing rocket marker at its tile and a map panel with a close button. Tiles outside the known set SHALL NOT be drawn as any kind.
-
-#### Scenario: Map shows the explored bounding box
-- **WHEN** the full map is opened
-- **THEN** every known tile appears at its relative world coordinate inside the explored bounding box and no tile outside the known set is drawn as a kind
-
-#### Scenario: Map grows as more tiles become known
-- **WHEN** a scan or a move adds tiles to the known set and the map is reopened
-- **THEN** the bounding box includes the newly known tiles and the map is laid out to fit them
-
-#### Scenario: Collected salvage shows as empty
-- **WHEN** a known salvage tile has been collected
-- **THEN** the map draws it as an empty tile, matching the world view
-
-#### Scenario: Station follows fog on the full map
-- **WHEN** the station glides to a footprint that is not in the known set
-- **THEN** the full map draws no station at the new footprint or the old footprint, and draws the station only on footprint tiles that are known
-
-#### Scenario: Ship is marked on the map
-- **WHEN** the full map is open
-- **THEN** the ship's tile is marked distinctly with the rocket sprite rotated to the ship's heading, distinct from every tile kind
 
 ### Requirement: Minimap clamps the ship marker when the ship is off the window
 When the camera is panned so the ship's tile lies outside the minimap's 25x25-tile window, the minimap SHALL draw the ship marker on the panel edge on the side the ship lies, keeping the ship's coordinate on any axis that is still inside the window. It SHALL NOT hide the ship marker while the world view is drawn.
@@ -154,3 +131,26 @@ While the full map overlay is open, pressing `M` or `Escape` SHALL close it, and
 #### Scenario: New run or screen change closes the map
 - **WHEN** a new run starts or the screen leaves playing while the map is open
 - **THEN** the map is closed
+
+### Requirement: Full map shows all known tiles with mining
+The full map SHALL be drawn over the canvas on demand and SHALL show the bounding box of every known tile, using the same fog-honest tile codes as the world view, the ship's heading-facing rocket marker at its tile and a map panel with a close button. Tiles outside the known set SHALL NOT be drawn as any kind.
+
+#### Scenario: Map shows the explored bounding box
+- **WHEN** the full map is opened
+- **THEN** every known tile appears at its relative world coordinate inside the explored bounding box and no tile outside the known set is drawn as a kind
+
+#### Scenario: Map grows as more tiles become known
+- **WHEN** a scan or a move adds tiles to the known set and the map is reopened
+- **THEN** the bounding box includes the newly known tiles and the map is laid out to fit them
+
+#### Scenario: Mined-out tile shows as empty
+- **WHEN** a known mineable tile has been exhausted by mining
+- **THEN** the map draws it as an empty tile, matching the world view
+
+#### Scenario: Station follows fog on the full map
+- **WHEN** the station glides to a footprint that is not in the known set
+- **THEN** the full map draws no station at the new footprint or the old footprint, and draws the station only on footprint tiles that are known
+
+#### Scenario: Ship is marked on the map
+- **WHEN** the full map is open
+- **THEN** the ship's tile is marked distinctly with the rocket sprite rotated to the ship's heading, distinct from every tile kind
