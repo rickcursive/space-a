@@ -3223,12 +3223,15 @@ navigationTests =
                     , hasBorder { x = 0, y = 0 } "top"
                     , hasBorder { x = 1, y = 0 } "left"
                     )
-        , test "outline skips edges next to known debris" <|
+        , test "outline closes around known debris" <|
             \_ ->
                 let
-                    -- seed 37: (-2,0) is debris outside the starting ring; make it known
+                    -- seed 42: (-2,0) is debris outside the starting ring; make it known
+                    base42 =
+                        init 42
+
                     on =
-                        { base | interactive = True, known = Set.insert ( -2, 0 ) base.known }
+                        { base42 | interactive = True, known = Set.insert ( -2, 0 ) base42.known }
 
                     preview =
                         drawView on
@@ -3242,11 +3245,162 @@ navigationTests =
                             )
                             preview.frame.borders
                 in
-                Expect.equal ( False, False, True )
-                    ( hasBorder { x = -1, y = 0 } "left"
+                Expect.equal [ True, False, False ]
+                    [ hasBorder { x = -2, y = 0 } "left"
                     , hasBorder { x = -2, y = 0 } "right"
-                    , hasBorder { x = 0, y = -maxActions } "top"
+                    , hasBorder { x = -1, y = 0 } "left"
+                    ]
+        , test "outline runs along a whole connected rock cluster and cuts out the tiles behind it" <|
+            \_ ->
+                let
+                    -- seed 2: (-2,-2) and (-1,-2) are a two-tile debris cluster
+                    base2 =
+                        init 2
+
+                    on =
+                        { base2
+                            | interactive = True
+                            , known = Set.fromList [ key { x = -2, y = -2 }, key { x = -1, y = -2 } ]
+                        }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.frame.borders
+                in
+                Expect.equal [ True, False, False ]
+                    [ hasBorder { x = -2, y = -2 } "left"
+                    , hasBorder { x = -2, y = -2 } "right"
+                    , hasBorder { x = -1, y = -2 } "left"
+                    ]
+        , test "outline keeps a mineable tile in range inside" <|
+            \_ ->
+                let
+                    -- seed 42: (1,1) is the ring mineable debris, two moves away
+                    on =
+                        { base | interactive = True }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.frame.borders
+                in
+                Expect.equal False (hasBorder { x = 1, y = 0 } "bottom")
+        , test "outline cuts out a mineable tile out of range" <|
+            \_ ->
+                let
+                    -- seed 42: with only one slot left (1,1) cannot be mined
+                    on =
+                        { base | interactive = True, queue = [ Scan, Scan, Scan ] }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.frame.borders
+                in
+                Expect.equal True (hasBorder { x = 1, y = 0 } "bottom")
+        , test "mineable tiles still block movement and selection behind them" <|
+            \_ ->
+                let
+                    -- seed 42: (1,1) is the ring mineable debris; the tile behind it
+                    -- (2,1) is only reachable by a detour, and (1,1) is never reachable
+                    on =
+                        { base | interactive = True }
+
+                    reach =
+                        Set.fromList (Dict.keys (reachableCells on))
+                in
+                Expect.equal ( False, True )
+                    ( Set.member ( key { x = 1, y = 1 } ) reach
+                    , Set.member ( key { x = 2, y = 1 } ) reach
                     )
+        , test "tapping an adjacent mineable tile queues only Laser" <|
+            \_ ->
+                let
+                    -- seed 42: the ring ice at (-1,-1) is adjacent to the ship at (0,-1)
+                    on =
+                        { base | ship = { x = 0, y = -1 }, interactive = True }
+
+                    tapped =
+                        tapAt on ringIceCell
+                in
+                Expect.equal [ Laser ringIceCell ] tapped.queue
+        , test "tapping a distant mineable tile queues the path plus Laser" <|
+            \_ ->
+                let
+                    -- seed 42: ring mineable debris at (1,1) is one move away
+                    on =
+                        { base | interactive = True }
+
+                    tapped =
+                        tapAt on ringMineableCell
+                in
+                Expect.equal [ East, Laser ringMineableCell ] tapped.queue
+        , test "tapping an out-of-range mineable tile appends nothing" <|
+            \_ ->
+                let
+                    -- seed 37: (-2,-1) is mineable debris; two slots are left and the
+                    -- nearest adjacent tile is two moves away
+                    on =
+                        { base | interactive = True, known = Set.insert ( -2, -1 ) base.known, queue = [ Scan, Scan ] }
+
+                    tapped =
+                        tapAt on { x = -2, y = -1 }
+                in
+                Expect.equal [ Scan, Scan ] tapped.queue
+        , test "queued direct mine Laser is an ordinary queue action" <|
+            \_ ->
+                let
+                    -- seed 42: tapping the adjacent ring ice queues the Laser alone
+                    on =
+                        { base | ship = { x = 0, y = -1 }, interactive = True }
+
+                    tapped =
+                        tapAt on ringIceCell
+
+                    undone =
+                        removeAction tapped
+
+                    submitted =
+                        submit tapped
+                in
+                Expect.equal ( [], 1, Playing )
+                    ( undone.queue, submitted.turn, submitted.status )
+        , test "armed Laser and the tutorial script are unchanged" <|
+            \_ ->
+                let
+                    on =
+                        { base | ship = { x = 0, y = -1 }, interactive = True }
+
+                    armed =
+                        update (AbilitySlot 3) on |> Tuple.first
+
+                    tapped =
+                        tapAt armed ringIceCell
+                in
+                Expect.equal ( Just (Laser { x = 0, y = -1 }), [ Laser ringIceCell ], Nothing )
+                    ( armed.armed, tapped.queue, tapped.armed )
         , test "committed path arrows carry their move direction" <|
             \_ ->
                 let

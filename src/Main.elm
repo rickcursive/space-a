@@ -4824,7 +4824,7 @@ tapTile pos model =
                 model
 
     else
-        case pathActions model world of
+        case laserCommitOrPath model world of
             Just actions ->
                 if model.armed /= Nothing then
                     List.foldl queueAction model (actions ++ List.filterMap identity [ model.armed ])
@@ -4835,6 +4835,14 @@ tapTile pos model =
 
             Nothing ->
                 model
+
+laserCommitOrPath : Model -> Coord -> Maybe (List Action)
+laserCommitOrPath model world =
+    if model.armed == Nothing && isKnownMineable model world then
+        laserCommit model world (reachableCells model)
+
+    else
+        pathActions model world
 
 laserCommit : Model -> Coord -> Parents -> Maybe (List Action)
 laserCommit model target parents =
@@ -6001,12 +6009,49 @@ reachableBorders : Model -> Parents -> List BorderView
 reachableBorders model parents =
     bordersForCells
         model
-        (blocked model)
-        (Set.fromList (Dict.keys parents))
+        (outlineCells model parents)
 
 
-bordersForCells : Model -> (Coord -> Bool) -> Set ( Int, Int ) -> List BorderView
-bordersForCells model skipNeighbour cells =
+outlineCells : Model -> Parents -> Set ( Int, Int )
+outlineCells model parents =
+    let
+        reachable =
+            Set.fromList (Dict.keys parents)
+
+        ring =
+            List.concatMap (\k -> List.map (\d -> key (add (unkey k) d)) cardinalDeltas) (Set.toList reachable)
+                |> Set.fromList
+                |> (\s -> Set.diff s reachable)
+
+        clickable =
+            Set.filter (\k -> isKnownMineable model (unkey k) && laserCommit model (unkey k) parents /= Nothing) ring
+
+        joins k =
+            blocked model (unkey k)
+                && (Set.member k clickable || not (isKnownMineable model (unkey k)))
+
+        seeds =
+            Set.filter joins ring
+
+        flood frontier seen =
+            if Set.isEmpty frontier then
+                seen
+
+            else
+                let
+                    next =
+                        List.concatMap (\k -> List.map (\d -> key (add (unkey k) d)) cardinalDeltas) (Set.toList frontier)
+                            |> Set.fromList
+                            |> Set.filter joins
+                            |> (\s -> Set.diff s seen)
+                in
+                flood next (Set.union seen next)
+    in
+    Set.union reachable (flood seeds seeds)
+
+
+bordersForCells : Model -> Set ( Int, Int ) -> List BorderView
+bordersForCells model cells =
     let
         sides =
             [ ( { x = 0, y = -1 }, "top" )
@@ -6030,7 +6075,7 @@ bordersForCells model skipNeighbour cells =
                         n =
                             add c d
                     in
-                    if Set.member (key n) cells || skipNeighbour n then
+                    if Set.member (key n) cells then
                         Nothing
 
                     else
