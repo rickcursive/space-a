@@ -60,7 +60,7 @@ While Laser is armed, selecting a known mineable tile that is adjacent to a tile
 - **THEN** no path or action is appended and Laser stays armed
 
 ### Requirement: Laser yields from mineable tiles
-A laser hit on a mineable debris tile SHALL have a 50% chance to grant 1 scrap. A laser hit on an ice tile SHALL have a 50% chance to grant 2 oxygen and otherwise a 50% chance to grant 8 fuel. A laser hit on non-mineable debris SHALL grant nothing. The outcome SHALL be deterministic from the world seed, the tile coordinate and the hit index. The two static tutorial tiles are scripted instead: the ring ice at `(-1,-1)` yields oxygen, fuel, oxygen across its three hits and the ring mineable debris at `(1,1)` always yields 1 scrap.
+A laser hit on a mineable debris tile SHALL have a 50% chance to grant 1 scrap. A laser hit on an ice tile SHALL have a 50% chance to grant 2 oxygen and otherwise a 50% chance to grant 8 fuel. A laser hit on non-mineable debris SHALL grant nothing. The outcome SHALL be deterministic from the world seed, the tile coordinate and the hit index. The two static tutorial tiles are scripted: the ring ice yields oxygen, fuel, oxygen and the ring debris always yields 1 scrap.
 
 #### Scenario: Mineable debris yields a part
 - **WHEN** a laser hit on a mineable debris tile rolls its part outcome

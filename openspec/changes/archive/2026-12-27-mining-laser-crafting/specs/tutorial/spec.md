@@ -15,8 +15,8 @@ When the ring mineable tiles are queued and some unseen tile's path plus Scan fi
 
 ## ADDED Requirements
 
-### Requirement: Scripted tutorial flow
-The tutorial SHALL follow a fixed script on the static starting block. Turn 1: the path step highlights `(0,-1)`; after the click the laser slot step blinks ability slot `3`; arming the laser opens the mining dialogue (`MINING WITH THE LASER YIELDS FUEL, OXYGEN AND SCRAP`) once, then the laser target step highlights the ice at `(-1,-1)`; each arm-and-click of the ice queues one `Laser` on it (three hits total). After the first hit the O2 cue and bar, then the fuel cue and bar, play; after the third hit the Submit step opens. Turn 2: the salvage path step highlights `(0,0)` then `(0,1)`; the laser is armed and clicked on the mineable debris at `(1,1)`; after the first debris hit the scrap cue and the scrap counter highlight play, then the second hit fills the queue; after submit the Scan step opens. Turn 3: the Scan slot blinks, arming Scan opens the scan dialogue at once, the target step highlights eligible unseen tiles, and selecting one fills the queue and moves to the Submit step; submitting ends the tutorial.
+### Requirement: Scripted tutorial turn 1 (move and mine ice)
+The tutorial SHALL follow a fixed script on the static starting block. Turn 1: the path step highlights `(0,-1)`; after the click the laser slot step blinks ability slot `3`; arming the laser opens the mining dialogue once, then the laser target step highlights the ice at `(-1,-1)`; each arm-and-click of the ice queues one `Laser` on it (three hits total). After the first hit the O2 cue and bar, then the fuel cue and bar, play; after the third hit the Submit step opens.
 
 #### Scenario: Turn 1 path highlights (0,-1)
 - **WHEN** the tutorial opens after the starting dialogue
@@ -38,16 +38,22 @@ The tutorial SHALL follow a fixed script on the static starting block. Turn 1: t
 - **WHEN** three ice lasers are queued
 - **THEN** the tutorial moves to the Submit step with the queue holding four actions
 
+### Requirement: Scripted tutorial turn 2 (mine scrap debris)
+Turn 2 SHALL follow the fixed script: after the first turn is submitted and finishes, the salvage path step highlights `(0,0)` then `(0,1)`; the laser is armed on the salvage target step and clicked on the mineable debris at `(1,1)`; after the first debris hit the scrap cue and scrap counter highlight play, then the second hit fills the queue and opens the Submit step.
+
 #### Scenario: Turn 2 guides the salvage debris
 - **WHEN** the first turn is submitted and finishes
 - **THEN** the salvage path highlights `(0,0)` then `(0,1)`, the laser is armed on the salvage target step and clicked on the mineable debris at `(1,1)` twice, the scrap cue and scrap counter highlight play after the first hit, and the Submit step opens after the second
+
+### Requirement: Scripted tutorial turn 3 (scan and finish)
+Turn 3 SHALL follow the fixed script: after the second turn is submitted and finishes, the Scan slot blinks; arming Scan opens the scan dialogue at once and the scan target step highlights eligible unseen tiles; selecting one fills the queue and moves to the Submit step, and submitting ends the tutorial.
 
 #### Scenario: Turn 3 scans and ends the tutorial
 - **WHEN** the second turn is submitted and finishes
 - **THEN** the Scan slot blinks, arming Scan opens the scan dialogue and the scan target step, selecting a highlighted tile queues the scan and fills the queue, and submitting ends the tutorial
 
 ### Requirement: Cockpit is revealed step by step with mining
-During the tutorial the cockpit SHALL start empty (only the world is drawn). The queue bar appears after the first valid path tile is clicked; the ability slots appear when the laser slot step starts and stay for the rest of the tutorial; the O2 and fuel bars appear when the O2 cue starts after the first ice laser; the Submit button only when the player has to submit (the Submit cue or the Submit step); the SAL/TURN stats when the scrap counter is first highlighted after the first debris hit; and the full cockpit after the scan is queued.
+During the tutorial the cockpit SHALL start empty (only the world is drawn). The queue bar appears after the first valid path tile is clicked; the ability slots when the laser slot step starts and stay; the O2 and fuel bars when the O2 cue starts after the first ice laser; the Submit button only on the Submit cue or Submit step; the SAL/TURN stats when the scrap counter is first highlighted after the first debris hit; and the full cockpit after the scan is queued.
 
 #### Scenario: Empty cockpit before the first click
 - **WHEN** the tutorial opens after the starting dialogue
@@ -93,7 +99,7 @@ The path step (and the salvage path step) SHALL highlight one tile at a time wit
 - **THEN** the highlighted tile's border alternates between visible and hidden over time
 
 ### Requirement: Tutorial cues blink and explain in the dialogue box with mining
-A tutorial cue SHALL dim the whole screen except the relevant cockpit control, blink that control for 3 seconds, then show its explanation line in the existing dialogue box (dismissed with a click or `Space`), and return to the tutorial view. The cues are: the queue bar (two lines: `AS A SPACE-SHIP COMMANDER YOU HAVE TO PLAN YOUR MOVES AHEAD`, `ONCE READY YOUR SHIP WILL EXECUTE THE PLAN STEP BY STEP`), the O2 bar (`OXYGEN IS A RARE RESOURCE, NEVER RUN OUT OF IT`), the fuel bar (`FUEL IS NECESSARY TO NOT GET STRANDED IN SPACE`), the scrap counter (`SCRAP IS SPENT AT THE STATION ON FUEL AND UPGRADES`) and the Submit button (`COMMANDER YOU ARE READY TO SUBMIT YOUR ORDERS`). The mining dialogue (`MINING WITH THE LASER YIELDS FUEL, OXYGEN AND SCRAP`) SHALL open at once when the laser is first armed, and the scan dialogue (`SCANNING REVEALS NEARBY OBSTACLES AND RESOURCES`) SHALL open at once when Scan is armed.
+A tutorial cue SHALL dim the whole screen except the relevant cockpit control, blink that control for 3 seconds, then show its explanation line in the existing dialogue box (dismissed with a click or `Space`), and return to the tutorial view. The cues are the queue bar, the O2 bar, the fuel bar, the scrap counter and the Submit button.
 
 #### Scenario: First tile click starts the queue cue
 - **WHEN** the player clicks the first highlighted tile
@@ -107,14 +113,6 @@ A tutorial cue SHALL dim the whole screen except the relevant cockpit control, b
 - **WHEN** the first debris laser is queued
 - **THEN** the screen dims around the scrap counter, it blinks for 3 seconds and the scrap dialogue is shown
 
-#### Scenario: Arming the laser starts the mining dialogue
-- **WHEN** the player arms the laser on the laser slot step
-- **THEN** the mining dialogue is shown in the dialogue box at once
-
-#### Scenario: Arming Scan starts the scan dialogue
-- **WHEN** the player arms Scan on the Scan slot step
-- **THEN** the scan dialogue is shown in the dialogue box at once
-
 #### Scenario: Full queue without scan starts the Submit cue
 - **WHEN** the queue reaches N actions and the scan was not queued in this round
 - **THEN** the screen dims around the Submit button, it blinks for 3 seconds and the submit dialogue is shown, after which it is enabled for a click
@@ -122,6 +120,36 @@ A tutorial cue SHALL dim the whole screen except the relevant cockpit control, b
 #### Scenario: Cue input is ignored
 - **WHEN** a cue is blinking or its dialogue is shown and the player clicks a tile, HUD control or key
 - **THEN** nothing changes until the cue finishes
+
+### Requirement: Tutorial cue dialogue texts
+The explanation lines SHALL be: the queue bar `AS A SPACE-SHIP COMMANDER YOU HAVE TO PLAN YOUR MOVES AHEAD` and `ONCE READY YOUR SHIP WILL EXECUTE THE PLAN STEP BY STEP`; the O2 bar `OXYGEN IS A RARE RESOURCE, NEVER RUN OUT OF IT`; the fuel bar `FUEL IS NECESSARY TO NOT GET STRANDED IN SPACE`; the scrap counter `SCRAP IS SPENT AT THE STATION ON FUEL AND UPGRADES`; the Submit button `COMMANDER YOU ARE READY TO SUBMIT YOUR ORDERS`.
+
+#### Scenario: Oxygen cue text
+- **WHEN** the O2 cue dialogue is shown
+- **THEN** its line is `OXYGEN IS A RARE RESOURCE, NEVER RUN OUT OF IT`
+
+#### Scenario: Fuel cue text
+- **WHEN** the fuel cue dialogue is shown
+- **THEN** its line is `FUEL IS NECESSARY TO NOT GET STRANDED IN SPACE`
+
+#### Scenario: Scrap cue text
+- **WHEN** the scrap cue dialogue is shown
+- **THEN** its line is `SCRAP IS SPENT AT THE STATION ON FUEL AND UPGRADES`
+
+#### Scenario: Submit cue text
+- **WHEN** the Submit cue dialogue is shown
+- **THEN** its line is `COMMANDER YOU ARE READY TO SUBMIT YOUR ORDERS`
+
+### Requirement: Ability dialogues open on arming
+Arming the laser for the first time SHALL open the mining dialogue (`MINING WITH THE LASER YIELDS FUEL, OXYGEN AND SCRAP`) in the dialogue box at once, with no 3-second blink. Arming Scan SHALL open the scan dialogue (`SCANNING REVEALS NEARBY OBSTACLES AND RESOURCES`) in the dialogue box at once.
+
+#### Scenario: Arming the laser starts the mining dialogue
+- **WHEN** the player arms the laser on the laser slot step
+- **THEN** the mining dialogue is shown in the dialogue box at once
+
+#### Scenario: Arming Scan starts the scan dialogue
+- **WHEN** the player arms Scan on the Scan slot step
+- **THEN** the scan dialogue is shown in the dialogue box at once
 
 ## REMOVED Requirements
 

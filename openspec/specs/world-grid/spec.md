@@ -29,11 +29,15 @@ Tile content SHALL be derived from the world seed and the tile coordinates only,
 - **THEN** tile kinds at some coordinates differ between the worlds
 
 ### Requirement: Tile kinds
-Each tile SHALL resolve to exactly one kind: empty space, debris, salvage (fuel or oxygen), or the station.
+Each tile SHALL resolve to exactly one kind: empty space, non-mineable debris, mineable debris, ice, or the station. There SHALL be no fuel or oxygen salvage tile kind.
 
 #### Scenario: Tile resolves to a kind
 - **WHEN** a tile is generated for a coordinate
-- **THEN** its kind is one of empty, debris, salvage, or station
+- **THEN** its kind is one of empty, debris, mineable debris, ice, or station
+
+#### Scenario: No salvage tiles exist
+- **WHEN** any tile of any world is resolved
+- **THEN** it is never a fuel or oxygen salvage tile
 
 ### Requirement: Station placement
 The station SHALL occupy a 2x2 footprint of four tiles whose top-left anchor tile starts at a fixed offset of 16 tiles east of the ship's starting position: `(16, 0)`, `(17, 0)`, `(16, 1)` and `(17, 1)` relative to the start. Every footprint tile SHALL resolve to the station kind. The footprint SHALL be identical for every seed until the first undock, after which the anchor may move with the station glide.
@@ -93,58 +97,40 @@ station coordinates only.
 - **THEN** no corridor tile other than its last tile is one of the three
   non-anchor station footprint tiles
 
-### Requirement: Corridor salvage reaches the station at full pace
-Fuel and oxygen salvage SHALL be placed along the corridor so that a ship
-following the corridor at the full action limit per turn reaches the station
-before either resource reaches zero, for any corridor length and starting fuel
-and oxygen amounts, given that each move consumes 1 fuel and each turn consumes
-1 oxygen. Salvage outside the corridor SHALL keep its seeded placement.
+#### Scenario: Blocking mineables are cleared from the corridor
+- **WHEN** a corridor tile would otherwise seed as mineable debris or ice
+- **THEN** it resolves to empty space, so the corridor guarantee still holds for every blocking kind
 
-#### Scenario: Short corridor needs no scheduled salvage
-- **WHEN** the corridor length is short enough to cross with the starting
-  fuel and oxygen at the full action limit per turn
-- **THEN** no scheduled salvage is forced onto the corridor
+### Requirement: Seeded tile distribution
+Non-corridor, non-ring tiles SHALL resolve from the seed and coordinate with this distribution: 70% empty space, 15% non-mineable debris, 5% mineable debris, 5% ice. The distribution SHALL NOT include fuel or oxygen salvage tiles.
 
-#### Scenario: Long corridor is refilled on the way
-- **WHEN** the corridor is longer than the starting fuel and oxygen can cover
-- **THEN** fuel and oxygen salvage are placed on corridor tiles before each
-  resource would reach zero, and following the corridor at full pace collects
-  them in time
+#### Scenario: Distribution holds across the seeded world
+- **WHEN** a large area of a world is generated from its seed
+- **THEN** approximately 70% of tiles are empty, 15% non-mineable debris, 5% mineable debris and 5% ice, with no salvage tiles
 
-#### Scenario: Full-pace corridor crossing reaches the station
-- **WHEN** a ship moves along the corridor at the full action limit per turn
-- **THEN** it reaches the station before fuel or oxygen reaches zero and docks
-  with the station screen shown
+#### Scenario: Seed and coordinate determine the kind
+- **WHEN** the same coordinate is resolved in two worlds with the same seed
+- **THEN** it has the same tile kind in both
 
-#### Scenario: Station tile is never a salvage pickup
-- **WHEN** a scheduled salvage position coincides with any tile of the station
-  footprint
-- **THEN** no salvage is placed there and the corridor crossing still reaches
-  the station
+### Requirement: Starting ring is cleared and stocked with mineables
+The starting ring SHALL be static and identical for every seed: the eight tiles adjacent to the ship's starting tile hold ice at `(-1,-1)` and mineable debris at `(1,1)`, and the other six ring tiles are empty space. No other debris or seeded mineable tile is placed in the ring. The corridor SHALL avoid the two ring mineable tiles so it is never broken by them.
 
-### Requirement: Starting ring is cleared and stocked
-The eight tiles adjacent to the ship's starting tile SHALL contain no debris and no seeded salvage. Exactly two distinct ring tiles SHALL hold salvage: one fuel canister and one oxygen pickup. Their ring positions SHALL be chosen deterministically from the world seed, so the same seed places them identically and different seeds may place them differently. No corridor salvage SHALL be scheduled on a ring tile.
-
-#### Scenario: Ring holds exactly one canister and one oxygen
+#### Scenario: Ring holds one mineable debris and one ice
 - **WHEN** a world is generated for any seed
-- **THEN** among the eight tiles around the starting tile exactly one is fuel salvage and exactly one is oxygen salvage
+- **THEN** among the eight tiles around the starting tile exactly one is mineable debris and exactly one is ice
 
-#### Scenario: Ring has no debris or other tiles
+#### Scenario: Ring positions are fixed
+- **WHEN** a world is generated for any seed
+- **THEN** the ice is at `(-1,-1)` and the mineable debris is at `(1,1)` relative to the start
+
+#### Scenario: Ring has no other tiles
 - **WHEN** a world is generated for any seed
 - **THEN** every other tile in the starting ring is empty space
 
-#### Scenario: Ring salvage is seed-deterministic
-- **WHEN** two worlds are created with the same seed
-- **THEN** the fuel and oxygen ring tiles are at the same coordinates in both worlds
+#### Scenario: Ring tiles are seed-independent
+- **WHEN** two worlds are created with different seeds
+- **THEN** the mineable debris and ice ring tiles are at the same coordinates in both worlds
 
-#### Scenario: Different seeds may move the ring salvage
-- **WHEN** worlds are generated with different seeds
-- **THEN** the fuel and oxygen ring positions may differ between seeds
-
-#### Scenario: Ring salvage does not collide with corridor salvage
-- **WHEN** a corridor salvage pickup is scheduled
-- **THEN** it is never placed on a tile in the starting ring, and the starting ring keeps exactly one fuel and one oxygen pickup
-
-#### Scenario: Ring stays passable
-- **WHEN** a world is generated for any seed
-- **THEN** every starting-ring tile is non-blocking, so the corridor from start to station is never broken by the ring
+#### Scenario: Ring tiles do not collide with corridor tiles
+- **WHEN** a corridor path would pass through a ring mineable tile
+- **THEN** the corridor routes around it so the tile kind stays the ring's mineable placement

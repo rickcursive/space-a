@@ -846,10 +846,6 @@
     ctx.lineWidth = 1;
   }
 
-  function drawSalvageCue(cue) {
-    // reserved: salvage pickups no longer exist
-  }
-
   function drawButton(btn, colors) {
     ctx.fillStyle = btn.enabled ? colors.bg : colors.bgDisabled;
     ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
@@ -930,7 +926,7 @@
     var bh = tall ? 24 : 14;
     var rowGap = 2;
 
-    // Top row: fuel gauge, oxygen gauge, salvage parts, turn counter (relative to block left).
+    // Top row: fuel gauge, oxygen gauge, scrap, turn counter (relative to block left).
     var ck = f.cockpit || { queue: true, submit: true, abilities: true, fuel: true, oxygen: true, stats: true };
     var topW = 0;
     var labelGap = w.width < 240 ? 3 : 4;
@@ -1985,11 +1981,6 @@
       drawMask(flameMasks[heading][flick], flameColors, sx, sy);
     }
     drawMask(shipMasks[heading], shipColors, sx, sy);
-
-    // salvage pickup ghost above the ship (removed with salvage tiles)
-    if (frame.cue && frame.cue.kind === "salvage") {
-      drawSalvageCue(frame.cue);
-    }
 
     // warm/cold ping flash on the ship
     if (frame.cue && frame.cue.kind === "ping") {

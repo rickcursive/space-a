@@ -1899,11 +1899,6 @@ startCue cue state model =
     }
 
 
-iceYield : Model -> Yield
-iceYield model =
-    yieldFor model.seed ringIceCell 0 Ice
-
-
 cueText : TutorialCue -> List String
 cueText cue =
     case cue of
@@ -2283,11 +2278,6 @@ isKnownMineable model c =
     Set.member (key c) model.known && isMineableTile (tileInModelAt model c)
 
 
-ringMineableCoords : Model -> List Coord
-ringMineableCoords model =
-    List.filter (isKnownMineable model) [ ringIceCell, ringMineableCell ]
-
-
 tapOnNextPathTile : Msg -> Model -> Bool
 tapOnNextPathTile msg model =
     case msg of
@@ -2433,38 +2423,6 @@ queuedIceLasers model =
         )
 
 
-routesFrom : Int -> (Coord -> Bool) -> Coord -> List (List Coord)
-routesFrom budget allowed origin =
-    let
-        extend depth current path seen =
-            let
-                here =
-                    List.reverse path
-
-                further =
-                    if depth <= 0 then
-                        []
-
-                    else
-                        List.concatMap
-                            (\d ->
-                                let
-                                    next =
-                                        add current d
-                                in
-                                if allowed next && not (Set.member (key next) seen) then
-                                    extend (depth - 1) next (next :: path) (Set.insert (key next) seen)
-
-                                else
-                                    []
-                            )
-                            cardinalDeltas
-            in
-            here :: further
-    in
-    extend budget origin [] (Set.singleton (key origin))
-
-
 -- end path helpers
 
 
@@ -2511,21 +2469,6 @@ lastQueuedScanOnUnseen model =
 
         _ ->
             False
-
-
-pickupsQueued : Model -> Bool
-pickupsQueued model =
-    True
-
-
-scanFitsSameRound : Model -> Bool
-scanFitsSameRound model =
-    let
-        armed =
-            { model | armed = Just Scan }
-    in
-    Dict.keys (reachableCells armed)
-        |> List.any (\( x, y ) -> scanTargetFits armed (unkey ( x, y )))
 
 
 tutorialAfterTurn : Model -> Model
@@ -3767,11 +3710,6 @@ pingPulse =
 pingPulseGap : Float
 pingPulseGap =
     110
-
-
-salvageDuration : Float
-salvageDuration =
-    300
 
 
 laserDuration : Float

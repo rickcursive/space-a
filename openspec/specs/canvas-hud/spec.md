@@ -277,29 +277,6 @@ During a turn's execution, a move action SHALL animate the ship smoothly from it
 - **WHEN** the move tween completes
 - **THEN** the ship is drawn at the destination tile before the next action's phase begins
 
-### Requirement: Execution feedback cues
-While a turn executes, the canvas SHALL show a visible cue for each outcome. A blocked move nudges the ship toward the debris and springs it back while the debris tile is revealed and flashes. A scan expands a ring over the eight neighbouring tiles. A salvage pickup shows a rising, fading ghost of the collected resource sprite, a floating gain amount in that resource's colour, and a flash on the affected HUD gauge. The world tick flashes the oxygen gauge as oxygen drops. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
-
-#### Scenario: Blocked move shows a bump cue
-- **WHEN** a queued move targets a debris tile
-- **THEN** the ship nudges toward that tile and returns, and the debris tile is shown revealed with a flash
-
-#### Scenario: Scan shows an expanding ring
-- **WHEN** a queued Scan action executes
-- **THEN** a ring expands outward over the eight neighbouring tiles
-
-#### Scenario: Salvage shows a pickup cue
-- **WHEN** a move enters a salvage tile
-- **THEN** a ghost of that resource's sprite rises and fades on the pickup tile, a floating `+8` (fuel) or `+2` (oxygen) appears in the resource's colour, and the matching HUD gauge flashes
-
-#### Scenario: Tick flashes the gauges
-- **WHEN** the world tick phase runs
-- **THEN** the oxygen gauge flashes as oxygen drops and the fuel gauge does not flash
-
-#### Scenario: Cues clear after the turn
-- **WHEN** the turn's execution finishes
-- **THEN** no execution cue remains on screen
-
 ### Requirement: Empty-fuel stall cue
 A move attempted with zero fuel SHALL show a stall cue at the ship: the ship nudges toward the target tile and springs back without revealing it, and a rising `NO FUEL` label appears at the ship.
 
@@ -349,7 +326,7 @@ The game SHALL receive a frame clock from the browser (animation frames) that ad
 - **THEN** it produces the same final state as the timed execution
 
 ### Requirement: Tile kinds are visually distinct
-Each revealed world tile SHALL be drawn so its kind is recognizable from its shape and colour, not only its flat fill.
+Each revealed world tile SHALL be drawn so its kind is recognizable from its shape and colour, not only its flat fill: empty space, non-mineable debris, mineable debris, ice and the station each have a distinct sprite.
 
 #### Scenario: Debris reads as a rock
 - **WHEN** a debris tile is revealed on the canvas
@@ -358,6 +335,10 @@ Each revealed world tile SHALL be drawn so its kind is recognizable from its sha
 #### Scenario: Debris variants vary by position
 - **WHEN** several debris tiles are revealed next to each other
 - **THEN** the rock variant is chosen deterministically from each tile's world coordinate, so neighbouring rocks are not all identical
+
+#### Scenario: Mineable debris and ice are distinct from debris
+- **WHEN** a mineable debris tile and an ice tile are revealed next to a non-mineable debris tile
+- **THEN** each is drawn with its own sprite so the three kinds are distinguishable
 
 ### Requirement: Debris tile rendering
 Debris SHALL be rendered as a jagged rock cluster with a notched silhouette, a dark base, and light/dark tones plus an outline, and SHALL vary between a small number of rock variants chosen from the tile's world coordinate so adjacent debris does not look identical. Debris SHALL NOT be drawn as a plain flat-coloured square that resembles an overlay highlight.
@@ -369,21 +350,6 @@ Debris SHALL be rendered as a jagged rock cluster with a notched silhouette, a d
 #### Scenario: Adjacent debris uses different rock variants
 - **WHEN** several debris tiles are revealed next to each other
 - **THEN** their rock variants differ deterministically from each tile's world coordinate
-
-### Requirement: Salvage tile sprites
-Fuel and oxygen salvage tiles SHALL each be drawn as a pixel-art sprite with a notched silhouette, a dark tile base and shaded tones rather than a flat coloured square: oxygen as a cluster of gas bubbles and fuel as a canister.
-
-#### Scenario: Oxygen reads as a bubble cluster
-- **WHEN** an oxygen salvage tile is revealed on the canvas
-- **THEN** it is drawn as a cluster of gas bubbles in cyan tones on a dark tile base, distinct from a flat fill, from debris and from a path highlight
-
-#### Scenario: Fuel reads as a canister
-- **WHEN** a fuel salvage tile is revealed on the canvas
-- **THEN** it is drawn as a canister in dark green tones on a dark tile base, distinct from a flat fill, from debris, from oxygen and from a path highlight
-
-#### Scenario: Fuel gauge matches the canister colour
-- **WHEN** the HUD draws the fuel gauge
-- **THEN** its filled cells use the same green family as the fuel canister sprite, while the oxygen gauge keeps its cyan
 
 ### Requirement: Path preview is drawn as arrows
 While interactive mode is on, the committed queue path SHALL be drawn as directional arrows on each traversed tile over a faint tile tint, using a bright solid colour, and the hovered extension path SHALL be drawn as directional arrows in a dimmer style. Each arrow SHALL point in the direction the ship moves to enter that tile. Path arrows SHALL NOT use a flat filled square that can be confused with a debris tile. Overlays SHALL stay positioned relative to the camera tile.
@@ -454,7 +420,7 @@ Station footprint tiles SHALL carry a quadrant digit in the compact world tile s
 - **THEN** the four station footprint tiles encode quadrant digits `0`-`3` in footprint order, and their tile kind code is the station kind code
 
 #### Scenario: Non-station tiles keep their variant digit
-- **WHEN** the draw payload is produced for a viewport containing debris and salvage tiles
+- **WHEN** the draw payload is produced for a viewport containing debris, mineable debris and ice tiles
 - **THEN** the tile string length is unchanged and non-station tiles keep their existing variant digits
 
 ### Requirement: Static world tile layer cached across frames
@@ -607,3 +573,41 @@ Each ping flash SHALL draw a square border around the ship whose four edges use 
 #### Scenario: Level station picks the horizontal side
 - **WHEN** `Ping` resolves while the station is equally distant horizontally and vertically
 - **THEN** the left edge (station to the left, or level with the ship) or right edge (station to the right) flashes the next-hotter colour
+
+### Requirement: Mineable tile rendering
+Mineable debris SHALL be drawn as a rock with a distinct mineral marking so it reads as harvestable and differs from non-mineable debris. Ice SHALL be drawn as a crystalline or icy sprite in cool tones on a dark tile base, distinct from debris, from the station and from path highlights. Both SHALL show their remaining cycle count (for example cracks or an intensity change) so an exhausted-looking tile reads differently from a fresh one.
+
+#### Scenario: Mineable debris reads as harvestable
+- **WHEN** a mineable debris tile is revealed on the canvas
+- **THEN** it is drawn as a rock with a distinct marking, different from a non-mineable debris tile
+
+#### Scenario: Ice reads as ice
+- **WHEN** an ice tile is revealed on the canvas
+- **THEN** it is drawn as a cool-toned crystalline sprite on a dark tile base, distinct from debris, mineable debris, the station and any path highlight
+
+#### Scenario: Remaining cycles are visible
+- **WHEN** a mineable tile has been hit and its remaining cycle count is lower than its initial count
+- **THEN** its drawn state differs from a fresh tile of the same kind
+
+### Requirement: Execution feedback cues with mining
+While a turn executes, the canvas SHALL show a visible cue for each outcome: a blocked-move bump, a scan ring, a laser mining spark with a floating yield, and the world-tick oxygen flash. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
+
+#### Scenario: Blocked move shows a bump cue
+- **WHEN** a queued move targets a debris tile
+- **THEN** the ship nudges toward that tile and returns, and the debris tile is shown revealed with a flash
+
+#### Scenario: Scan shows an expanding ring
+- **WHEN** a queued Scan action executes
+- **THEN** a ring expands outward over the eight neighbouring tiles
+
+#### Scenario: Laser hit shows a mining cue
+- **WHEN** a queued Laser action hits a mineable tile
+- **THEN** a laser beam or spark plays on the targeted tile and, when the hit yields, a floating `+1`, `+2` or `+8` appears in the matching colour
+
+#### Scenario: Tick flashes the gauges
+- **WHEN** the world tick phase runs
+- **THEN** the oxygen gauge flashes as oxygen drops and the fuel gauge does not flash
+
+#### Scenario: Cues clear after the turn
+- **WHEN** the turn's execution finishes
+- **THEN** no execution cue remains on screen

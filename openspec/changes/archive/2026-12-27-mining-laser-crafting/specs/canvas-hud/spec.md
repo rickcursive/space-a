@@ -46,7 +46,7 @@ Mineable debris SHALL be drawn as a rock with a distinct mineral marking so it r
 - **THEN** its drawn state differs from a fresh tile of the same kind
 
 ### Requirement: Execution feedback cues with mining
-While a turn executes, the canvas SHALL show a visible cue for each outcome. A blocked move nudges the ship toward the debris and springs it back while the debris tile is revealed and flashes. A scan expands a ring over the eight neighbouring tiles. A laser hit on a mineable tile shows a laser beam or spark on the targeted tile and a floating gain amount in the resource's colour when it yields. The world tick flashes the oxygen gauge as oxygen drops. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
+While a turn executes, the canvas SHALL show a visible cue for each outcome: a blocked-move bump, a scan ring, a laser mining spark with a floating yield, and the world-tick oxygen flash. Cues SHALL last for the duration of their phase and SHALL clear when the turn finishes.
 
 #### Scenario: Blocked move shows a bump cue
 - **WHEN** a queued move targets a debris tile

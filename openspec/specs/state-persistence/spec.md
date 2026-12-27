@@ -19,11 +19,11 @@ The game SHALL persist the active run in browser local storage after each turn h
 
 #### Scenario: Restored world matches the seed
 - **WHEN** a saved run is restored
-- **THEN** world tiles, corridor, the station anchor, cleared footprints and station hop count, and known/collected tiles match the run before the reload
+- **THEN** world tiles, corridor, the station anchor, cleared footprints and station hop count, known and collected tiles, and every mined tile's remaining hit cycles match the run before the reload
 
 #### Scenario: Saved resources and progress are restored
 - **WHEN** a saved run is restored
-- **THEN** ship position and heading, fuel, oxygen, turn counter, salvage parts, upgrades, known and collected tiles, station hop count, status, and the saved screen and tutorial step are the values the run had when saved
+- **THEN** ship position and heading, fuel, oxygen, turn counter, scrap, upgrades, known and collected tiles, station hop count, status, and the saved screen and tutorial step are the values the run had when saved
 
 ### Requirement: Save points
 The game SHALL save only stable run state: not while a turn is executing, not the transient animation or input state, and not during the intro dialogue before the first turn resolves. Mid-turn reloads therefore resume at the previous saved resting state.
