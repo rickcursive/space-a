@@ -2916,14 +2916,14 @@ navigationTests =
             update Submit model |> Tuple.first
     in
     describe "tile navigation"
-        [ test "interactive mode is on from the start and taps the ship tile keep it on" <|
+        [ test "interactive mode is on from the start and tapping the ship tile keeps it on" <|
             \_ ->
                 let
                     tapped =
-                        tapAt (tapAt base startCoord) startCoord
+                        tapAt base startCoord
                 in
-                Expect.equal ( True, True, True ) ( base.interactive, (tapAt base startCoord).interactive, tapped.interactive )
-        , test "first tap previews, second tap appends" <|
+                Expect.equal ( True, True ) ( base.interactive, tapped.interactive )
+        , test "one tap appends the path and leaves the hover unchanged" <|
             \_ ->
                 let
                     on =
@@ -2934,12 +2934,52 @@ navigationTests =
 
                     once =
                         tapAt on target
-
-                    twice =
-                        tapAt once target
                 in
-                Expect.equal ( Just target, [], [ East, East ] )
-                    ( once.hovered, once.queue, twice.queue )
+                Expect.equal ( Nothing, [ East, East ] )
+                    ( once.hovered, once.queue )
+        , test "one tap commits with no prior hover and taps do not move the hover" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, hovered = Just { x = 1, y = 0 } }
+
+                    first =
+                        tapAt on { x = 2, y = 0 }
+
+                    second =
+                        tapAt first { x = 0, y = 1 }
+
+                    direct =
+                        tapAt base { x = 1, y = 0 }
+                in
+                Expect.equal ( [ East ], Just { x = 1, y = 0 }, [ East, East ] )
+                    ( direct.queue, second.hovered, second.queue )
+        , test "a pointer hovering a tile still previews the mouse hover path" <|
+            \_ ->
+                let
+                    hovered =
+                        hoverTile (Just (worldToViewport base { x = 2, y = 0 })) base
+
+                    preview =
+                        drawView hovered
+
+                    armed =
+                        { base | armed = Just Scan, hovered = Just { x = 2, y = 0 } }
+
+                    armedView =
+                        drawView armed
+
+                    targetView =
+                        drawView { base | hovered = Just { x = 2 * maxActions, y = 0 } }
+                in
+                Expect.equal
+                    [ True, True, True, True, True ]
+                    [ List.length preview.frame.hoverPath == 2
+                    , List.length armedView.frame.hoverPath == 2
+                    , List.any (\m -> m.kind == "scan") armedView.frame.marks
+                    , List.isEmpty targetView.frame.hoverPath
+                    , targetView.frame.target == Just (worldToViewport base { x = 2 * maxActions, y = 0 })
+                    ]
         , test "reachable radius shrinks with queue length" <|
             \_ ->
                 let
@@ -3014,7 +3054,7 @@ navigationTests =
                         { x = 2, y = 1 }
 
                     committed =
-                        tapAt (tapAt on target) target
+                        tapAt on target
 
                     submitted =
                         submit committed
@@ -3032,11 +3072,11 @@ navigationTests =
                         { x = 4, y = 0 }
 
                     afterTap =
-                        tapAt (tapAt on target) target
+                        tapAt on target
                 in
                 Expect.equal ( False, maxActions )
                     ( executing afterTap, List.length afterTap.queue )
-        , test "a partial committed path stays queued and hovered" <|
+        , test "a partial committed path stays queued" <|
             \_ ->
                 let
                     on =
@@ -3046,9 +3086,9 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     afterTap =
-                        tapAt (tapAt on target) target
+                        tapAt on target
                 in
-                Expect.equal ( False, 2, Just target )
+                Expect.equal ( False, 2, Nothing )
                     ( executing afterTap, List.length afterTap.queue, afterTap.hovered )
         , test "Submit from the HUD and from the message both start execution" <|
             \_ ->
@@ -3120,7 +3160,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     afterTap =
-                        tapAt (tapAt on target) target
+                        tapAt on target
 
                     undone =
                         removeAction afterTap
@@ -3147,7 +3187,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     afterTap =
-                        tapAt (tapAt on target) target
+                        tapAt on target
 
                     preview =
                         drawView afterTap
@@ -3216,7 +3256,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt on target) target
+                        tapAt on target
 
                     preview =
                         drawView committed
@@ -3269,7 +3309,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt on target) target
+                        tapAt on target
 
                     preview =
                         drawView committed
@@ -3335,7 +3375,7 @@ navigationTests =
                         { base | status = Lost, screen = ScreenResult }
 
                     tapped =
-                        tapAt (tapAt ended startCoord) { x = 2, y = 0 }
+                        tapAt ended { x = 2, y = 0 }
                 in
                 Expect.equal ( True, Nothing ) ( tapped.interactive, tapped.hovered )
         , test "committing a reachable tile appends the path once" <|
@@ -3348,13 +3388,13 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt on target) target
+                        tapAt on target
 
                     again =
                         tapAt committed target
                 in
-                Expect.equal ( Just target, [ East, East ] )
-                    ( again.hovered, committed.queue )
+                Expect.equal ( Nothing, [ East, East ], [ East, East ] )
+                    ( committed.hovered, committed.queue, again.queue )
         , test "committing an unreachable tile queues nothing" <|
             \_ ->
                 let
@@ -3365,10 +3405,10 @@ navigationTests =
                         { x = 2 * maxActions, y = 0 }
 
                     tapped =
-                        tapAt (tapAt on target) target
+                        tapAt on target
                 in
-                Expect.equal ( Just target, [] ) ( tapped.hovered, tapped.queue )
-        , test "empty queue tap on the ship clears the hover and keeps mode on" <|
+                Expect.equal ( Nothing, [] ) ( tapped.hovered, tapped.queue )
+        , test "empty queue tap on the ship keeps the hover and mode" <|
             \_ ->
                 let
                     on =
@@ -3377,7 +3417,7 @@ navigationTests =
                     tapped =
                         tapAt on startCoord
                 in
-                Expect.equal ( True, Nothing ) ( tapped.interactive, tapped.hovered )
+                Expect.equal ( True, Just { x = 1, y = 0 }, [] ) ( tapped.interactive, tapped.hovered, tapped.queue )
         , test "tapping the ship with a queue keeps the queue and mode" <|
             \_ ->
                 let
@@ -3476,7 +3516,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt armed target) target
+                        tapAt armed target
                 in
                 Expect.equal ( [ East, East, Ping ], Nothing )
                     ( committed.queue, committed.armed )
@@ -3490,7 +3530,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt armed target) target
+                        tapAt armed target
 
                     undone =
                         removeAction committed
@@ -3592,9 +3632,9 @@ navigationTests =
                         { x = 2 * maxActions, y = 0 }
 
                     tapped =
-                        tapAt (tapAt armed far) far
+                        tapAt armed far
                 in
-                Expect.equal ( Just Scan, Just far, [] )
+                Expect.equal ( Just Scan, Nothing, [] )
                     ( tapped.armed, tapped.hovered, tapped.queue )
         , test "clicking a distant tile queues path plus scan and disarms" <|
             \_ ->
@@ -3606,7 +3646,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt armed target) target
+                        tapAt armed target
                 in
                 Expect.equal ( [ East, East, Scan ], Nothing, True )
                     ( committed.queue, committed.armed, committed.interactive )
@@ -3631,7 +3671,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt armed target) target
+                        tapAt armed target
 
                     undone =
                         removeAction committed
@@ -3647,7 +3687,7 @@ navigationTests =
                         { x = 2, y = 0 }
 
                     committed =
-                        tapAt (tapAt armed target) target
+                        tapAt armed target
 
                     submitted =
                         submit committed
