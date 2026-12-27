@@ -60,15 +60,15 @@ While Laser is armed, selecting a known mineable tile that is adjacent to a tile
 - **THEN** no path or action is appended and Laser stays armed
 
 ### Requirement: Laser yields from mineable tiles
-A laser hit on a mineable debris tile SHALL have a 50% chance to grant 1 salvage part. A laser hit on an ice tile SHALL have a 50% chance to grant 2 oxygen and otherwise a 50% chance to grant 8 fuel. A laser hit on non-mineable debris SHALL grant nothing. The outcome SHALL be deterministic from the world seed, the tile coordinate and the hit index.
+A laser hit on a mineable debris tile SHALL have a 50% chance to grant 1 scrap. A laser hit on an ice tile SHALL have a 50% chance to grant 2 oxygen and otherwise a 50% chance to grant 8 fuel. A laser hit on non-mineable debris SHALL grant nothing. The outcome SHALL be deterministic from the world seed, the tile coordinate and the hit index. The two static tutorial tiles are scripted instead: the ring ice at `(-1,-1)` yields oxygen, fuel, oxygen across its three hits and the ring mineable debris at `(1,1)` always yields 1 scrap.
 
 #### Scenario: Mineable debris yields a part
 - **WHEN** a laser hit on a mineable debris tile rolls its part outcome
-- **THEN** salvage parts increase by 1 and no fuel or oxygen changes
+- **THEN** scrap increases by 1 and no fuel or oxygen changes
 
 #### Scenario: Mineable debris whiffs
 - **WHEN** a laser hit on a mineable debris tile rolls its empty outcome
-- **THEN** salvage parts, fuel and oxygen are unchanged
+- **THEN** scrap, fuel and oxygen are unchanged
 
 #### Scenario: Ice yields oxygen
 - **WHEN** a laser hit on an ice tile rolls its oxygen outcome
@@ -80,14 +80,22 @@ A laser hit on a mineable debris tile SHALL have a 50% chance to grant 1 salvage
 
 #### Scenario: Non-mineable debris yields nothing
 - **WHEN** a laser hit targets a non-mineable debris tile
-- **THEN** salvage parts, fuel and oxygen are unchanged and the tile remains
+- **THEN** scrap, fuel and oxygen are unchanged and the tile remains
 
 #### Scenario: The same seed and hits give the same yields
 - **WHEN** two runs with the same seed mine the same tile on the same hit indices
 - **THEN** each hit yields the same outcome in both runs
 
+#### Scenario: The tutorial ice is scripted
+- **WHEN** the ring ice at `(-1,-1)` is hit three times
+- **THEN** its yields are 2 oxygen, 8 fuel, 2 oxygen in that order for any seed
+
+#### Scenario: The tutorial debris is scripted
+- **WHEN** the ring mineable debris at `(1,1)` is hit
+- **THEN** it yields 1 scrap on every hit for any seed
+
 ### Requirement: Mineable tiles have finite hit cycles
-Each mineable tile SHALL have an initial hit-cycle count of 1 to 3 derived deterministically from the world seed and the tile coordinate. Every laser hit on a mineable tile, whether it yields or not, SHALL reduce the remaining count by one. When the count reaches zero the tile SHALL become empty space and no longer block movement or be mineable.
+Each mineable tile SHALL have an initial hit-cycle count of 1 to 3 derived deterministically from the world seed and the tile coordinate. The static tutorial ring ice at `(-1,-1)` SHALL have 3 cycles and the ring mineable debris at `(1,1)` SHALL have 2 cycles. Every laser hit on a mineable tile, whether it yields or not, SHALL reduce the remaining count by one. When the count reaches zero the tile SHALL become empty space and no longer block movement or be mineable.
 
 #### Scenario: A whiff still consumes a cycle
 - **WHEN** a laser hit on a mineable tile yields nothing

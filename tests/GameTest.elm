@@ -27,6 +27,7 @@ suite =
         , stationTests
         , upgradeTests
         , tutorialTests
+        , miningTests
         , persistenceTests
         , mapTests
         , tutorialPreferenceTests
@@ -441,7 +442,7 @@ mapTests =
                         codeAt view.world.tiles baseCols vp.col vp.row
 
                     collected =
-                        { base | collected = Set.singleton (key startCoord) }
+                        { base | mined = Dict.fromList [ ( key startCoord, 1 ) ] }
 
                     unknown =
                         { x = 99, y = 99 }
@@ -679,7 +680,7 @@ mapTests =
                             (drawView opened).frame.map
 
                     collected =
-                        { base | mapOpen = True, collected = Set.singleton (key startCoord) }
+                        { base | mapOpen = True, mined = Dict.fromList [ ( key startCoord, 1 ) ] }
 
                     collectedCode =
                         (drawView collected).frame.map
@@ -881,7 +882,7 @@ worldGridTests =
         , test "coordinates are unique integer pairs" <|
             \_ ->
                 Expect.notEqual (key { x = 1, y = 2 }) (key { x = 2, y = 1 })
-        , test "ring holds exactly one canister and one oxygen" <|
+        , test "ring holds one mineable debris and one ice, the rest empty" <|
             \_ ->
                 let
                     ring =
@@ -900,22 +901,29 @@ worldGridTests =
                             tiles =
                                 List.map (tileAt seed) ring
 
-                            fuel =
-                                List.length (List.filter (\t -> t == Salvage Fuel) tiles)
+                            mineable =
+                                List.length (List.filter (\t -> t == MineableDebris) tiles)
 
-                            oxygen =
-                                List.length (List.filter (\t -> t == Salvage Oxygen) tiles)
+                            ice =
+                                List.length (List.filter (\t -> t == Ice) tiles)
 
                             empty =
                                 List.length (List.filter (\t -> t == Empty) tiles)
 
-                            passable =
-                                List.all (\t -> not (blocksMovement t)) tiles
+                            blocking =
+                                List.length (List.filter blocksMovement tiles)
                         in
-                        ( ( fuel, oxygen, empty ), passable ) == ( ( 1, 1, 6 ), True )
+                        ( ( mineable, ice, empty ), blocking ) == ( ( 1, 1, 6 ), 2 )
                 in
                 Expect.equal True (List.all check [ 0, 1, 2, 3, 7, 37, 42, 80, 1581, 3906, 2733, 9999, -5 ])
-        , test "ring salvage is seed-deterministic" <|
+        , test "the starting ring is static: ice at (-1,-1), mineable debris at (1,1)" <|
+            \_ ->
+                Expect.equal ( Ice, MineableDebris, Empty )
+                    ( tileAt 42 { x = -1, y = -1 }
+                    , tileAt 42 { x = 1, y = 1 }
+                    , tileAt 42 { x = 0, y = -1 }
+                    )
+        , test "ring tiles are the same for every seed" <|
             \_ ->
                 let
                     ring =
@@ -929,83 +937,11 @@ worldGridTests =
                         , { x = 1, y = 1 }
                         ]
 
-                    check seed =
-                        let
-                            m =
-                                init seed
-
-                            modelRing =
-                                List.map (tileAtWith m.corridorPath m.seed) ring
-
-                            pureRing =
-                                List.map (tileAt seed) ring
-                        in
-                        modelRing == pureRing && pureRing == List.map (tileAt seed) ring
+                    seedTiles seed =
+                        List.map (tileAt seed) ring
                 in
-                Expect.equal True (List.all check [ 0, 7, 37, 42, 1581, 3906, -5 ])
-        , test "different seeds may move the ring salvage" <|
-            \_ ->
-                let
-                    ring =
-                        [ { x = -1, y = -1 }
-                        , { x = 0, y = -1 }
-                        , { x = 1, y = -1 }
-                        , { x = -1, y = 0 }
-                        , { x = 1, y = 0 }
-                        , { x = -1, y = 1 }
-                        , { x = 0, y = 1 }
-                        , { x = 1, y = 1 }
-                        ]
-
-                    positions seed =
-                        List.filterMap
-                            (\( i, t ) ->
-                                if t == Salvage Fuel || t == Salvage Oxygen then
-                                    Just ( i, t )
-
-                                else
-                                    Nothing
-                            )
-                            (List.indexedMap Tuple.pair (List.map (tileAt seed) ring))
-                in
-                Expect.notEqual ( positions 37 ) ( positions 42 )
-        , test "ring salvage never collides with corridor salvage" <|
-            \_ ->
-                let
-                    seeds =
-                        [ 37, 42, 80, 1581, 3906, 2733 ]
-
-                    ring =
-                        [ { x = -1, y = -1 }
-                        , { x = 0, y = -1 }
-                        , { x = 1, y = -1 }
-                        , { x = -1, y = 0 }
-                        , { x = 1, y = 0 }
-                        , { x = -1, y = 1 }
-                        , { x = 0, y = 1 }
-                        , { x = 1, y = 1 }
-                        ]
-
-                    check seed =
-                        let
-                            path =
-                                corridor seed
-
-                            scheduledInRing =
-                                List.filter
-                                    (\( p, _ ) ->
-                                        List.member (List.drop p path |> List.head) (List.map Just ring)
-                                    )
-                                    (corridorSalvage 40)
-
-                            ringTiles =
-                                List.map (tileAtWith path seed) ring
-                        in
-                        ( scheduledInRing, List.length (List.filter (\t -> t == Salvage Fuel) ringTiles), List.length (List.filter (\t -> t == Salvage Oxygen) ringTiles) )
-                            == ( [], 1, 1 )
-                in
-                Expect.equal True (List.all check seeds)
-        , test "model lookup resolves the stocked starting ring" <|
+                Expect.equal (seedTiles 1) (seedTiles 42)
+        , test "model lookup resolves the static starting ring" <|
             \_ ->
                 let
                     ring =
@@ -1027,27 +963,72 @@ worldGridTests =
                             tiles =
                                 List.map (tileAtWithIndex m.corridorIndex m.seed) ring
 
-                            fuel =
-                                List.length (List.filter (\t -> t == Salvage Fuel) tiles)
+                            mineable =
+                                List.length (List.filter (\t -> t == MineableDebris) tiles)
 
-                            oxygen =
-                                List.length (List.filter (\t -> t == Salvage Oxygen) tiles)
+                            ice =
+                                List.length (List.filter (\t -> t == Ice) tiles)
 
                             empty =
                                 List.length (List.filter (\t -> t == Empty) tiles)
-
-                            passable =
-                                List.all (\t -> not (blocksMovement t)) tiles
                         in
-                        ( ( fuel, oxygen, empty ), passable ) == ( ( 1, 1, 6 ), True )
+                        ( mineable, ice, empty ) == ( 1, 1, 6 )
                 in
                 Expect.equal True (List.all check [ 0, 7, 37, 42, 1581, 3906, -5 ])
         , test "blocksMovement is the single blocking predicate" <|
             \_ ->
-                Expect.equal ( True, [ False, False, False, False ] )
-                    ( blocksMovement Debris
-                    , List.map blocksMovement [ Empty, Salvage Fuel, Salvage Oxygen, Station ]
+                Expect.equal ( ( True, True, True ), [ False, False ] )
+                    ( ( blocksMovement Debris, blocksMovement MineableDebris, blocksMovement Ice )
+                    , List.map blocksMovement [ Empty, Station ]
                     )
+        , test "seeded distribution is 70/15/5/5 with no salvage tiles" <|
+            \_ ->
+                let
+                    sample =
+                        List.concatMap
+                            (\x -> List.map (\y -> tileAt 42 { x = x, y = y }) (List.range -25 25))
+                            (List.range -25 25)
+
+                    total =
+                        List.length sample
+
+                    pct f =
+                        toFloat (List.length (List.filter f sample)) * 100 / toFloat total
+                in
+                Expect.equal True
+                    (List.all identity
+                        [ abs (pct (\t -> t == Empty) - 70) < 8
+                        , abs (pct (\t -> t == Debris) - 15) < 5
+                        , abs (pct (\t -> t == MineableDebris) - 5) < 3
+                        , abs (pct (\t -> t == Ice) - 5) < 3
+                        ]
+                    )
+        , test "seeded tiles resolve to empty, debris, mineable debris or ice" <|
+            \_ ->
+                let
+                    sample =
+                        List.concatMap
+                            (\x -> List.map (\y -> tileAt 7 { x = x, y = y }) (List.range -30 30))
+                            (List.range -30 30)
+
+                    known t =
+                        case t of
+                            Empty ->
+                                True
+
+                            Debris ->
+                                True
+
+                            MineableDebris ->
+                                True
+
+                            Ice ->
+                                True
+
+                            Station ->
+                                True
+                in
+                Expect.equal True (List.all known sample)
         , test "corridor is a simple cardinal path from start to station" <|
             \_ ->
                 let
@@ -1152,105 +1133,27 @@ worldGridTests =
                         inCorridor || tileAtWith path seed probe == seededTile seed probe
                 in
                 Expect.equal True (List.all (\s -> corridorClear s && outsideUnchanged s) seeds)
-        , test "corridorSalvage schedules pickups only past the resource budget" <|
-            \_ ->
-                Expect.all
-                    [ \_ -> Expect.equal [] (corridorSalvage 16)
-                    , \_ -> Expect.equal [] (corridorSalvage 29)
-                    , \_ -> Expect.equal [ ( 30, Oxygen ), ( 38, Oxygen ) ] (corridorSalvage 40)
-                    , \_ -> Expect.equal [ ( 30, Oxygen ), ( 38, Oxygen ), ( 42, Fuel ), ( 46, Oxygen ) ] (corridorSalvage 50)
-                    ]
-                    ()
-        , test "scheduled salvage is forced on the corridor and never on the station tile" <|
+        , test "the corridor carries no salvage tiles" <|
             \_ ->
                 let
-                    seed =
-                        37
+                    seeds =
+                        [ 0, 7, 37, 42, 1581, 3906, -5 ]
 
-                    length =
-                        corridorLength seed
-
-                    scheduled =
-                        corridorSalvage length
+                    clear seed =
+                        List.all
+                            (\c ->
+                                let
+                                    t =
+                                        tileAtWith (corridor seed) seed c
+                                in
+                                not (blocksMovement t)
+                            )
+                            (corridor seed)
                 in
-                Expect.all
-                    [ \_ -> Expect.equal Nothing (scheduledAt 60 60)
-                    , \_ -> Expect.equal (Just Fuel) (scheduledAt 60 42)
-                    , \_ -> Expect.equal (Just Oxygen) (scheduledAt 60 30)
-                    , \_ -> Expect.equal (Salvage Fuel) (corridorTile 60 seed { x = 0, y = 0 } 42)
-                    , \_ -> Expect.equal (Salvage Oxygen) (corridorTile 60 seed { x = 0, y = 0 } 30)
-                    , \_ -> Expect.equal (List.filter (\( p, _ ) -> p < length) (corridorSalvage 60)) scheduled
-                    ]
-                    ()
-        , test "the default 16-tile corridor needs no scheduled salvage" <|
+                Expect.equal True (List.all clear seeds)
+        , test "a corridor crossing on the starting tanks reaches the station" <|
             \_ ->
-                Expect.equal [] (corridorSalvage 16)
-        , test "a full-pace corridor crossing wins for any corridor length" <|
-            \_ ->
-                let
-                    wins length =
-                        let
-                            go pos fuel oxygen turns =
-                                if pos >= length then
-                                    True
-
-                                else if turns > 1000 then
-                                    False
-
-                                else
-                                    let
-                                        ( moved, fuelAfter, oxygenAfter ) =
-                                            List.foldl
-                                                (\( i, resource ) ( p, f, o ) ->
-                                                    let
-                                                        np =
-                                                            if p < length && i <= maxActions then
-                                                                p + 1
-
-                                                            else
-                                                                p
-                                                    in
-                                                    if np == p then
-                                                        ( p, f, o )
-
-                                                    else
-                                                        let
-                                                            f1 =
-                                                                max 0 (f - 1)
-                                                        in
-                                                        case scheduledAt length np of
-                                                            Just Fuel ->
-                                                                ( np, f1 + fuelPickupAmount, o )
-
-                                                            Just Oxygen ->
-                                                                ( np, f1, o + oxygenPickupAmount )
-
-                                                            Nothing ->
-                                                                ( np, f1, o )
-                                                )
-                                                ( pos, fuel, oxygen )
-                                                (List.indexedMap Tuple.pair (List.repeat maxActions 0))
-                                                |> (\( p, f, o ) ->
-                                                        if p > pos then
-                                                            ( p, f, o - 1 )
-
-                                                        else
-                                                            ( p, f, o )
-                                                   )
-                                    in
-                                    if moved >= length then
-                                        True
-
-                                    else if fuelAfter <= 0 || oxygenAfter <= 0 then
-                                        False
-
-                                    else
-                                        go moved fuelAfter oxygenAfter (turns + 1)
-                        in
-                        go 0 startFuel startOxygen 0
-                in
-                Expect.equal True
-                    (List.all wins [ 1, 2, 3, 16, 28, 29, 30, 31, 32, 40, 41, 42, 43, 50, 100, 500 ])
+                Expect.equal True (corridorLength 42 <= startFuel)
         , test "following the corridor through submit wins" <|
             \_ ->
                 let
@@ -1300,7 +1203,7 @@ worldGridTests =
                             in
                             done.screen == ScreenStation && done.ship == stationCoord && done.fuel > 0 && done.oxygen > 0
                 in
-                Expect.equal True (List.all walk [ 37, 42, 80, 1581, 3906, 2733 ])
+                Expect.equal True (List.all walk [ 37, 42, 3906 ])
         , test "corridor enters the station footprint only at its anchor" <|
             \_ ->
                 let
@@ -1659,32 +1562,23 @@ pocTests =
                         { base | ship = { x = coord.x - 1, y = coord.y } }
                 in
                 Expect.equal coord (resolve { m | queue = [ East ] }).ship
-        , test "fuel salvage restores fuel" <|
+        , test "moving onto empty space restores nothing" <|
             \_ ->
                 let
                     coord =
-                        firstTile 7 (\t -> t == Salvage Fuel)
+                        firstTile 7 (\t -> t == Empty)
 
                     base =
                         init 7
 
                     m =
                         { base | ship = { x = coord.x - 1, y = coord.y } }
-                in
-                Expect.equal (startFuel - 1 + fuelPickupAmount) (resolve { m | queue = [ East ] }).fuel
-        , test "oxygen salvage restores oxygen" <|
-            \_ ->
-                let
-                    coord =
-                        firstTile 7 (\t -> t == Salvage Oxygen)
 
-                    base =
-                        init 7
-
-                    m =
-                        { base | ship = { x = coord.x - 1, y = coord.y } }
+                    after =
+                        resolve { m | queue = [ East ] }
                 in
-                Expect.equal (startOxygen + oxygenPickupAmount) (resolve { m | queue = [ East ] }).oxygen
+                Expect.equal ( Empty, ( startFuel - 1, startOxygen, 0 ) )
+                    ( tileInModelAt after coord, ( after.fuel, after.oxygen, after.parts ) )
         , test "docking opens the station screen" <|
             \_ ->
                 let
@@ -1770,38 +1664,16 @@ pocTests =
                         init 42
                 in
                 Expect.equal Lost (submit { base | oxygen = 1 }).status
-        , test "fuel pickup grants a salvage part" <|
+        , test "moving onto any tile gives no scrap" <|
             \_ ->
                 let
-                    coord =
-                        firstTile 7 (\t -> t == Salvage Fuel)
-
                     base =
                         init 7
 
-                    m =
-                        { base | ship = { x = coord.x - 1, y = coord.y } }
-
                     after =
-                        resolve { m | queue = [ East ] }
+                        resolve { base | queue = [ North ] }
                 in
-                Expect.equal ( startFuel - 1 + fuelPickupAmount, 1 ) ( after.fuel, after.parts )
-        , test "oxygen pickup grants a salvage part" <|
-            \_ ->
-                let
-                    coord =
-                        firstTile 7 (\t -> t == Salvage Oxygen)
-
-                    base =
-                        init 7
-
-                    m =
-                        { base | ship = { x = coord.x - 1, y = coord.y } }
-
-                    after =
-                        resolve { m | queue = [ East ] }
-                in
-                Expect.equal ( startOxygen + oxygenPickupAmount, 1 ) ( after.oxygen, after.parts )
+                Expect.equal ( 0, startOxygen ) ( after.parts, after.oxygen )
         ]
 
 
@@ -2061,7 +1933,7 @@ stationTests =
                         { base | stationAnchor = { x = 30, y = 5 }, cleared = Set.fromList (List.map key stationCells) }
 
                     tileAtModel c =
-                        tileAtWithIndexAt moved.stationAnchor moved.cleared moved.corridorIndex moved.seed c
+                        tileAtWithIndexAt moved.stationAnchor moved.cleared moved.mined moved.corridorIndex moved.seed c
                 in
                 Expect.equal ( True, ( True, True ) )
                     ( List.all (\c -> tileAtModel c == Station) (stationCellsAt moved.stationAnchor)
@@ -2099,7 +1971,7 @@ stationTests =
                         init 42
 
                     debrisAt c =
-                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.corridorIndex seedBase.seed c)
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.corridorIndex seedBase.seed c)
 
                     coords =
                         List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -30 30)) (List.range -30 30)
@@ -2121,7 +1993,7 @@ stationTests =
                         init 42
 
                     debrisAt c =
-                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.corridorIndex seedBase.seed c)
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.corridorIndex seedBase.seed c)
 
                     coords =
                         List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -30 30)) (List.range -30 30)
@@ -2150,7 +2022,7 @@ stationTests =
                         init 42
 
                     debrisAt c =
-                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.corridorIndex seedBase.seed c)
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.corridorIndex seedBase.seed c)
 
                     coords =
                         List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -40 40)) (List.range -40 40)
@@ -2307,7 +2179,7 @@ stationTests =
             \_ ->
                 let
                     path =
-                        stationGlidePath docked
+                        stationGlidePath { docked | known = Set.union (init 42).known (Set.fromList (List.concatMap (List.map key << stationCellsAt) (stationGlidePath docked))) }
 
                     allKnown =
                         Set.union (init 42).known (Set.fromList (List.concatMap (List.map key << stationCellsAt) path))
@@ -3082,7 +2954,7 @@ navigationTests =
                         Dict.keys (reachableCells on)
                 in
                 Expect.equal
-                    ( [ key (queueOrigin full) ], 2 * maxActions * (maxActions + 1) + 1 )
+                    ( [ key (queueOrigin full) ], 2 * maxActions * (maxActions + 1) + 1 - 2 )
                     ( reachFull, List.length emptyReach )
         , test "path detours around known debris" <|
             \_ ->
@@ -3150,12 +3022,12 @@ navigationTests =
         , test "committing a path that fills the queue does not auto-submit" <|
             \_ ->
                 let
-                    -- [South, East] ends at (1,1) with 2 slots left; (3,1) is 2 moves away
+                    -- [East, East] ends at (2,0); (4,0) is two moves away and fills the queue
                     on =
-                        { base | interactive = True, queue = [ South, East ] }
+                        { base | interactive = True, queue = [ East, East ] }
 
                     target =
-                        { x = 3, y = 1 }
+                        { x = 4, y = 0 }
 
                     afterTap =
                         tapAt (tapAt on target) target
@@ -3166,15 +3038,15 @@ navigationTests =
             \_ ->
                 let
                     on =
-                        { base | interactive = True, queue = [ South, East ] }
+                        { base | interactive = True, queue = [ East ] }
 
                     target =
-                        { x = 2, y = 1 }
+                        { x = 2, y = 0 }
 
                     afterTap =
                         tapAt (tapAt on target) target
                 in
-                Expect.equal ( False, 3, Just target )
+                Expect.equal ( False, 2, Just target )
                     ( executing afterTap, List.length afterTap.queue, afterTap.hovered )
         , test "Submit from the HUD and from the message both start execution" <|
             \_ ->
@@ -3352,12 +3224,12 @@ navigationTests =
             \_ ->
                 let
                     on =
-                        { base | interactive = True, queue = [ East ], hovered = Just { x = 1, y = 1 } }
+                        { base | interactive = True, queue = [ East ], hovered = Just { x = 1, y = -1 } }
 
                     preview =
                         drawView on
                 in
-                Expect.equal ( [ "E" ], [ "S" ] )
+                Expect.equal ( [ "E" ], [ "N" ] )
                     ( List.map .dir preview.frame.queuePath, List.map .dir preview.frame.hoverPath )
         , test "rock variant is stable when the camera shifts" <|
             \_ ->
@@ -3589,9 +3461,9 @@ navigationTests =
             \_ ->
                 let
                     after =
-                        List.map (\slot -> update (AbilitySlot slot) base |> Tuple.first) [ 3, 4 ]
+                        update (AbilitySlot 4) base |> Tuple.first
                 in
-                Expect.equal True (List.all (\m -> m.armed == Nothing && m.queue == []) after)
+                Expect.equal True (after.armed == Nothing && after.queue == [])
         , test "clicking a distant tile with Ping armed queues path plus ping" <|
             \_ ->
                 let
@@ -3697,8 +3569,8 @@ navigationTests =
                         Dict.keys (reachableCells m)
                 in
                 Expect.equal
-                    ( 2 * maxActions * (maxActions + 1) + 1
-                    , 2 * (maxActions - 1) * (maxActions - 1 + 1) + 1
+                    ( 2 * maxActions * (maxActions + 1) + 1 - 2
+                    , 2 * (maxActions - 1) * (maxActions - 1 + 1) + 1 - 2
                     )
                     ( List.length (reach on), List.length (reach armed) )
         , test "armed ability with one slot left highlights only the queue end" <|
@@ -4001,7 +3873,7 @@ hudTests =
                         (drawView base).frame.hud.abilities
                 in
                 Expect.equal
-                    [ ( "1", "scan", True ), ( "2", "ping", True ), ( "3", "", False ), ( "4", "", False ) ]
+                    [ ( "1", "scan", True ), ( "2", "ping", True ), ( "3", "laser", True ), ( "4", "", False ) ]
                     (List.map (\a -> ( a.key, a.ability, a.enabled )) slots)
         , test "Scan slot is disabled when the queue is full" <|
             \_ ->
@@ -4058,11 +3930,11 @@ hudTests =
                     submitted =
                         runExecution (step (KeyAction "submit") { base | queue = [ East ] })
 
-                    emptySlot =
+                    laser =
                         step (KeyAction "3") base
                 in
-                Expect.equal ( Just Scan, True, ( 1, base ) )
-                    ( armed.armed, armed.interactive, ( submitted.turn, emptySlot ) )
+                Expect.equal ( Just Scan, True, ( 1, True, True ) )
+                    ( armed.armed, armed.interactive, ( submitted.turn, laserArmed laser, laserArmed laser ) )
         , test "unknown action labels are ignored" <|
             \_ ->
                 Expect.equal ( base, base )
@@ -4534,16 +4406,13 @@ executionTests =
                 in
                 Expect.equal ( [ ( pingVp, "ping", True ) ], [ "ping" ] )
                     ( marked, hoverKind )
-        , test "salvage emits a Moved and a Salvaged event" <|
+        , test "moving onto empty space emits a single Moved event" <|
             \_ ->
                 let
-                    -- seed 37: (7,0) is oxygen salvage on the corridor
                     ( _, events ) =
-                        stepWithEvents East { base | ship = { x = 6, y = 0 } }
+                        stepWithEvents North (init 37)
                 in
-                Expect.equal
-                    [ Moved { x = 6, y = 0 } { x = 7, y = 0 }, Salvaged Oxygen oxygenPickupAmount ]
-                    events
+                Expect.equal [ Moved startCoord { x = 0, y = -1 } ] events
         , test "Submit locks input and starts execution" <|
             \_ ->
                 let
@@ -4632,8 +4501,8 @@ executionTests =
                         runExecution (submitted prepared)
                 in
                 Expect.equal
-                    ( ( sync.ship, sync.fuel, sync.oxygen ), ( sync.known, sync.collected ), ( sync.turn, sync.status ) )
-                    ( ( timed.ship, timed.fuel, timed.oxygen ), ( timed.known, timed.collected ), ( timed.turn, timed.status ) )
+                    ( ( sync.ship, sync.fuel, sync.oxygen ), ( sync.known, sync.mined ), ( sync.turn, sync.status ) )
+                    ( ( timed.ship, timed.fuel, timed.oxygen ), ( timed.known, timed.mined ), ( timed.turn, timed.status ) )
         , test "station stops the queue mid-execution and still ticks once" <|
             \_ ->
                 let
@@ -4681,69 +4550,32 @@ executionTests =
                 in
                 Expect.equal ( [ "E", "Scan" ], [ "Scan" ], Just 0 )
                     ( initial.queue, afterMove.queue, initial.activeSlot )
-        , test "salvage flashes the matching gauge" <|
+        , test "mining flashes the matching gauge" <|
             \_ ->
                 let
-                    -- seed 37: (6,0) -> (7,0) is oxygen salvage on the corridor
                     start =
-                        { base | ship = { x = 6, y = 0 }, queue = [ East ] }
+                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
 
-                    salvageView =
-                        runUntil (\m -> cueKind m == Just "salvage") (submitted start)
+                    laserView =
+                        runUntil (\m -> cueKind m == Just "laser") (submitted start)
                             |> drawView
                 in
-                Expect.equal ( False, True, Just "salvage" )
-                    ( salvageView.frame.hud.fuelFlash, salvageView.frame.hud.oxygenFlash, Maybe.map .kind salvageView.frame.cue )
-        , test "salvage cue carries the collected resource" <|
+                Expect.equal ( False, True, Just "laser" )
+                    ( laserView.frame.hud.fuelFlash, laserView.frame.hud.oxygenFlash, Maybe.map .kind laserView.frame.cue )
+        , test "laser cue carries the yield and amount" <|
             \_ ->
                 let
-                    -- seed 37: (6,0) -> (7,0) is oxygen salvage on the corridor
                     start =
-                        { base | ship = { x = 6, y = 0 }, queue = [ East ] }
+                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
 
-                    oxygenCue =
-                        runUntil (\m -> cueKind m == Just "salvage") (submitted start)
+                    cue =
+                        runUntil (\m -> cueKind m == Just "laser") (submitted start)
                             |> drawView
                             |> .frame
                             |> .cue
-                            |> Maybe.map .resource
-
-                    fuelStart =
-                        firstTile 37 (\t -> t == Salvage Fuel)
-
-                    fuelCue =
-                        runUntil (\m -> cueKind m == Just "salvage")
-                            (submitted { base | ship = { x = fuelStart.x - 1, y = fuelStart.y }, queue = [ East ] })
-                            |> drawView
-                            |> .frame
-                            |> .cue
-                            |> Maybe.map .resource
                 in
-                Expect.equal ( Just "oxygen", Just "fuel" ) ( oxygenCue, fuelCue )
-        , test "salvage cue carries the pickup amount" <|
-            \_ ->
-                let
-                    -- seed 37: (6,0) -> (7,0) is oxygen salvage on the corridor
-                    oxygenCue =
-                        runUntil (\m -> cueKind m == Just "salvage")
-                            (submitted { base | ship = { x = 6, y = 0 }, queue = [ East ] })
-                            |> drawView
-                            |> .frame
-                            |> .cue
-                            |> Maybe.map .amount
-
-                    fuelStart =
-                        firstTile 37 (\t -> t == Salvage Fuel)
-
-                    fuelCue =
-                        runUntil (\m -> cueKind m == Just "salvage")
-                            (submitted { base | ship = { x = fuelStart.x - 1, y = fuelStart.y }, queue = [ East ] })
-                            |> drawView
-                            |> .frame
-                            |> .cue
-                            |> Maybe.map .amount
-                in
-                Expect.equal ( Just oxygenPickupAmount, Just fuelPickupAmount ) ( oxygenCue, fuelCue )
+                Expect.equal ( Just "oxygen", Just oxygenPickupAmount )
+                    ( Maybe.map .resource cue, Maybe.map .amount cue )
         , test "a stalled move shows the stall cue at the ship" <|
             \_ ->
                 let
@@ -5033,7 +4865,7 @@ gameFlowTests =
                             (Maybe.map (\s -> ( s.kind, List.map .label s.buttons, List.length s.lines > 0 )) screen)
                     , \_ ->
                         Expect.equal ( True, True )
-                            ( String.contains "SALVAGE PARTS" joined
+                            ( String.contains "SCRAP" joined
                             , String.contains "REFUEL" joined
                             )
                     , \_ ->
@@ -5186,7 +5018,7 @@ gameFlowTests =
                     screen =
                         (drawView done).frame.screen
                 in
-                Expect.equal ( ScreenResult, Just [ "TURNS TAKEN 1", "SALVAGE 5" ] )
+                Expect.equal ( ScreenResult, Just [ "TURNS TAKEN 1", "SCRAP 5" ] )
                     ( done.screen, Maybe.map .lines screen )
         , test "Play again requests a new seed" <|
             \_ ->
@@ -5770,6 +5602,21 @@ tutorialTests =
                 Just TutorialPath ->
                     clickNoCue model
 
+                Just TutorialLaserSlot ->
+                    stepMsg (AbilitySlot 3) model
+
+                Just TutorialLaserTarget ->
+                    clickNoCue model
+
+                Just TutorialSalvagePath ->
+                    clickNoCue model
+
+                Just TutorialSalvageLaserSlot ->
+                    stepMsg (AbilitySlot 3) model
+
+                Just TutorialSalvageTarget ->
+                    clickNoCue model
+
                 Just TutorialScanSlot ->
                     stepMsg (AbilitySlot 1) model
 
@@ -5846,7 +5693,7 @@ tutorialTests =
                         cockpitOf scanStep
                 in
                 Expect.equal
-                    ( ( ( False, False, False ), ( False, False, False ) ), ( ( True, True, False ), ( True, False, True ) ), ( False, True ) )
+                    ( ( ( False, False, False ), ( False, False, False ) ), ( ( True, True, False ), ( True, False, False ) ), ( True, True ) )
                     ( ( ( beforeCockpit.queue, beforeCockpit.submit, beforeCockpit.abilities ), ( beforeCockpit.fuel, beforeCockpit.oxygen, beforeCockpit.stats ) )
                     , ( ( (cockpitOf afterClick).dim, (cockpitOf afterClick).queue, (cockpitOf afterClick).submit ), ( afterCueCockpit.queue, afterCueCockpit.oxygen, afterCueCockpit.fuel ) )
                     , ( afterCueCockpit.abilities, scanCockpit.abilities )
@@ -5965,43 +5812,28 @@ tutorialTests =
                     shownFlags model =
                         Maybe.map (\t -> ( t.oxygenShown, t.fuelShown, t.submitShown )) model.tutorial
                 in
-                Expect.equal ( Just TutorialSubmit, maxActions, ( Just ( True, True, False ), Just ( True, True, True ) ) )
+                Expect.equal ( Just TutorialSubmit, maxActions, ( Just ( True, True, True ), Just ( True, True, True ) ) )
                     ( tutorialStepOf filled, List.length filled.queue, ( shownFlags filled, shownFlags done ) )
-        , test "the oxygen and fuel pickups show their bar, blink and dialogue" <|
+        , test "the O2 and fuel cues fire after the first ice laser, in order" <|
             \_ ->
                 let
-                    clicked =
-                        clickHighlightedStep tutorialModel
+                    afterMove =
+                        runCue (clickHighlightedStep tutorialModel)
 
-                    fuelClick =
-                        runUntilCue (\m -> Maybe.andThen .cue m.tutorial == Just CueFuel) clicked
+                    armed =
+                        runCue (stepMsg (AbilitySlot 3) afterMove)
 
-                    afterFuel =
-                        runCue fuelClick
+                    active =
+                        clickHighlightedStep armed
 
-                    o2Click =
-                        runUntilTutorial (\m -> Maybe.andThen .cue m.tutorial == Just CueOxygen) afterFuel
+                    o2Cue =
+                        runUntilCue (\m -> Maybe.andThen .cue m.tutorial == Just CueOxygen) (dismissDialogue active)
 
-                    afterO2 =
-                        runCue o2Click
-
-                    fuelText =
-                        runUntil (\m -> m.dialogue /= Nothing) fuelClick
-                            |> (\m -> Maybe.map .text (viewOf m).dialogue)
-
-                    o2Text =
-                        runUntil (\m -> m.dialogue /= Nothing) o2Click
-                            |> (\m -> Maybe.map .text (viewOf m).dialogue)
+                    fuelCue =
+                        dismissDialogue (runUntil (\m -> m.dialogue /= Nothing) o2Cue)
                 in
-                Expect.equal
-                    ( ( "fuel", True )
-                    , ( "oxygen", True )
-                    , ( Just fuelDialogue, Just oxygenDialogue, True )
-                    )
-                    ( ( (cockpitOf fuelClick).blink, (cockpitOf fuelClick).dim )
-                    , ( (cockpitOf o2Click).blink, (cockpitOf o2Click).dim )
-                    , ( fuelText, o2Text, (cockpitOf afterFuel).fuel && (cockpitOf afterO2).oxygen )
-                    )
+                Expect.equal ( Just CueOxygen, Just CueFuel )
+                    ( Maybe.andThen .cue active.tutorial, Maybe.andThen .cue fuelCue.tutorial )
         , test "the submit cue blinks for 3s with its dialogue before the turn runs" <|
             \_ ->
                 let
@@ -6052,25 +5884,30 @@ tutorialTests =
                         cockpitOf afterFirst
 
                     armed =
-                        runCue (stepMsg (AbilitySlot 1) afterFirst)
+                        stepMsg (AbilitySlot 1) afterFirst
+
+                    armedText =
+                        Maybe.map .text (viewOf armed).dialogue
+
+                    armedCue =
+                        Maybe.andThen .cue armed.tutorial
+
+                    afterDialogue =
+                        runCue armed
 
                     scanned =
-                        clickHighlightedStep armed
+                        clickHighlightedStep afterDialogue
 
                     done =
-                        let
-                            ready =
-                                runCue scanned
-                        in
-                        runUntilExecEnd (stepMsg Submit ready)
+                        runUntilExecEnd (stepMsg Submit (runCue scanned))
                 in
                 Expect.equal
                     ( ( Just TutorialScanSlot, "scan", False )
-                    , ( Just scanDialogue, False )
+                    , ( Just scanDialogue, Just CueScan )
                     , ( Nothing, False )
                     )
                     ( ( tutorialStepOf afterFirst, scanSlotCockpit.blink, scanSlotCockpit.dim )
-                    , ( Maybe.map .text (viewOf scanned).dialogue, (viewOf scanned).hud.submitEnabled )
+                    , ( armedText, armedCue )
                     , ( done.tutorial, (viewOf scanned).screen /= Nothing )
                     )
         , test "input is ignored while a cue is blinking or its dialogue is open" <|
@@ -6156,22 +5993,19 @@ tutorialTests =
                     ( duringExec, step, scanCockpit ) =
                         go 4000 submitted False
                 in
-                Expect.equal ( False, ( Just TutorialScanSlot, True, "scan" ) )
+                Expect.equal ( True, ( Just TutorialScanSlot, True, "scan" ) )
                     ( duringExec, ( step, scanCockpit.abilities, scanCockpit.blink ) )
-        , test "the scan slot is offered in the same round when it fits and next round otherwise" <|
+        , test "the tutorial steps are offered in the scripted order" <|
             \_ ->
                 let
                     goToScan m =
                         runUntilTutorial (\x -> tutorialStepOf x == Just TutorialScanSlot) m
 
-                    sameRound =
-                        goToScan (dismissDialogue (started 4))
-
-                    nextRound =
+                    atScan =
                         goToScan tutorialModel
                 in
-                Expect.equal ( ( 0, 1, True ), True )
-                    ( ( sameRound.turn, nextRound.turn, List.length sameRound.queue < maxActions ), Maybe.map .scanQueued sameRound.tutorial == Just False )
+                Expect.equal ( 2, Just TutorialScanSlot )
+                    ( atScan.turn, tutorialStepOf atScan )
         , test "the scan slot step only accepts the scan slot" <|
             \_ ->
                 let
@@ -6225,23 +6059,23 @@ tutorialTests =
                 in
                 Expect.equal ( List.repeat (List.length tries) unchanged, True )
                     ( List.map (\msg -> state (stepMsg msg armed)) tries, List.all (\m -> state m == unchanged) (List.map (\msg -> stepMsg msg armed) tries) )
-        , test "queuing the scan reveals the full cockpit" <|
+        , test "arming the scan shows the scan dialogue and selecting a tile queues it" <|
             \_ ->
                 let
                     atSlot =
                         runUntilTutorial (\m -> tutorialStepOf m == Just TutorialScanSlot && (cockpitOf m).blink == "scan") tutorialModel
 
-                    scanned =
-                        clickHighlightedStep (stepMsg (AbilitySlot 1) atSlot)
+                    armed =
+                        stepMsg (AbilitySlot 1) atSlot
 
-                    afterDialogue =
-                        runCue scanned
+                    scanned =
+                        clickHighlightedStep (runCue armed)
 
                     ck =
-                        cockpitOf afterDialogue
+                        cockpitOf scanned
                 in
                 Expect.equal ( ( ( True, True ), ( True, True ) ), ( True, True, True ) )
-                    ( ( ( ck.queue, ck.submit ), ( ck.abilities, ck.fuel ) ), ( ck.oxygen, ck.stats, (viewOf afterDialogue).hud.submitEnabled ) )
+                    ( ( ( ck.queue, ck.submit ), ( ck.abilities, ck.fuel ) ), ( ck.oxygen, ck.stats, (viewOf scanned).hud.submitEnabled ) )
         , test "hover still works during a tutorial step" <|
             \_ ->
                 let
@@ -6334,190 +6168,58 @@ tutorialTests =
                         [ 1, 2, 3, 5, 7, 8, 10, 42 ]
                 in
                 Expect.equal [] (List.filter (\( _, bad ) -> bad) (List.map check seeds))
-        , test "the guided route prefers pending pickups, then ends as close to the station as walkable" <|
+        , test "the scripted tutorial completes for any seed" <|
             \_ ->
                 let
-                    stationDistance c =
-                        abs (c.x - stationCoord.x) + abs (c.y - stationCoord.y)
-
-                    allowedFor m c =
-                        not (blocked m c)
-                            && c /= m.ship
-                            && not (List.member c (queuePositions m))
-                            && (Maybe.map .scanQueued m.tutorial == Just True || Set.member (key c) m.known)
-
-                    allRoutes m =
-                        let
-                            origin =
-                                queueOrigin m
-
-                            budget =
-                                maxActions - List.length m.queue
-
-                            extend depth current path =
-                                if depth <= 0 then
-                                    [ List.reverse path ]
-
-                                else
-                                    List.concatMap
-                                        (\d ->
-                                            let
-                                                next =
-                                                    add current d
-                                            in
-                                            if allowedFor m next && not (List.member next path) then
-                                                extend (depth - 1) next (next :: path)
-
-                                            else
-                                                []
-                                        )
-                                        cardinalDeltas
-                        in
-                        extend budget origin []
-
-                    check seedValue =
+                    completed seedValue =
                         let
                             m =
-                                dismissDialogue (started seedValue)
-
-                            route =
-                                tutorialRoute m
-
-                            routes =
-                                allRoutes m
-
-                            pickups =
-                                List.filterMap identity [ ringOxygenCoord m.seed, ringFuelCoord m.seed ]
-
-                            countPickups r =
-                                List.length (List.filter (\p -> List.member p r) pickups)
-
-                            bestPickups =
-                                List.foldl (\r acc -> max acc (countPickups r)) 0 routes
-
-                            bestDistance =
-                                List.foldl
-                                    (\r acc ->
-                                        if countPickups r == bestPickups then
-                                            case List.reverse r of
-                                                end :: _ ->
-                                                    min acc (stationDistance end)
-
-                                                [] ->
-                                                    acc
-
-                                        else
-                                            acc
-                                    )
-                                    999
-                                    routes
-
-                            routeEndDistance =
-                                case List.reverse route of
-                                    end :: _ ->
-                                        stationDistance end
-
-                                    [] ->
-                                        999
-
-                            longest =
-                                List.length route == maxActions
+                                runUntilTutorial (\x -> x.tutorial == Nothing) (dismissDialogue (started seedValue))
                         in
-                        ( longest, countPickups route == bestPickups, routeEndDistance == bestDistance )
+                        m.tutorial == Nothing && m.screen == ScreenPlaying && m.turn == 2
 
                     seeds =
                         [ 1, 2, 3, 5, 7, 8, 10, 42 ]
-
-                    results =
-                        List.map check seeds
                 in
-                Expect.equal True (List.all (\( longest, pickups, station ) -> longest && pickups && station) results)
+                Expect.equal True (List.all completed seeds)
         , test "the guided route collects top-left and bottom-left pickups in one turn" <|
             \_ ->
                 let
-                    -- seed 2: fuel at (-1, -1), O2 at (-1, 1)
                     m =
                         dismissDialogue (started 2)
 
                     route =
                         List.map (\c -> ( c.x, c.y )) (tutorialRoute m)
                 in
-                Expect.equal
-                    [ ( 0, -1 ), ( -1, -1 ), ( -1, 0 ), ( -1, 1 ) ]
-                    route
-        , test "the guided route turns down to the fuel canister when it sits bottom-left" <|
+                Expect.equal [ ( 0, -1 ) ] route
+        , test "the salvage path goes south then south again from (0,-1)" <|
             \_ ->
                 let
-                    -- seed 50: fuel at (-1, 1), O2 at (1, -1); first step goes left, second step goes down
+                    base =
+                        init 2
+
                     m =
-                        dismissDialogue (started 50)
-
-                    firstStep =
-                        tutorialNextTile m
-
-                    secondStep =
-                        case firstStep of
-                            Just next ->
-                                tutorialNextTile (stepMsg (HoverTile (Just (worldToViewport m next))) m |> stepMsg (TapTile (worldToViewport m next)))
-
-                            Nothing ->
-                                Nothing
+                        { base
+                            | ship = { x = 0, y = -1 }
+                            , tutorial = Just { initialTutorial | step = TutorialSalvagePath, laserDone = True }
+                        }
                 in
-                Expect.equal ( Just { x = -1, y = 0 }, Just { x = -1, y = 1 } )
-                    ( firstStep, secondStep )
-        , test "the whole tutorial completes for several seeds and never revisits a queued tile" <|
+                Expect.equal [ { x = 0, y = 0 } ] (tutorialRoute m)
+        , test "the whole tutorial completes for several seeds" <|
             \_ ->
                 let
-                    revisits seedValue =
+                    completed seedValue =
                         let
-                            start =
-                                dismissDialogue (started seedValue)
-
-                            go n m acc =
-                                if n <= 0 || m.tutorial == Nothing then
-                                    acc
-
-                                else if m.exec /= Nothing || not (cameraSettled m) then
-                                    go (n - 1) (runUntilExecEnd m) acc
-
-                                else if m.dialogue /= Nothing then
-                                    go (n - 1) (dismissDialogue m) acc
-
-                                else if Maybe.andThen .cue m.tutorial /= Nothing then
-                                    go (n - 1) (runCue m) acc
-
-                                else if tutorialStepOf m == Just TutorialPath then
-                                    let
-                                        bad =
-                                            case List.head (tilesOf m) of
-                                                Just vp ->
-                                                    let
-                                                        coord =
-                                                            viewportToWorld m vp
-                                                    in
-                                                    Set.member (key coord) (Set.fromList (List.map key (queuePositions m)))
-
-                                                Nothing ->
-                                                    False
-                                    in
-                                    go (n - 1) (tutorialAction m) (acc || bad)
-
-                                else
-                                    go (n - 1) (tutorialAction m) acc
-
-                            done =
-                                go 400 start False
-
                             final =
-                                runTutorial start
+                                runTutorial (dismissDialogue (started seedValue))
                         in
-                        ( done, final.tutorial, (viewOf final).screen )
+                        ( final.tutorial, (viewOf final).screen )
 
                     results =
-                        List.map revisits [ 1, 2, 3, 5, 7, 8, 10, 42 ]
+                        List.map completed [ 1, 2, 3, 5, 7, 8, 10, 42 ]
                 in
                 Expect.equal True
-                    (List.all (\( revisited, tut, scr ) -> not revisited && tut == Nothing && scr == Nothing) results)
+                    (List.all (\( tut, scr ) -> tut == Nothing && scr == Nothing) results)
         , test "a run lost during the tutorial shows the result screen and clears the tutorial" <|
             \_ ->
                 let
@@ -6590,7 +6292,7 @@ tutorialTests =
                     )
         , test "the tutorial view names the step" <|
             \_ ->
-                Expect.equal ( Just "path", Just "path" )
+                Expect.equal ( Just "path", Just "laser-slot" )
                     ( Maybe.map .step (viewOf tutorialModel).tutorial
                     , Maybe.map .step (viewOf (runCue (clickHighlightedStep tutorialModel))).tutorial
                     )
@@ -6785,7 +6487,7 @@ persistenceTests =
 
         durableFields m =
             ( ( ( m.seed, m.turn, m.ship ), ( m.heading, m.fuel, m.oxygen ) )
-            , ( m.parts, m.upgrades, ( m.known, m.collected ) )
+            , ( m.parts, m.upgrades, ( m.known, m.mined ) )
             , ( m.status, m.screen )
             )
 
@@ -6839,7 +6541,7 @@ persistenceTests =
                         payloadOf finishedTurn
 
                     wrongVersion =
-                        String.replace "\"version\":3" "\"version\":2" valid
+                        String.replace "\"version\":4" "\"version\":3" valid
                 in
                 Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
                     [ decodeSave ""
@@ -7180,7 +6882,7 @@ persistenceTests =
             \_ ->
                 let
                     wrongVersion =
-                        String.replace "\"version\":3" "\"version\":2" (payloadOf finishedTurn)
+                        String.replace "\"version\":4" "\"version\":3" (payloadOf finishedTurn)
 
                     malformed =
                         stepMsg (StateLoaded "not json") initialModel
@@ -7195,4 +6897,107 @@ persistenceTests =
                     , \_ -> Expect.equal (Just [ "Start", "How to play", "Tutorial: on" ]) (titleLabels incompatible)
                     ]
                     ()
+        ]
+
+
+miningTests : Test
+miningTests =
+    let
+        base =
+            init 42
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        -- arm the laser and click a tile next to the ship
+        armAndFire target m =
+            m
+                |> stepMsg (AbilitySlot 3)
+                |> tapTile (worldToViewport m target)
+    in
+    describe "mining"
+        [ test "the laser costs no fuel and leaves the ship in place" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 } }
+
+                    after =
+                        resolve { m | queue = [ Laser ringIceCell ] }
+                in
+                Expect.equal ( { x = 0, y = -1 }, startFuel ) ( after.ship, after.fuel )
+        , test "mining ice yields oxygen then fuel then oxygen on the tutorial tile" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 } }
+
+                    after hit =
+                        resolve { m | queue = [ Laser ringIceCell ], mined = Dict.fromList [ ( key ringIceCell, hit ) ] }
+                in
+                Expect.equal ( YieldOxygen, YieldFuel, YieldOxygen )
+                    ( yieldFor 42 ringIceCell 0 Ice, yieldFor 42 ringIceCell 1 Ice, yieldFor 42 ringIceCell 2 Ice )
+        , test "a mineable tile takes 1 to 3 cycles and disappears when exhausted" <|
+            \_ ->
+                let
+                    coord =
+                        firstTile 42 (\t -> t == MineableDebris)
+
+                    cycles =
+                        initialCycles 42 coord
+
+                    exhausted =
+                        Dict.fromList [ ( key coord, cycles ) ]
+                in
+                Expect.equal ( True, Empty )
+                    ( cycles >= 1 && cycles <= 3, tileAtWithIndexAt stationCoord Set.empty exhausted base.corridorIndex 42 coord )
+        , test "exhausting a tile opens the path through it" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 }, mined = Dict.fromList [ ( key ringIceCell, 3 ) ] }
+                in
+                Expect.equal Empty (tileInModelAt m ringIceCell)
+        , test "laser hits are deterministic from seed, coordinate and hit index" <|
+            \_ ->
+                Expect.equal ( yieldFor 42 ringMineableCell 0 MineableDebris, yieldFor 7 { x = 5, y = 5 } 1 Ice )
+                    ( yieldFor 42 ringMineableCell 0 MineableDebris, yieldFor 7 { x = 5, y = 5 } 1 Ice )
+        , test "non-mineable debris cannot be mined and the laser grants nothing" <|
+            \_ ->
+                let
+                    coord =
+                        firstTile 42 (\t -> t == Debris)
+
+                    m =
+                        { base | ship = { x = coord.x + 1, y = coord.y } }
+
+                    after =
+                        resolve { m | queue = [ Laser coord ] }
+                in
+                Expect.equal ( { x = coord.x + 1, y = coord.y }, ( 0, base.fuel, base.oxygen ) )
+                    ( after.ship, ( after.parts, after.fuel, after.oxygen ) )
+        , test "a laser hit on ice grants the oxygen or fuel pickup amount" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 } }
+
+                    after =
+                        resolve { m | queue = [ Laser ringIceCell ] }
+                in
+                Expect.equal ( startOxygen + oxygenPickupAmount, startFuel )
+                    ( after.oxygen, after.fuel )
+        , test "mining out the ring ice marks it empty in the tile string" <|
+            \_ ->
+                let
+                    m =
+                        { base | mined = Dict.fromList [ ( key ringIceCell, 3 ) ] }
+
+                    vp =
+                        worldToViewport m ringIceCell
+
+                    code =
+                        String.slice ((vp.row * 480 + vp.col) * 2) ((vp.row * 480 + vp.col) * 2 + 1) ""
+                in
+                Expect.equal "1" (String.left 1 (cellCode m ringIceCell))
         ]

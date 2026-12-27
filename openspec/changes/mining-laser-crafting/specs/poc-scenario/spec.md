@@ -21,4 +21,4 @@ The PoC world SHALL contain only empty space, non-mineable debris, mineable debr
 
 ### Requirement: Salvage restores resources
 **Reason**: Fuel and oxygen salvage tiles are removed; resources now come from mining ice.
-**Migration**: Use the Laser ability on ice to gain fuel or oxygen and on mineable debris for salvage parts.
+**Migration**: Use the Laser ability on ice to gain fuel or oxygen and on mineable debris for scrap.

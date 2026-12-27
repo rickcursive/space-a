@@ -19,4 +19,4 @@ The game SHALL persist the active run in browser local storage after each turn h
 
 #### Scenario: Saved resources and progress are restored
 - **WHEN** a saved run is restored
-- **THEN** ship position and heading, fuel, oxygen, turn counter, salvage parts, upgrades, known and collected tiles, station hop count, status, and the saved screen and tutorial step are the values the run had when saved
+- **THEN** ship position and heading, fuel, oxygen, turn counter, scrap, upgrades, known and collected tiles, station hop count, status, and the saved screen and tutorial step are the values the run had when saved

@@ -57,9 +57,14 @@ A laser hit is resolved inside `stepWithEvents` as an event `Mined Coord (Maybe 
 ### Renderer
 Tile codes: Empty `1`, Debris `2`, MineableDebris `6`, Ice `7`, Station `5`. Remove codes `3` (fuel) and `4` (oxygen) and their sprite draws. Add `drawMineableDebris`, `drawIce`, and a small hit marker for remaining cycles. Add a Laser icon (slot 3), a laser marker kind for committed/armed preview, and a mining cue in `drawCue`. The minimap and map reuse the same codes.
 
+### Static tutorial block and scripted tutorial
+After the first implementation pass the tutorial had to be deterministic, so the starting block is static for every seed: ring ice at `(-1,-1)`, mineable debris at `(1,1)`, the other six ring tiles empty (`startingRing`, constants `ringIceCell`/`ringMineableCell`). The corridor route avoids the two ring mineables (`walkCandidates`, `straightLegTiles`), so the ring placement never blocks the corridor. The two tutorial tiles are scripted: the ring ice has 3 cycles and yields oxygen, fuel, oxygen; the ring debris has 2 cycles and always yields 1 scrap.
+
+The tutorial follows a fixed script instead of the ranked walkable route: turn 1 path `(0,-1)` → laser slot → mining dialogue → three manual ice lasers (each arm + click queues one `Laser ringIceCell`), O2/fuel cues after the first hit; turn 2 salvage path `(0,0)` then `(0,1)` → two debris lasers with the scrap cue after the first; turn 3 scan, with the scan dialogue opening when Scan is armed. New steps: `TutorialLaserSlot/TutorialLaserTarget`, `TutorialSalvagePath/TutorialSalvageLaserSlot/TutorialSalvageTarget`; new cues `CueMining`, `CueScrap`. The currency is labelled scrap (`SCR` in the cockpit).
+
 ## Risks / Trade-offs
 
 [Supply starvation] → Densities and rolls are intentionally tight; tuning is the cycle count and roll, not code structure. Documented in the proposal.
 [Ambiguous laser target when two mineables are adjacent] → `Laser Coord` carries the target.
 [Save compatibility] → Version bump invalidates old saves; the tolerant loader already ignores mismatches.
-[Corridor guarantee broken by new blocking kinds] → Mineable debris and ice are cleared from the corridor in `corridorTile` like debris already is; starting ring is forced to one of each kind and empty elsewhere.
+[Corridor guarantee broken by new blocking kinds] → The corridor avoids the static ring mineables and clears blocking seeded tiles in `corridorTile`.
