@@ -2198,6 +2198,14 @@
       drawPickupLog(world, frame);
     }
 
+    if (frame.stationArrow) {
+      var arrow = frame.stationArrow;
+      var arrowDir = { left: "W", right: "E", top: "N", bottom: "S" }[arrow.side];
+      // drawArrow offsets by 4 px inside the tile; subtract it so the 7x7
+      // mask's visible box starts at (arrow.x, arrow.y) as Elm clamped it.
+      drawArrow(arrow.x - 4, arrow.y - 4, arrowDir, hudColors.tutorial);
+    }
+
     drawMinimap(world, frame);
 
     // HUD bar
