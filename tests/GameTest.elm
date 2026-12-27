@@ -1767,6 +1767,32 @@ stationTests =
                         Set.size (List.foldl (\c acc -> Set.insert (key c) acc) Set.empty coords)
                 in
                 Expect.equal True (distinct byTurn >= 2 && distinct bySeed >= 2)
+        , test "glide animates only the visible part of its route" <|
+            \_ ->
+                let
+                    path =
+                        [ { x = 0, y = 0 }, { x = 1, y = 0 }, { x = 2, y = 0 }, { x = 3, y = 0 }, { x = 4, y = 0 }, { x = 5, y = 0 }, { x = 6, y = 0 } ]
+
+                    knownCells anchors =
+                        Set.fromList (List.concatMap (\a -> List.map key (stationCellsAt a)) anchors)
+
+                    allCfg =
+                        glideEndSteps path (knownCells path)
+
+                    startOnly =
+                        glideEndSteps path (knownCells [ { x = 0, y = 0 } ])
+
+                    throughFog =
+                        glideEndSteps path (Set.union (knownCells [ { x = 0, y = 0 } ]) (Set.singleton ( 4, 1 )))
+
+                    oneTileKnown =
+                        glideEndSteps path (Set.singleton ( 2, 0 ))
+
+                    noneKnown =
+                        glideEndSteps path Set.empty
+                in
+                Expect.equal [ 6, 2, 5, 3, 0 ]
+                    [ allCfg, startOnly, throughFog, oneTileKnown, noneKnown ]
         , test "first undock clears the old footprint and starts the glide" <|
             \_ ->
                 let
@@ -1775,6 +1801,101 @@ stationTests =
                 in
                 Expect.equal ( ScreenPlaying, False, True )
                     ( after.screen, after.interactive, after.glide /= Nothing && List.all (\c -> Set.member (key c) after.cleared) stationCells )
+        , test "glide ends after endSteps beats and keeps the destination run state" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (ScreenAction "undock") docked
+
+                    expectedDestination =
+                        Maybe.withDefault docked.stationAnchor (stationDestination docked)
+
+                    endSteps =
+                        after.glide |> Maybe.map .endSteps |> Maybe.withDefault 0
+
+                    path =
+                        stationGlidePath docked
+
+                    fullBeats =
+                        List.length path - 1
+
+                    beats n m =
+                        let
+                            primed =
+                                stepFrame 1 m
+                        in
+                        List.foldl (\_ x -> stepFrame (x.prevFrame + 50) x) primed (List.range 1 (n * 3))
+
+                    lastVisibleBeat =
+                        beats (endSteps - 1) after
+
+                    atEnd =
+                        beats endSteps after
+
+                    beforeEnd =
+                        beats (endSteps - 1) after
+
+                    destinationUnseen =
+                        List.any (\c -> not (Set.member (key c) atEnd.known)) (stationCellsAt expectedDestination)
+                in
+                Expect.equal [ True, True, True, True, True, True, True ]
+                    [ endSteps < fullBeats
+                    , beforeEnd.glide /= Nothing
+                    , atEnd.glide == Nothing
+                    , atEnd.interactive && atEnd.screen == ScreenPlaying
+                    , atEnd.stationAnchor == expectedDestination
+                    , atEnd.cleared == after.cleared && List.all (\c -> Set.member (key c) atEnd.cleared) stationCells
+                    , atEnd.known == docked.known
+                        && destinationUnseen
+                        && atEnd.fuel == docked.fuel
+                        && atEnd.oxygen == docked.oxygen
+                        && atEnd.turn == docked.turn
+                        && atEnd.ship == docked.ship
+                        && stationVisualAnchor lastVisibleBeat
+                        == (List.head (List.drop (endSteps - 1) path) |> Maybe.withDefault after.stationAnchor)
+                        && stationVisualAnchor atEnd == expectedDestination
+                        && stationVisualAnchor lastVisibleBeat /= expectedDestination
+                    ]
+        , test "a fully visible glide route plays its full length and the anchor follows the path" <|
+            \_ ->
+                let
+                    path =
+                        stationGlidePath docked
+
+                    allKnown =
+                        Set.union (init 42).known (Set.fromList (List.concatMap (List.map key << stationCellsAt) path))
+
+                    fullGlide =
+                        stepMsg (ScreenAction "undock") { docked | known = allKnown }
+
+                    fullSteps =
+                        fullGlide.glide |> Maybe.map .endSteps |> Maybe.withDefault 0
+
+                    fullBeats =
+                        List.length path - 1
+
+                    beats n m =
+                        let
+                            primed =
+                                stepFrame 1 m
+                        in
+                        List.foldl (\_ x -> stepFrame (x.prevFrame + 50) x) primed (List.range 1 (n * 3))
+
+                    anchors =
+                        List.map (\i -> stationVisualAnchor (beats i fullGlide)) (List.range 0 (fullSteps - 1))
+
+                    expectedAnchors =
+                        List.map (\i -> Maybe.withDefault fullGlide.stationAnchor (List.head (List.drop i path))) (List.range 0 (fullSteps - 1))
+
+                    done =
+                        beats fullSteps fullGlide
+                in
+                Expect.equal [ True, True, True, True ]
+                    [ fullSteps == fullBeats
+                    , fullBeats > 0
+                    , (beats (fullSteps - 1) fullGlide).glide /= Nothing
+                    , done.glide == Nothing && anchors == expectedAnchors
+                    ]
         , test "glide moves the visual station without touching resources or fog" <|
             \_ ->
                 let

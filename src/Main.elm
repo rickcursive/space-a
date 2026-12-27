@@ -3401,7 +3401,34 @@ type alias Exec =
 type alias Glide =
     { path : List Coord
     , elapsed : Float
+    , endSteps : Int
     }
+
+
+glideEndSteps : List Coord -> Set ( Int, Int ) -> Int
+glideEndSteps path known =
+    let
+        lastVisible =
+            List.foldl
+                (\( i, c ) best ->
+                    if List.any (\cell -> Set.member (key cell) known) (stationCellsAt c) then
+                        Just i
+
+                    else
+                        best
+                )
+                Nothing
+                (List.indexedMap Tuple.pair path)
+
+        steps =
+            max 0 (List.length path - 1)
+    in
+    case lastVisible of
+        Just k ->
+            min steps (k + 1)
+
+        Nothing ->
+            0
 
 
 moveDuration : Float
@@ -3557,7 +3584,7 @@ advanceGlide dt model =
                     glide.elapsed + dt
 
                 total =
-                    toFloat (max 0 (List.length glide.path - 1)) * moveDuration
+                    toFloat (max 0 glide.endSteps) * moveDuration
             in
             if elapsed >= total then
                 { model | glide = Nothing, interactive = model.screen == ScreenPlaying }
@@ -3577,7 +3604,7 @@ stationVisualAnchor model =
         Just glide ->
             let
                 steps =
-                    max 0 (List.length glide.path - 1)
+                    max 0 (min (glide.endSteps - 1) (List.length glide.path - 1))
 
                 index =
                     min steps (floor (glide.elapsed / moveDuration))
@@ -4544,7 +4571,7 @@ updateScreen action model =
                             | screen = ScreenPlaying
                             , cleared = Set.union model.cleared (Set.fromList (List.map key (stationCellsAt model.stationAnchor)))
                             , stationAnchor = Maybe.withDefault model.stationAnchor (List.reverse path |> List.head)
-                            , glide = Just { path = path, elapsed = 0 }
+                            , glide = Just { path = path, elapsed = 0, endSteps = glideEndSteps path model.known }
                             , interactive = False
                             , hovered = Nothing
                             , armed = Nothing
