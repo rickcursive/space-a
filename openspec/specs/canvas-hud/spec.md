@@ -300,7 +300,7 @@ Two-finger touch input on the canvas SHALL NOT tap or preview tiles, activate HU
 
 #### Scenario: Single-finger touch still taps
 - **WHEN** the player taps the canvas with one finger and lifts it without a second finger touching
-- **THEN** the single-touch tile preview / two-tap commit behaviour applies as before
+- **THEN** the single-touch tap commits the tapped tile directly, as a click does, with no preview tap
 
 ### Requirement: Camera dead zone and smooth re-centring
 The camera SHALL remain fixed while the ship is inside a dead-zone margin of four tiles (clamped to at most half the visible grid in each axis, so narrow viewports still work). The dead zone SHALL be checked every frame against the ship's animated position. When the ship crosses the margin, the camera SHALL follow to the new centre with a continuous motion that starts from rest and settles softly; it SHALL NOT snap or re-centre on every move. While a player pan holds the view, ship-follow re-centring SHALL be suspended and SHALL resume when the ship next moves; the camera SHALL then follow the ship from the panned view.
