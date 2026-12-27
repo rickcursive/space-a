@@ -476,6 +476,78 @@ mapTests =
                     , Maybe.map (\m -> List.all (\row -> List.all (\col -> String.startsWith "0" (minimapCodeAt m col row)) (List.range 0 24)) (List.range 0 24)) view.frame.minimap == Just False
                     , Maybe.map (\m -> minimapCodeAt m m.shipCol m.shipRow == cellCode base base.ship && minimapCodeAt m 12 12 == cellCode base base.ship && ( m.viewCol, m.viewRow ) == ( -1, 6 ) && ( m.viewCols, m.viewRows ) == ( baseCols, baseRows ) && Maybe.map (\f -> minimapCodeAt f 12 12 == cellCode focused focused.ship && minimapCodeAt f 12 12 /= "0") focusedView == Just True) view.frame.minimap == Just True
                     )
+        , test "map ship payloads carry the heading and the ship cell" <|
+            \_ ->
+                let
+                    submitted =
+                        stepMsg Submit (stepMsg (AddAction East) base)
+
+                    finished =
+                        let
+                            go x =
+                                if x.exec /= Nothing then
+                                    go (stepFrame (x.prevFrame + 16) x)
+
+                                else
+                                    x
+                        in
+                        go submitted
+
+                    headingAt m =
+                        ( ( Maybe.map .shipHeading (drawView m).frame.minimap
+                          , Maybe.map .shipHeading (drawView { m | mapOpen = True }).frame.map
+                          )
+                        , ( Maybe.map .shipHeading (drawView { m | heading = DN }).frame.minimap
+                          , Maybe.map .shipHeading (drawView { m | mapOpen = True, heading = DS }).frame.map
+                          )
+                        )
+
+                    shipCellOk =
+                        ( Maybe.map (\m -> minimapCodeAt m m.shipCol m.shipRow == cellCode base base.ship) (drawView base).frame.minimap
+                        , Maybe.map (\m -> ( m.shipCol, m.shipRow ) == ( base.ship.x - m.originX, base.ship.y - m.originY ) && mapCodeAt m m.shipCol m.shipRow == cellCode base base.ship) (drawView { base | mapOpen = True }).frame.map
+                        )
+                in
+                Expect.equal ( ( ( Just "E", Just "E" ), ( Just "N", Just "S" ) ), ( Just True, Just True ), ( "E", "S" ) )
+                    ( headingAt base, shipCellOk, ( finished.heading |> headingName, (drawView { finished | heading = DS }).frame.shipHeading ) )
+        , test "minimap clamps the ship marker to the edge when the ship is off the window" <|
+            \_ ->
+                let
+                    pannedLeft =
+                        { base | camera = { x = -20, y = 0 }, camPos = { x = -20, y = 0 }, followSuspended = True }
+
+                    pannedFar =
+                        { base | camera = { x = -20, y = 30 }, camPos = { x = -20, y = 30 }, followSuspended = True }
+
+                    inside =
+                        (drawView base).frame.minimap
+
+                    left =
+                        (drawView pannedLeft).frame.minimap
+
+                    corner =
+                        (drawView pannedFar).frame.minimap
+
+                    mapShip m =
+                        (drawView { m | mapOpen = True }).frame.map |> Maybe.map (\v -> ( v.shipCol, v.shipRow ))
+                in
+                Expect.equal ( Just ( 24, 12 ), Just ( 24, 0 ), Just ( 12, 12 ) )
+                    ( left |> Maybe.map (\m -> ( m.shipCol, m.shipRow ))
+                    , corner |> Maybe.map (\m -> ( m.shipCol, m.shipRow ))
+                    , inside |> Maybe.map (\m -> ( m.shipCol, m.shipRow ))
+                    )
+        , test "full map never clamps the ship cell" <|
+            \_ ->
+                let
+                    panned =
+                        { base | mapOpen = True, camera = { x = -20, y = 30 }, camPos = { x = -20, y = 30 }, followSuspended = True }
+
+                    m =
+                        (drawView panned).frame.map
+                in
+                Expect.equal ( Just True, Just True )
+                    ( Maybe.map (\v -> v.shipCol == base.ship.x - v.originX && v.shipRow == base.ship.y - v.originY) m
+                    , Maybe.map (\v -> v.shipCol > 0 && v.shipRow > 0 && v.shipCol < v.cols && v.shipRow < v.rows) m
+                    )
         , test "minimap is absent on title and help and does not change the HUD payload" <|
             \_ ->
                 let

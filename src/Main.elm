@@ -309,6 +309,7 @@ type alias MinimapView =
     , tiles : String
     , shipCol : Int
     , shipRow : Int
+    , shipHeading : String
     , viewCol : Int
     , viewRow : Int
     , viewCols : Int
@@ -331,6 +332,7 @@ type alias MapView =
     , tiles : String
     , shipCol : Int
     , shipRow : Int
+    , shipHeading : String
     , titleX : Int
     , titleY : Int
     , close : PlacedButton
@@ -5256,6 +5258,9 @@ minimapView model cols rows =
 
         worldW =
             cols * tileSize
+
+        clampCell v =
+            clamp 0 (minimapCells - 1) v
     in
     { x = max 0 (worldW - minimapMargin - size)
     , y = minimapMargin
@@ -5265,8 +5270,9 @@ minimapView model cols rows =
     , rows = minimapCells
     , cell = 1
     , tiles = mapCellsString model originX originY minimapCells minimapCells
-    , shipCol = model.ship.x - originX
-    , shipRow = model.ship.y - originY
+    , shipCol = clampCell (model.ship.x - originX)
+    , shipRow = clampCell (model.ship.y - originY)
+    , shipHeading = headingName model.heading
     , viewCol = (centreX - cols // 2) - originX
     , viewRow = (centreY - rows // 2) - originY
     , viewCols = cols
@@ -5405,6 +5411,7 @@ mapView model cols rows =
     , tiles = mapCellsString model originX originY mapCols mapRows
     , shipCol = model.ship.x - originX
     , shipRow = model.ship.y - originY
+    , shipHeading = headingName model.heading
     , titleX = x + pad + (innerW - titleW) // 2
     , titleY = y + pad
     , close = { id = "close", label = closeLabel, enabled = True, x = closeX, y = closeY, w = closeW, h = closeH }

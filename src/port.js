@@ -195,6 +195,17 @@
     r: "#f4f8ff",
   };
 
+  // Compact nose-up rocket for the minimap and the full map.
+  var mapShipMaskN = [
+    "...o...",
+    "..olo..",
+    "..oco..",
+    "..omo..",
+    ".olmlo.",
+    "oolmloo",
+    "oo...oo",
+  ];
+
   var flameFramesN = [
     [
       "................",
@@ -260,6 +271,7 @@
   }
 
   var shipMasks = rotatedSet(shipMaskN);
+  var mapShipMasks = rotatedSet(mapShipMaskN);
   var flameMasks = {
     N: flameFramesN,
     E: flameFramesN.map(rotateMask),
@@ -1107,6 +1119,18 @@
     ctx.fillRect(x, y, size, size);
   }
 
+  function drawMapShip(cellX, cellY, cell, heading) {
+    var mask = mapShipMasks[heading] || mapShipMasks.N;
+    var w = mask[0].length;
+    var h = mask.length;
+    drawMask(
+      mask,
+      shipColors,
+      cellX + Math.floor(cell / 2) - Math.floor(w / 2),
+      cellY + Math.floor(cell / 2) - Math.floor(h / 2)
+    );
+  }
+
   function drawMinimap(world, frame) {
     var m = frame.minimap;
     if (!m) {
@@ -1143,8 +1167,12 @@
         Math.max(1, (vy1 - vy0) * cell - 1)
       );
     }
-    ctx.fillStyle = hudColors.accent;
-    ctx.fillRect(gx + m.shipCol * cell, gy + m.shipRow * cell, cell, cell);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gx, gy, m.cols * cell, m.rows * cell);
+    ctx.clip();
+    drawMapShip(gx + m.shipCol * cell, gy + m.shipRow * cell, cell, m.shipHeading);
+    ctx.restore();
   }
 
   function drawMapOverlay(world, frame) {
@@ -1170,8 +1198,12 @@
       var row = Math.floor(index / m.cols);
       drawMinimapTile(tiles[i], m.gridX + col * cell, m.gridY + row * cell, cell);
     }
-    ctx.fillStyle = hudColors.accent;
-    ctx.fillRect(m.gridX + m.shipCol * cell, m.gridY + m.shipRow * cell, Math.max(2, cell), Math.max(2, cell));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(m.gridX, m.gridY, m.cols * cell, m.rows * cell);
+    ctx.clip();
+    drawMapShip(m.gridX + m.shipCol * cell, m.gridY + m.shipRow * cell, cell, m.shipHeading);
+    ctx.restore();
     drawButton(m.close, buttonColors());
   }
 
