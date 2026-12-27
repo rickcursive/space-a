@@ -1274,6 +1274,29 @@
     app.ports.stateLoaded.send(raw);
   });
 
+  var SETTINGS_KEY = "spacea.settings.v1";
+  app.ports.settingsState.subscribe(function (value) {
+    try {
+      if (value) {
+        window.localStorage.setItem(SETTINGS_KEY, value);
+      } else {
+        window.localStorage.removeItem(SETTINGS_KEY);
+      }
+    } catch (e) {
+      // storage unavailable: the preference still applies to this session
+    }
+  });
+
+  app.ports.loadSettings.subscribe(function () {
+    var raw = "";
+    try {
+      raw = window.localStorage.getItem(SETTINGS_KEY) || "";
+    } catch (e) {
+      raw = "";
+    }
+    app.ports.settingsLoaded.send(raw);
+  });
+
   var needFrames = false;
   var rafId = null;
   function frameTick(ts) {

@@ -7,15 +7,23 @@ Defines the run lifecycle on the canvas: the title screen and its menu, the how-
 ## Requirements
 
 ### Requirement: Title screen on load
-On page load the game SHALL show a title screen instead of the world. The title screen SHALL display the game title `SPACE-A` and offer a `START` button, a `CONTINUE` button when a saved run exists, and a `HOW TO PLAY` button. No world tile, ship, HUD or ability bar SHALL be interactive while the title screen is shown.
+On page load the game SHALL show a title screen instead of the world. The title screen SHALL display the game title `SPACE-A` and offer a `START` button, a `CONTINUE` button when a saved run exists, a `HOW TO PLAY` button, and a tutorial toggle button whose label shows the current tutorial preference (`Tutorial: on` or `Tutorial: off`). No world tile, ship, HUD or ability bar SHALL be interactive while the title screen is shown.
 
 #### Scenario: Load shows the title screen
 - **WHEN** the page loads with no saved run
-- **THEN** the canvas shows the title screen with the `SPACE-A` title, `START` and `HOW TO PLAY` buttons, and no game run is in progress
+- **THEN** the canvas shows the title screen with the `SPACE-A` title, `START`, `HOW TO PLAY` and the tutorial toggle button, and no game run is in progress
 
 #### Scenario: Load with a save offers CONTINUE
 - **WHEN** the page loads with a saved run
-- **THEN** the title screen shows `START`, `CONTINUE` and `HOW TO PLAY`, and no game run is in progress until `CONTINUE` is activated
+- **THEN** the title screen shows `START`, `CONTINUE`, `HOW TO PLAY` and the tutorial toggle button, and no game run is in progress until `CONTINUE` is activated
+
+#### Scenario: Tutorial toggle reflects the preference
+- **WHEN** the title screen is shown
+- **THEN** its tutorial toggle button reads `Tutorial: on` when the tutorial preference is enabled and `Tutorial: off` when it is disabled
+
+#### Scenario: Activating the tutorial toggle flips the preference
+- **WHEN** the player activates the tutorial toggle button on the title screen
+- **THEN** the tutorial preference flips and the button label updates to the new state, without starting a run or changing the saved run
 
 #### Scenario: CONTINUE resumes the saved run
 - **WHEN** the title screen offers `CONTINUE` and the player activates it
@@ -34,7 +42,7 @@ On page load the game SHALL show a title screen instead of the world. The title 
 - **THEN** the title screen is redrawn at the new logical size and its buttons remain hit-testable
 
 ### Requirement: Start begins a run with a fresh random seed
-Activating `START` on the title screen SHALL begin a new run on a fresh world seed drawn at random from the browser, leaving the title screen for the playing screen. Each new run (first start, play again) SHALL draw a new seed so maps differ between runs. World generation SHALL remain a pure function of the seed. The new run SHALL open with the starting dialogue active before the HUD controls become usable, and SHALL run the guided tutorial once the dialogue is dismissed.
+Activating `START` on the title screen SHALL begin a new run on a fresh world seed drawn at random from the browser, leaving the title screen for the playing screen. Each new run (first start, play again) SHALL draw a new seed so maps differ between runs. World generation SHALL remain a pure function of the seed. The new run SHALL open with the starting dialogue active before the HUD controls become usable; once the dialogue is dismissed the guided tutorial SHALL run when the tutorial preference is enabled and SHALL NOT run when it is disabled.
 
 #### Scenario: Start begins playing
 - **WHEN** the player activates `START` on the title screen
@@ -51,6 +59,14 @@ Activating `START` on the title screen SHALL begin a new run on a fresh world se
 #### Scenario: Same seed reproduces the same world
 - **WHEN** two runs are initialised with the same seed
 - **THEN** both generate identical tile content at every coordinate
+
+#### Scenario: Start runs the tutorial when it is enabled
+- **WHEN** the tutorial preference is enabled and the player dismisses the starting dialogue of a run started from `START`
+- **THEN** the guided tutorial begins at its path step as before
+
+#### Scenario: Start skips the tutorial when it is disabled
+- **WHEN** the tutorial preference is disabled and the player dismisses the starting dialogue of a run started from `START`
+- **THEN** the starting dialogue still plays and is dismissed the same way, and afterwards the playing screen shows the full cockpit with no tutorial step, cue, highlight or input gating
 
 ### Requirement: How-to-play panel
 Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station to refuel before fuel or oxygen runs out, then keep exploring), the two clocks (oxygen drains on every turn, fuel drains on every move), and the basic controls. The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
@@ -83,7 +99,7 @@ When a run is lost (fuel or oxygen reaches zero away from the station), the game
 - **THEN** the result screen is shown without any tutorial overlay or cue
 
 ### Requirement: Play again starts a new run
-Activating `PLAY AGAIN` on the result screen SHALL start a new run with a freshly drawn random seed, as if `START` had been pressed: starting resources, turn 0, empty queue, and status playing, with the starting dialogue active again before the HUD controls become usable, followed by the guided tutorial once the dialogue is dismissed.
+Activating `PLAY AGAIN` on the result screen SHALL start a new run with a freshly drawn random seed, as if `START` had been pressed: starting resources, turn 0, empty queue, and status playing, with the starting dialogue active again before the HUD controls become usable, followed by the guided tutorial once the dialogue is dismissed when the tutorial preference is enabled.
 
 #### Scenario: Play again resets the run
 - **WHEN** the player activates `PLAY AGAIN` on the result screen
@@ -92,6 +108,10 @@ Activating `PLAY AGAIN` on the result screen SHALL start a new run with a freshl
 #### Scenario: Play again uses a new seed
 - **WHEN** the player activates `PLAY AGAIN`
 - **THEN** the new run uses a newly drawn seed rather than the finished run's seed
+
+#### Scenario: Play again honors the tutorial preference
+- **WHEN** the tutorial preference is disabled and the player activates `PLAY AGAIN` and dismisses the starting dialogue
+- **THEN** the new run shows the full cockpit with no tutorial step, cue, highlight or input gating
 
 ### Requirement: Title returns from the result screen
 Activating `TITLE` on the result screen SHALL return to the title screen, ending the run and clearing any saved run.

@@ -61,6 +61,15 @@ port loadState : () -> Cmd msg
 port stateLoaded : (String -> msg) -> Sub msg
 
 
+port settingsState : String -> Cmd msg
+
+
+port loadSettings : () -> Cmd msg
+
+
+port settingsLoaded : (String -> msg) -> Sub msg
+
+
 type alias TilePos =
     { col : Int
     , row : Int
@@ -1018,6 +1027,8 @@ type alias Model =
     , debugTaps : Int
     , mapOpen : Bool
     , tutorial : Maybe TutorialState
+    , tutorialEnabled : Bool
+    , settingsTouched : Bool
     , saved : Maybe SavedRun
     }
 
@@ -1803,7 +1814,7 @@ advanceDialogue model =
                                 Just state
 
                             Nothing ->
-                                if model.status == Playing then
+                                if model.status == Playing && model.tutorialEnabled then
                                     Just initialTutorial
 
                                 else
@@ -2275,6 +2286,15 @@ setTutorialStep nextStep model =
     }
 
 
+tutorialToggleLabel : Model -> String
+tutorialToggleLabel model =
+    if model.tutorialEnabled then
+        "Tutorial: on"
+
+    else
+        "Tutorial: off"
+
+
 tutorialStepIs : Tutorial -> Model -> Bool
 tutorialStepIs wanted model =
     case model.tutorial of
@@ -2406,6 +2426,8 @@ init seed =
     , debugTaps = 0
     , mapOpen = False
     , tutorial = Nothing
+    , tutorialEnabled = True
+    , settingsTouched = False
     , saved = Nothing
     }
 
@@ -2434,6 +2456,8 @@ startRun seed model =
         , prevFrame = model.prevFrame
         , debug = model.debug
         , debugTaps = 0
+        , tutorialEnabled = model.tutorialEnabled
+        , settingsTouched = model.settingsTouched
     }
 
 
@@ -2600,7 +2624,24 @@ restoreRun saved current =
             , viewport = current.viewport
             , prevFrame = current.prevFrame
             , debug = False
+            , tutorialEnabled = current.tutorialEnabled
+            , settingsTouched = current.settingsTouched
             }
+
+
+encodeSettings : Bool -> String
+encodeSettings enabled =
+    E.encode 0 (E.object [ ( "tutorial", E.bool enabled ) ])
+
+
+decodeSettings : String -> Bool
+decodeSettings raw =
+    if String.isEmpty raw then
+        True
+
+    else
+        JD.decodeString (JD.field "tutorial" JD.bool) raw
+            |> Result.withDefault True
 
 
 encodeSave : SavedRun -> String
@@ -4420,6 +4461,7 @@ type Msg
     | ShipTap Bool
     | SeedReceived Int
     | StateLoaded String
+    | SettingsLoaded String
     | Frame Float
     | PanStart { x : Float, y : Float }
     | PanMove { x : Float, y : Float }
@@ -4470,6 +4512,13 @@ updateScreen action model =
 
         "how-to-play" ->
             ( { model | screen = ScreenHelp }, Cmd.none )
+
+        "tutorial" ->
+            let
+                next =
+                    { model | tutorialEnabled = not model.tutorialEnabled, settingsTouched = True }
+            in
+            ( next, settingsState (encodeSettings next.tutorialEnabled) )
 
         "back" ->
             ( { model | screen = ScreenTitle }, Cmd.none )
@@ -4597,6 +4646,17 @@ updateInner msg model =
                 let
                     next =
                         { model | saved = decodeSave raw }
+                in
+                ( next, drawCmd next )
+
+            else
+                ( model, Cmd.none )
+
+        SettingsLoaded raw ->
+            if model.screen == ScreenTitle && not model.settingsTouched then
+                let
+                    next =
+                        { model | tutorialEnabled = decodeSettings raw }
                 in
                 ( next, drawCmd next )
 
@@ -4816,6 +4876,9 @@ updateGame msg model =
                     model
 
                 StateLoaded _ ->
+                    model
+
+                SettingsLoaded _ ->
                     model
     in
     if isIdleFrame msg next model then
@@ -5657,6 +5720,7 @@ drawView model =
                                                 []
                                        )
                                     ++ [ { id = "how-to-play", label = "How to play", enabled = True }
+                                       , { id = "tutorial", label = tutorialToggleLabel model, enabled = True }
                                        ]
                             , rows = []
                             , layout = Nothing
@@ -6045,7 +6109,7 @@ main =
                     model =
                         initialModel
                 in
-                ( model, Cmd.batch [ drawCmd model, loadState () ] )
+                ( model, Cmd.batch [ drawCmd model, loadState (), loadSettings () ] )
         , update = update
         , subscriptions =
             \_ ->
@@ -6060,6 +6124,7 @@ main =
                     , shipTap ShipTap
                     , seedReceived SeedReceived
                     , stateLoaded StateLoaded
+                    , settingsLoaded SettingsLoaded
                     , frame Frame
                     , pan panMessage
                     , mapAction MapAction

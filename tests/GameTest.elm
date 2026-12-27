@@ -29,6 +29,369 @@ suite =
         , tutorialTests
         , persistenceTests
         , mapTests
+        , tutorialPreferenceTests
+        ]
+
+
+tutorialPreferenceTests : Test
+tutorialPreferenceTests =
+    let
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        dismissDialogue model =
+            let
+                go n m =
+                    if n <= 0 || m.dialogue == Nothing then
+                        m
+
+                    else
+                        go (n - 1) (stepMsg DialogueTap m)
+            in
+            go 40 model
+
+        titleLabels m =
+            (drawView m).frame.screen
+                |> Maybe.map (.buttons >> List.map .label)
+
+        runFromTitle seed m =
+            m
+                |> stepMsg (ScreenAction "start")
+                |> stepMsg (SeedReceived seed)
+
+        base =
+            init 42
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        finishedTurn =
+            runUntilExecEnd (stepMsg Submit { base | queue = [ East ] })
+    in
+    describe "tutorial preference"
+        [ test "the tutorial preference defaults to enabled and malformed settings decode to enabled" <|
+            \_ ->
+                Expect.equal ( True, True )
+                    ( initialModel.tutorialEnabled
+                    , (decodeSettings "" == True) && (decodeSettings "not json" == True) && (decodeSettings "{}" == True)
+                    )
+        , test "settings round-trip through encode/decode" <|
+            \_ ->
+                Expect.equal ( True, False )
+                    ( decodeSettings (encodeSettings True), decodeSettings (encodeSettings False) )
+        , test "the title toggle flips the preference, updates the label and issues a command" <|
+            \_ ->
+                let
+                    ( off, cmd ) =
+                        update (ScreenAction "tutorial") initialModel
+
+                    ( on, cmd2 ) =
+                        update (ScreenAction "tutorial") off
+                in
+                Expect.equal ( False, True, ( Just [ "Start", "How to play", "Tutorial: off" ], Just [ "Start", "How to play", "Tutorial: on" ] ) )
+                    ( off.tutorialEnabled, cmd /= Cmd.none && cmd2 /= Cmd.none, ( titleLabels off, titleLabels on ) )
+        , test "toggling stays on the title and leaves the save alone" <|
+            \_ ->
+                let
+                    withSave =
+                        { initialModel | saved = snapshot finishedTurn }
+
+                    ( after, _ ) =
+                        update (ScreenAction "tutorial") withSave
+                in
+                Expect.equal ( ScreenTitle, withSave.saved, withSave.screen )
+                    ( after.screen, after.saved, withSave.screen )
+        , test "SettingsLoaded applies a stored preference only before a local toggle" <|
+            \_ ->
+                let
+                    loaded =
+                        stepMsg (SettingsLoaded (encodeSettings False)) initialModel
+
+                    toggled =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    late =
+                        stepMsg (SettingsLoaded (encodeSettings True)) toggled
+                in
+                Expect.equal ( False, False, False )
+                    ( loaded.tutorialEnabled, toggled.tutorialEnabled, late.tutorialEnabled )
+        , test "SettingsLoaded on a menu screen other than title is ignored" <|
+            \_ ->
+                let
+                    help =
+                        stepMsg (ScreenAction "how-to-play") initialModel
+
+                    after =
+                        stepMsg (SettingsLoaded (encodeSettings False)) help
+                in
+                Expect.equal ( True, ScreenHelp ) ( after.tutorialEnabled, after.screen )
+        , test "with the preference off, START still shows the dialogue and skips the tutorial" <|
+            \_ ->
+                let
+                    off =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    started =
+                        runFromTitle 7 off
+
+                    open =
+                        dismissDialogue started
+
+                    view =
+                        drawView open
+                in
+                Expect.equal ( True, ( True, True, ( Nothing, True, True ) ) )
+                    ( started.dialogue /= Nothing
+                    , ( open.dialogue == Nothing
+                      , open.tutorial == Nothing
+                      , ( open.tutorial
+                        , view.frame.interactive
+                        , view.frame.cockpit == fullCockpit && view.frame.tutorial == Nothing
+                        )
+                      )
+                    )
+        , test "the dialogue still gates input while the tutorial is off" <|
+            \_ ->
+                let
+                    off =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    started =
+                        runFromTitle 7 off
+
+                    vp =
+                        worldToViewport started startCoord
+
+                    after =
+                        [ stepMsg (AddAction East) started
+                        , stepMsg Submit started
+                        , stepMsg (HudAction "1") started
+                        , stepMsg (TapTile vp) started
+                        ]
+                in
+                Expect.equal True (List.all (\m -> m.queue == [] && m.exec == Nothing && m.turn == 0 && m.screen == ScreenPlaying) after)
+        , test "with the preference off the player can queue, undo and submit right after the dialogue" <|
+            \_ ->
+                let
+                    off =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    open =
+                        dismissDialogue (runFromTitle 7 off)
+
+                    added =
+                        stepMsg (AddAction North) open
+
+                    undone =
+                        stepMsg RemoveAction added
+
+                    submitted =
+                        stepMsg Submit added
+                in
+                Expect.equal ( 1, ( 0, True, True ) )
+                    ( List.length added.queue
+                    , ( List.length undone.queue
+                      , submitted.exec /= Nothing
+                      , (drawView added).frame.hud.undoEnabled
+                      )
+                    )
+        , test "PLAY AGAIN skips the tutorial when the preference is off" <|
+            \_ ->
+                let
+                    off =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    replayed =
+                        off
+                            |> stepMsg (ScreenAction "play-again")
+                            |> stepMsg (SeedReceived 9)
+
+                    open =
+                        dismissDialogue replayed
+                in
+                Expect.equal ( False, Nothing ) ( off.tutorialEnabled, open.tutorial )
+        , test "a seed-only CONTINUE runs the tutorial only when the preference is on" <|
+            \_ ->
+                let
+                    seedPayload =
+                        Maybe.map encodeSave (snapshot base) |> Maybe.withDefault ""
+
+                    reloaded =
+                        stepMsg (StateLoaded seedPayload) initialModel
+
+                    onOpen =
+                        reloaded
+                            |> stepMsg (ScreenAction "continue")
+                            |> dismissDialogue
+
+                    offOpen =
+                        stepMsg (ScreenAction "tutorial") reloaded
+                            |> stepMsg (ScreenAction "continue")
+                            |> dismissDialogue
+                in
+                Expect.equal ( Just TutorialPath, ( Nothing, Nothing, True ) )
+                    ( Maybe.map .step onOpen.tutorial
+                    , ( Maybe.map .step offOpen.tutorial
+                      , offOpen.tutorial
+                      , offOpen.interactive
+                      )
+                    )
+        , test "a mid-tutorial save resumes its tutorial step even with the preference off" <|
+            \_ ->
+                let
+                    midTutorial =
+                        { base
+                            | turn = 2
+                            , tutorial =
+                                Just
+                                    { initialTutorial
+                                        | step = TutorialScanSlot
+                                        , queueShown = True
+                                        , oxygenShown = True
+                                        , fuelShown = True
+                                    }
+                        }
+
+                    saved =
+                        Maybe.map encodeSave (snapshot midTutorial) |> Maybe.withDefault ""
+
+                    reloaded =
+                        stepMsg (SettingsLoaded (encodeSettings False)) initialModel
+                            |> stepMsg (StateLoaded saved)
+
+                    resumed =
+                        stepMsg (ScreenAction "continue") reloaded
+                in
+                Expect.equal ( False, Just TutorialScanSlot )
+                    ( resumed.tutorialEnabled, Maybe.map .step resumed.tutorial )
+        , test "the preference survives TITLE, run end, START and PLAY AGAIN" <|
+            \_ ->
+                let
+                    off =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    titled =
+                        stepMsg (ScreenAction "title") { off | screen = ScreenResult }
+
+                    started =
+                        stepMsg (SeedReceived 7) off
+
+                    ended =
+                        stepMsg Submit { off | queue = [ North ], oxygen = 1 }
+
+                    replayed =
+                        off
+                            |> stepMsg (ScreenAction "play-again")
+                            |> stepMsg (SeedReceived 9)
+                in
+                Expect.equal [ False, False, False, False, True ]
+                    [ titled.tutorialEnabled
+                    , started.tutorialEnabled
+                    , ended.tutorialEnabled
+                    , replayed.tutorialEnabled
+                    , (stepMsg (ScreenAction "tutorial") off).tutorialEnabled
+                    ]
+        , test "the title menu with the toggle button fits the world area at wide and narrow windows" <|
+            \_ ->
+                let
+                    viewports =
+                        [ { width = 1280, height = 720 }
+                        , { width = 1920, height = 1080 }
+                        , { width = 640, height = 360 }
+                        , { width = 390, height = 844 }
+                        ]
+
+                    -- The menu is laid out on the canvas by screenLayout in
+                    -- src/port.js: same measurements as a plain title/help menu.
+                    boxFits model =
+                        let
+                            view =
+                                drawView model
+
+                            screen =
+                                view.frame.screen
+
+                            labels =
+                                screen |> Maybe.map (.buttons >> List.map .label) |> Maybe.withDefault []
+
+                            titleText =
+                                screen |> Maybe.map .title |> Maybe.withDefault ""
+
+                            textW text =
+                                if String.isEmpty text then
+                                    0
+
+                                else
+                                    String.length text * 6 - 1
+
+                            tall =
+                                view.frame.hudHeight >= 64
+
+                            pad =
+                                if tall then
+                                    4
+
+                                else
+                                    3
+
+                            gap =
+                                if tall then
+                                    4
+
+                                else
+                                    2
+
+                            bh =
+                                if tall then
+                                    24
+
+                                else
+                                    12
+
+                            minW =
+                                if tall then
+                                    24
+
+                                else
+                                    0
+
+                            widest =
+                                List.foldl (\l acc -> max acc (textW l + 6)) minW labels
+
+                            innerW =
+                                max (textW titleText) widest
+
+                            boxW =
+                                innerW + pad * 2
+
+                            boxH =
+                                7 + 6 + gap + List.length labels * (bh + gap) + pad * 2
+                        in
+                        boxW <= view.world.width && boxH <= view.world.height
+                in
+                Expect.equal [ True, True, True, True ] (List.map (\vp -> boxFits { initialModel | viewport = vp }) viewports)
+        , test "the two narrative dialogue lines stay the same with the tutorial off" <|
+            \_ ->
+                let
+                    off =
+                        stepMsg (ScreenAction "tutorial") initialModel
+
+                    started =
+                        runFromTitle 7 off
+
+                    lines =
+                        Maybe.map .lines started.dialogue
+                in
+                Expect.equal ( Just [ "YOU WAKE UP IN SPACE", "DOCK AT THE SPACE STATION" ], True )
+                    ( lines, started.interactive == False )
         ]
 
 
@@ -4330,8 +4693,7 @@ gameFlowTests =
                     screen =
                         (drawView initialModel).frame.screen
                 in
-                Expect.equal
-                    ( Just ( "title", "SPACE-A", [ "Start", "How to play" ] ) )
+                Expect.equal ( Just ( "title", "SPACE-A", [ "Start", "How to play", "Tutorial: on" ] ) )
                     (Maybe.map (\s -> ( s.kind, s.title, List.map .label s.buttons )) screen)
         , test "Start requests a fresh seed without starting the run yet" <|
             \_ ->
@@ -6349,7 +6711,7 @@ persistenceTests =
                     ( snapshot debugged == snapshot finishedTurn, Maybe.map .debug restored )
         , test "title shows Continue only with a save" <|
             \_ ->
-                Expect.equal ( Just [ "Start", "How to play" ], Just [ "Start", "Continue", "How to play" ] )
+                Expect.equal ( Just [ "Start", "How to play", "Tutorial: on" ], Just [ "Start", "Continue", "How to play", "Tutorial: on" ] )
                     ( titleLabels initialModel, titleLabels (savedModel finishedTurn) )
         , test "StateLoaded populates the save and an empty string clears it" <|
             \_ ->
@@ -6360,7 +6722,7 @@ persistenceTests =
                     empty =
                         stepMsg (StateLoaded "") initialModel
                 in
-                Expect.equal ( True, Just [ "Start", "How to play" ] )
+                Expect.equal ( True, Just [ "Start", "How to play", "Tutorial: on" ] )
                     ( withSave.saved /= Nothing, titleLabels empty )
         , test "Continue resumes a saved playing run" <|
             \_ ->
@@ -6510,7 +6872,7 @@ persistenceTests =
                     reloaded =
                         stepMsg (StateLoaded (payloadOf started)) initialModel
                 in
-                Expect.equal ( Just [ "Start", "Continue", "How to play" ], ScreenTitle )
+                Expect.equal ( Just [ "Start", "Continue", "How to play", "Tutorial: on" ], ScreenTitle )
                     ( titleLabels reloaded, reloaded.screen )
         , test "reloading with a finished-turn save shows Continue and resumes the run" <|
             \_ ->
@@ -6522,7 +6884,7 @@ persistenceTests =
                         stepMsg (ScreenAction "continue") reloaded
                 in
                 Expect.equal
-                    ( Just [ "Start", "Continue", "How to play" ], ScreenTitle, ( ScreenPlaying, durableFields finishedTurn ) )
+                    ( Just [ "Start", "Continue", "How to play", "Tutorial: on" ], ScreenTitle, ( ScreenPlaying, durableFields finishedTurn ) )
                     ( titleLabels reloaded, reloaded.screen, ( resumed.screen, durableFields resumed ) )
         , test "a corrupt or wrong-version save loaded from storage leaves the title without Continue" <|
             \_ ->
@@ -6539,8 +6901,8 @@ persistenceTests =
                 Expect.all
                     [ \_ -> Expect.equal True (malformed.saved == Nothing)
                     , \_ -> Expect.equal True (incompatible.saved == Nothing)
-                    , \_ -> Expect.equal (Just [ "Start", "How to play" ]) (titleLabels malformed)
-                    , \_ -> Expect.equal (Just [ "Start", "How to play" ]) (titleLabels incompatible)
+                    , \_ -> Expect.equal (Just [ "Start", "How to play", "Tutorial: on" ]) (titleLabels malformed)
+                    , \_ -> Expect.equal (Just [ "Start", "How to play", "Tutorial: on" ]) (titleLabels incompatible)
                     ]
                     ()
         ]
