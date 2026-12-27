@@ -4,7 +4,7 @@
 
 ### Requirement: Station edge arrow when off-screen
 
-While the world is drawn, when the station footprint is known and no footprint tile is inside the shown grid, the canvas SHALL draw a permanent yellow arrow at the world edge pointing toward the station. It SHALL be static and display only: no animation, no blink, no pointer hit area, and no change to the HUD layout, minimap or game rules.
+While the world is drawn, when the station footprint is known and no footprint tile is inside the shown grid, the canvas SHALL draw a permanent yellow arrow at the world edge pointing toward the station. The arrow SHALL be re-evaluated on every drawn frame and SHALL disappear in the same frame any footprint tile enters the shown grid. It SHALL be static and display only: no animation, no blink, no pointer hit area, and no change to the HUD layout, minimap or game rules.
 
 #### Scenario: Arrow appears when the station is off-screen
 - **WHEN** the station footprint is known, every footprint tile lies outside the shown grid and the world is drawn
@@ -23,8 +23,16 @@ While the world is drawn, when the station footprint is known and no footprint t
 - **THEN** the arrow is placed on the world edge whose direction matches the station's larger offset, at a position along that edge as close as possible to the station's direction, clamped so the whole arrow stays inside the world area
 
 #### Scenario: No arrow when the station is in view
-- **WHEN** any tile of the station footprint is inside the shown grid
+- **WHEN** any tile of the station footprint is inside the shown grid, including when only part of the footprint has entered the grid
 - **THEN** no station edge arrow is drawn
+
+#### Scenario: Arrow disappears as the station enters the view
+- **WHEN** the arrow is drawn and a camera pan, station glide or window resize brings any tile of the station footprint inside the shown grid
+- **THEN** the next drawn frame has no station edge arrow and the arrow never overlaps the visible station
+
+#### Scenario: Arrow reappears when the station leaves the view again
+- **WHEN** the arrow is hidden because the station is in view and the camera then moves so every footprint tile is outside the shown grid again
+- **THEN** the next drawn frame shows the station edge arrow on the matching edge
 
 #### Scenario: No arrow when the station is unknown
 - **WHEN** none of the station footprint tiles is known and the world is drawn

@@ -23,6 +23,10 @@ direction cue without opening the map or using a Ping action.
 - The arrow is hidden when the station is inside the view, when the station
   is not yet known under fog of war, and while the full map overlay is open;
   it is not drawn on the title and help screens, which draw no world.
+- The arrow SHALL disappear in the same frame any tile of the station
+  footprint enters the shown grid (including partial entry at an edge, and
+  when a camera pan, station glide or window resize brings the station into
+  view), and reappear once the station is off-screen again.
 - `canvas-hud` spec: new requirement "Station edge arrow when off-screen".
 
 ## Capabilities

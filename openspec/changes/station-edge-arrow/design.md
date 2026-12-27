@@ -57,6 +57,14 @@ tile string and camera-relative ship position; the arrow shares that rounding
 so it agrees with the drawn tiles. During a glide the anchor is
 `stationVisualAnchor model`, matching what the tile string draws.
 
+**Re-evaluated every frame, not cached.** The helper runs inside `drawView`
+from the current `cameraFloat`, `gridSize`, `stationVisualAnchor` and
+`model.known` on every `draw` (pan, glide step, resize and ship move all
+re-run `drawView`), so the arrow disappears on the same frame any footprint
+tile enters the grid, including partial entry. The check is the complement of
+the visibility rule, so the arrow can never be drawn while a station tile is
+drawn.
+
 **Side and placement.** Take the station centre in logical px:
 `cxTile = anchor.x - cameraXRound + cols // 2`, etc., with the footprint centre
 at `+ 1` tile (2x2 footprint). Compare the centre's offset from the world-area
@@ -97,6 +105,11 @@ because it would disagree with the tile grid at boundaries and make the
   correct: the player has seen the station and can fly toward it.
 - [Station glides under fog to an unknown footprint] → the arrow disappears
   once the footprint is no longer known; that matches the fog-honest map.
+- [Arrow lingers on the frame the station enters view] → the payload is
+  recomputed from the same camera/grid the tiles are drawn with, so the arrow
+  is absent on the first frame that draws any footprint tile; a test asserts
+  the hidden-at-edge and shown-just-off-edge cases on both sides of the
+  boundary.
 - [Arrow direction disagrees with the tile grid at a rounding boundary] →
   both use the same rounded camera, so they agree.
 - [Existing test "minimap payload ..." compares whole frame payloads] → add
