@@ -121,16 +121,24 @@ On every docking, before the station screen is shown, oxygen SHALL be restored t
 - **WHEN** the first undock glides the station to its new destination
 - **THEN** the ship remains on the tile where it docked and that tile is no longer part of the station footprint
 
-### Requirement: First undock glides the station away
-On the first `UNDOCK` of a run, the station SHALL move to a new destination tile 32 tiles away from its current anchor along a cardinal path, and its tile-by-tile glide SHALL be a purely visual animation. The station SHALL then remain at that new footprint for the rest of the run. Later docks and undocks SHALL NOT move the station again.
+### Requirement: Every undock glides the station on the hop ladder
+Every `UNDOCK` of a run SHALL glide the station to a new footprint, with the reach set by a fixed ladder that grows 16 tiles per hop (no upper cap).
 
 #### Scenario: First undock moves the station
 - **WHEN** the player activates `UNDOCK` for the first time in a run
 - **THEN** the station leaves its initial footprint, glides along a cardinal path, and settles on a new 2x2 footprint 32 tiles away
 
-#### Scenario: Later undocks leave the station in place
-- **WHEN** the player docks again and activates `UNDOCK` after the station has already moved once
-- **THEN** the station stays on its current footprint and only the station screen closes
+#### Scenario: Later undocks glide the station again
+- **WHEN** the player docks again and activates `UNDOCK` after the station has already moved at least once
+- **THEN** the station leaves its current footprint, glides along a cardinal path, and settles on a new 2x2 footprint on the next ladder reach
+
+#### Scenario: Hop reach follows the ladder
+- **WHEN** the station has glided `k` times and the player undocks again
+- **THEN** the new destination lies on the depth-`32 + 16 * k` BFS frontier from the current anchor
+
+#### Scenario: Ladder has no upper cap
+- **WHEN** the run makes many undocks
+- **THEN** each glide's reach is 16 tiles longer than the previous one, with no maximum hop count
 
 #### Scenario: Glide costs no resources and does not tick
 - **WHEN** the station glides after `UNDOCK`
@@ -142,13 +150,13 @@ On the first `UNDOCK` of a run, the station SHALL move to a new destination tile
 
 #### Scenario: The undock save is not blocked by the glide
 - **WHEN** the player activates `UNDOCK` and the glide starts
-- **THEN** the updated run state, including the moved station anchor and cleared footprint, is saved immediately rather than waiting for the glide to finish
+- **THEN** the updated run state, including the moved station anchor, cleared footprint and hop count, is saved immediately rather than waiting for the glide to finish
 
-### Requirement: Station destination and path rule
-The station's destination SHALL be chosen deterministically from the world seed and the turn counter at undock. Its path SHALL be the shortest cardinal path found by the player's bounded BFS (unseen tiles passable, only known obstacles blocking), with obstacle clusters smaller than 3 connected tiles ignored. The destination SHALL lie on the depth-32 BFS frontier, or on the deepest reachable layer when the frontier is empty.
+### Requirement: Station destination and path rule on the hop frontier
+The station's destination SHALL be chosen deterministically from the world seed and the turn counter at undock, on the BFS frontier at the current hop's reach (or on the deepest reachable layer when that frontier is empty). Its path SHALL be the shortest cardinal path found by the player's bounded BFS, with unseen tiles passable and only known obstacle clusters of 3+ connected tiles blocking.
 
 #### Scenario: Destination is seed and turn deterministic
-- **WHEN** the same seed and turn counter undock the station
+- **WHEN** the same seed and turn counter undock the station on the same hop
 - **THEN** the station chooses the same destination and path every time
 
 #### Scenario: Small obstacle clusters do not block the station
@@ -163,9 +171,9 @@ The station's destination SHALL be chosen deterministically from the world seed 
 - **WHEN** the station's shortest path crosses unseen tiles
 - **THEN** the path may include them and the station does not stop at them
 
-#### Scenario: Station picks a depth-32 destination
-- **WHEN** the station computes its destination from the anchor
-- **THEN** the chosen tile lies on the depth-32 BFS frontier, or on the deepest reachable layer if the frontier is empty
+#### Scenario: Station picks a destination on the current hop's frontier
+- **WHEN** the station computes its destination from the anchor on hop `h`
+- **THEN** the chosen tile lies on the depth-`32 + 16 * (h - 1)` BFS frontier, or on the deepest reachable layer if the frontier is empty
 
 ### Requirement: Station glide animates only visible positions
 A station glide position SHALL be visible when any of the four tiles of the station footprint at that position is visited. The glide SHALL animate only through the visible part of its route, ending when the station would leave the last visible position.
@@ -203,6 +211,10 @@ When the station starts its glide, its previous 2x2 footprint SHALL become empty
 #### Scenario: New footprint becomes the station
 - **WHEN** the station settles on its destination
 - **THEN** the destination 2x2 footprint tiles resolve to the station kind
+
+#### Scenario: Repeated hops clear every previous footprint
+- **WHEN** the station glides a second or later time
+- **THEN** the footprint it leaves becomes empty space and the earlier cleared footprints stay empty space
 
 ### Requirement: Station upgrade rows
 The station screen SHALL show one row per upgrade track with the track name, its current level against its maximum, the effect of the next level, and a buy button showing the next level's price. A row's buy button SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in salvage parts.
