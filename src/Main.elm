@@ -237,6 +237,7 @@ type alias FrameView =
     , cue : Maybe CueView
     , log : List LogView
     , logFlights : List LogFlight
+    , iconFlights : List IconFlightView
     , executing : Bool
     , animating : Bool
     , tutorial : Maybe TutorialView
@@ -372,6 +373,21 @@ type alias PickupLogEntry =
     , amount : Int
     , age : Float
     , target : Coord
+    }
+
+
+type alias IconFlight =
+    { kind : String
+    , target : Coord
+    , age : Float
+    }
+
+
+type alias IconFlightView =
+    { kind : String
+    , progress : Float
+    , x : Float
+    , y : Float
     }
 
 
@@ -1083,6 +1099,7 @@ type alias Model =
     , mapOpen : Bool
     , menuOpen : Bool
     , log : List PickupLogEntry
+    , iconFlights : List IconFlight
     , tutorial : Maybe TutorialState
     , tutorialEnabled : Bool
     , settingsTouched : Bool
@@ -1765,6 +1782,37 @@ logDuration =
 logFade : Float
 logFade =
     1000
+
+
+iconFlyDuration : Float
+iconFlyDuration =
+    250
+
+
+iconFlightKind : Action -> Maybe String
+iconFlightKind action =
+    case action of
+        Scan ->
+            Just "scan"
+
+        Ping ->
+            Just "ping"
+
+        Laser _ ->
+            Just "laser"
+
+        _ ->
+            Nothing
+
+
+iconTarget : Action -> Coord -> Coord
+iconTarget action fallback =
+    case action of
+        Laser target ->
+            target
+
+        _ ->
+            fallback
 
 
 refuelCost : Int
@@ -2604,6 +2652,7 @@ init seed =
     , mapOpen = False
     , menuOpen = False
     , log = []
+    , iconFlights = []
     , tutorial = Nothing
     , tutorialEnabled = True
     , settingsTouched = False
@@ -3590,7 +3639,11 @@ headingName dir =
 addAction : Action -> Model -> Model
 addAction action model =
     if List.length model.queue < actionLimit model then
-        { model | queue = model.queue ++ [ action ] }
+        let
+            next =
+                { model | queue = model.queue ++ [ action ] }
+        in
+        flyIcon action next
 
     else
         model
@@ -3601,9 +3654,53 @@ queueAction action model =
     addAction action model
 
 
+flyIcon : Action -> Model -> Model
+flyIcon action model =
+    case iconFlightKind action of
+        Just kind ->
+            { model | iconFlights = { kind = kind, target = iconTarget action (queueOrigin model), age = 0 } :: model.iconFlights }
+
+        Nothing ->
+            model
+
+
 removeAction : Model -> Model
 removeAction model =
-    { model | queue = List.take (List.length model.queue - 1) model.queue }
+    let
+        kept =
+            List.take (List.length model.queue - 1) model.queue
+    in
+    { model
+        | queue = kept
+        , iconFlights = pruneIconFlights model kept model.iconFlights
+    }
+
+
+pruneIconFlights : Model -> List Action -> List IconFlight -> List IconFlight
+pruneIconFlights model queue flights =
+    let
+        queued =
+            List.foldl
+                (\action ( m, acc ) ->
+                    let
+                        next =
+                            previewStep action m
+
+                        kind =
+                            iconFlightKind action
+                    in
+                    case kind of
+                        Just k ->
+                            ( next, ( k, iconTarget action next.ship ) :: acc )
+
+                        Nothing ->
+                            ( next, acc )
+                )
+                ( model, [] )
+                queue
+                |> Tuple.second
+    in
+    List.filter (\f -> List.member ( f.kind, f.target ) queued) flights
 
 
 undoAction : Model -> Model
@@ -3824,6 +3921,7 @@ beginExecution model =
     else
         { model
             | queue = []
+            , iconFlights = []
             , interactive = False
             , hovered = Nothing
             , armed = Nothing
@@ -3907,8 +4005,19 @@ stepFrame t model =
         |> advanceGlide dt
         |> advanceExec dt
         |> advanceLog dt
+        |> advanceIconFlights dt
         |> recenter
         |> stepCamera dt
+
+
+advanceIconFlights : Float -> Model -> Model
+advanceIconFlights dt model =
+    { model
+        | iconFlights =
+            model.iconFlights
+                |> List.map (\f -> { f | age = f.age + dt })
+                |> List.filter (\f -> f.age < iconFlyDuration)
+    }
 
 
 advanceLog : Float -> Model -> Model
@@ -4830,11 +4939,57 @@ tapTile pos model =
                     List.foldl queueAction model (actions ++ List.filterMap identity [ model.armed ])
                         |> disarm
 
+                else if List.isEmpty actions && not (List.isEmpty model.queue) then
+                    cycleQueueEnd model
+
                 else
                     List.foldl queueAction model actions
 
             Nothing ->
                 model
+
+-- The queue-end tile cycle: moves only -> Scan -> Ping -> moves only.
+
+
+cycleQueueEnd : Model -> Model
+cycleQueueEnd model =
+    case List.reverse model.queue of
+        [] ->
+            model
+
+        last ::
+            rest ->
+                let
+                    prefix =
+                        List.reverse rest
+
+                    free =
+                        List.length model.queue < actionLimit model
+                in
+                case last of
+                    Scan ->
+                        { model | queue = prefix }
+                            |> pruneFlights
+                            |> addAction Ping
+
+                    Ping ->
+                        { model | queue = prefix }
+                            |> pruneFlights
+
+                    _ ->
+                        if free then
+                            { model | queue = prefix ++ [ last ] }
+                                |> pruneFlights
+                                |> addAction Scan
+
+                        else
+                            model
+
+
+pruneFlights : Model -> Model
+pruneFlights model =
+    { model | iconFlights = pruneIconFlights model model.queue model.iconFlights }
+
 
 laserCommit : Model -> Coord -> Parents -> Maybe (List Action)
 laserCommit model target parents =
@@ -5410,6 +5565,9 @@ isIdleFrame msg next before =
                 False
 
             else if before.log /= next.log then
+                False
+
+            else if before.iconFlights /= next.iconFlights then
                 False
 
             else if next.tutorial /= Nothing || before.tutorial /= Nothing || next.dialogue /= Nothing || before.dialogue /= Nothing then
@@ -6738,8 +6896,18 @@ drawView model =
                                 Nothing
                         )
                         model.log
+                , iconFlights =
+                    List.map
+                        (\entry ->
+                            { kind = entry.kind
+                            , progress = clamp 0 1 (entry.age / iconFlyDuration)
+                            , x = (toFloat entry.target.x - camX + toFloat (cols // 2)) * toFloat tileSize + toFloat tileSize / 2
+                            , y = (toFloat entry.target.y - camY + toFloat (rows // 2)) * toFloat tileSize + toFloat tileSize / 2
+                            }
+                        )
+                        model.iconFlights
                 , executing = executing model
-                , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing || model.tutorial /= Nothing || not (List.isEmpty model.log)
+                , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing || model.tutorial /= Nothing || not (List.isEmpty model.log) || not (List.isEmpty model.iconFlights)
                 , tutorial = tutorial
                 , cockpit = cockpit
                 , stationArrow = stationArrowAt model cols rows ( camX, camY )

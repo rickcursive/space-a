@@ -322,6 +322,42 @@
     ],
   };
 
+  function drawIconMask(mask, x, y, cell, color) {
+    ctx.fillStyle = color;
+    for (var row = 0; row < mask.length; row++) {
+      var line = mask[row];
+      for (var col = 0; col < line.length; col++) {
+        if (line[col] === "#") {
+          ctx.fillRect(x + col * cell, y + row * cell, cell, cell);
+        }
+      }
+    }
+  }
+
+  // Queued ability icons appear on their committed tile, starting three tiles
+  // across, and shrink in place down to the 9 px tile icon.
+  function drawIconFlights(world, frame, layout) {
+    var flights = frame.iconFlights || [];
+    if (flights.length === 0) {
+      return;
+    }
+    var icons = { scan: scanIcon, ping: pingIcon, laser: laserIcon };
+    var s = world.tileSize || 16;
+    var startCell = Math.max(1, Math.floor((3 * s) / 9));
+    for (var i = 0; i < flights.length; i++) {
+      var f = flights[i];
+      var mask = icons[f.kind];
+      if (!mask) {
+        continue;
+      }
+      var p = Math.max(0, Math.min(1, f.progress || 0));
+      var cell = Math.max(1, Math.round(startCell + (1 - startCell) * p));
+      var x = Math.round(f.x - 4.5 * cell);
+      var y = Math.round(f.y - 4.5 * cell);
+      drawIconMask(mask, x, y, cell, hudColors.text);
+    }
+  }
+
   function drawMask(mask, colors, x, y, scale) {
     var s = scale || 1;
     for (var row = 0; row < mask.length; row++) {
@@ -2315,6 +2351,7 @@
     drawDebugPanel(world, frame);
     drawTutorialOverlay(world, frame, layout);
     drawCockpitCue(world, frame, layout);
+    drawIconFlights(world, frame, layout);
 
     if (lastScreen) {
       drawScreen(world, frame);

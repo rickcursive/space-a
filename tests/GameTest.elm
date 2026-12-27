@@ -34,6 +34,7 @@ suite =
         , escapeMenuTests
         , pickupLogTests
         , stationArrowTests
+        , iconFlightTests
         ]
 
 
@@ -3394,8 +3395,8 @@ navigationTests =
                     again =
                         tapAt committed target
                 in
-                Expect.equal ( Nothing, [ East, East ], [ East, East ] )
-                    ( committed.hovered, committed.queue, again.queue )
+                Expect.equal ( [ East, East ], [ East, East, Scan ] )
+                    ( committed.queue, again.queue )
         , test "committing an unreachable tile queues nothing" <|
             \_ ->
                 let
@@ -3419,7 +3420,7 @@ navigationTests =
                         tapAt on startCoord
                 in
                 Expect.equal ( True, Just { x = 1, y = 0 }, [] ) ( tapped.interactive, tapped.hovered, tapped.queue )
-        , test "tapping the ship with a queue keeps the queue and mode" <|
+        , test "tapping the ship with a queued Scan at the queue end cycles it to Ping" <|
             \_ ->
                 let
                     on =
@@ -3428,7 +3429,7 @@ navigationTests =
                     tapped =
                         tapAt on startCoord
                 in
-                Expect.equal ( True, [ Scan ], Just startCoord ) ( tapped.interactive, tapped.queue, tapped.hovered )
+                Expect.equal ( True, [ Ping ], Just startCoord ) ( tapped.interactive, tapped.queue, tapped.hovered )
         , test "tapping the ship with a non-empty queue queues the path back to it" <|
             \_ ->
                 let
@@ -3747,6 +3748,101 @@ navigationTests =
                         worldToViewport on { x = 1, y = 0 }
                 in
                 Expect.equal [ ( scanVp, True ) ] marked
+        , test "queue-end tap cycles moves only -> Scan -> Ping -> moves only" <|
+            \_ ->
+                let
+                    end =
+                        { x = 2, y = 0 }
+
+                    on =
+                        { base | interactive = True, queue = [ East, East ] }
+
+                    once =
+                        tapAt on end
+
+                    twice =
+                        tapAt once end
+
+                    thrice =
+                        tapAt twice end
+                in
+                Expect.equal ( [ East, East, Scan ], [ East, East, Ping ], [ East, East ] )
+                    ( once.queue, twice.queue, thrice.queue )
+        , test "queue-end tap cannot add Scan in a full queue but still cycles Scan -> Ping" <|
+            \_ ->
+                let
+                    full =
+                        { base | interactive = True, queue = List.repeat maxActions East }
+
+                    scanned =
+                        { full | queue = List.append (List.repeat (maxActions - 1) East) [ Scan ] }
+
+                    tappedFull =
+                        tapTile (worldToViewport full { x = maxActions, y = 0 }) full
+
+                    tappedScan =
+                        tapTile (worldToViewport scanned { x = maxActions - 1, y = 0 }) scanned
+                in
+                Expect.equal ( List.repeat maxActions East, List.append (List.repeat (maxActions - 1) East) [ Ping ] )
+                    ( tappedFull.queue, tappedScan.queue )
+        , test "cycling a queued Ping back to moves only frees the slot" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East, East, Ping ] }
+
+                    tapped =
+                        tapAt on { x = 2, y = 0 }
+                in
+                Expect.equal ( [ East, East ], List.length on.queue - 1 )
+                    ( tapped.queue, List.length tapped.queue )
+        , test "queue-end tap leaves the earlier queued actions untouched" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East, Scan, East ] }
+
+                    tapped =
+                        tapAt on { x = 2, y = 0 }
+                in
+                Expect.equal [ East, Scan, East, Scan ] tapped.queue
+        , test "queue-end tap with an armed ability commits the ability instead of cycling" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, armed = Just Scan, queue = [ East, East ] }
+
+                    tapped =
+                        tapAt on { x = 2, y = 0 }
+                in
+                Expect.equal ( [ East, East, Scan ], Nothing )
+                    ( tapped.queue, tapped.armed )
+        , test "queue-end tap while executing does not cycle" <|
+            \_ ->
+                let
+                    running =
+                        base
+                            |> addAction East
+                            |> beginExecution
+
+                    tapped =
+                        tapAt running { x = 1, y = 0 }
+                in
+                Expect.equal running.queue tapped.queue
+        , test "a cycled ability resolves in queue order" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East, East ] }
+
+                    cycled =
+                        tapAt on { x = 2, y = 0 }
+
+                    submitted =
+                        submit cycled
+                in
+                Expect.equal ( { x = 2, y = 0 }, 1, Playing )
+                    ( submitted.ship, submitted.turn, submitted.status )
         ]
 
 
@@ -7736,4 +7832,123 @@ miningTests =
                         String.slice ((vp.row * 480 + vp.col) * 2) ((vp.row * 480 + vp.col) * 2 + 1) ""
                 in
                 Expect.equal "1" (String.left 1 (cellCode m ringIceCell))
+        ]
+
+
+iconFlightTests : Test
+iconFlightTests =
+    let
+        base =
+            init 37
+
+        tapAt model coord =
+            tapTile (worldToViewport model coord) model
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        advance ms m =
+            let
+                go t x =
+                    if t >= ms then
+                        x
+
+                    else
+                        go (t + 16) (stepFrame (x.prevFrame + 16) x)
+            in
+            go 0 (stepFrame 1 { m | prevFrame = 0 })
+    in
+    describe "queued ability icon flight"
+        [ test "armed scan commit emits a scan flight to the tile" <|
+            \_ ->
+                let
+                    armed =
+                        { base | interactive = True, armed = Just Scan, queue = [ East, East ] }
+
+                    tapped =
+                        tapAt armed { x = 2, y = 0 }
+                in
+                Expect.equal [ ( "scan", { x = 2, y = 0 } ) ]
+                    (List.map (\f -> ( f.kind, f.target )) tapped.iconFlights)
+        , test "in-place armed scan commit emits a flight at the ship tile" <|
+            \_ ->
+                let
+                    tapped =
+                        tapAt { base | interactive = True, armed = Just Scan } startCoord
+                in
+                Expect.equal [ ( "scan", startCoord ) ]
+                    (List.map (\f -> ( f.kind, f.target )) tapped.iconFlights)
+        , test "queue-end cycle to Scan and Ping emits flights and drops them on moves only" <|
+            \_ ->
+                let
+                    end =
+                        { x = 2, y = 0 }
+
+                    on =
+                        { base | interactive = True, queue = [ East, East ] }
+
+                    once =
+                        tapAt on end
+
+                    twice =
+                        tapAt once end
+
+                    thrice =
+                        tapAt twice end
+                in
+                Expect.equal [ [ "scan" ], [ "ping" ], [] ]
+                    [ List.map .kind once.iconFlights
+                    , List.map .kind twice.iconFlights
+                    , List.map .kind thrice.iconFlights
+                    ]
+        , test "armed laser commit emits a laser flight to the mineable tile" <|
+            \_ ->
+                let
+                    armed =
+                        stepMsg (AbilitySlot 3) { base | ship = { x = 0, y = -1 }, interactive = True }
+
+                    tapped =
+                        tapAt armed ringIceCell
+                in
+                Expect.equal [ ( "laser", ringIceCell ) ]
+                    (List.map (\f -> ( f.kind, f.target )) tapped.iconFlights)
+        , test "undo drops a flight whose queued ability was removed" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East, East ] }
+
+                    cycled =
+                        tapAt on { x = 2, y = 0 }
+
+                    undone =
+                        stepMsg RemoveAction cycled
+                in
+                Expect.equal ( [ "scan" ], [], [ East, East ] )
+                    ( List.map .kind cycled.iconFlights
+                    , List.map .kind undone.iconFlights
+                    , undone.queue
+                    )
+        , test "the frame reports the flight with advancing progress and animating" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, queue = [ East, East ] }
+
+                    cycled =
+                        tapAt on { x = 2, y = 0 }
+
+                    frameAt ms =
+                        (drawView (advance ms cycled)).frame
+
+                    first =
+                        frameAt 100
+
+                    late =
+                        frameAt 400
+                in
+                Expect.equal ( ( 1, True ), ( True, 0 ) )
+                    ( ( List.length first.iconFlights, first.animating )
+                    , ( (List.head first.iconFlights |> Maybe.withDefault { kind = "", progress = 0, x = 0, y = 0 }).progress > 0, List.length late.iconFlights )
+                    )
         ]
