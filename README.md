@@ -9,6 +9,12 @@ or oxygen runs out. Built with Elm (rules and state machine in
 
 <https://rickcursive.github.io/space-a/>
 
+## Social
+
+- Dev diary (YouTube playlist): <https://www.youtube.com/watch?v=EIAMFVe8fJA>
+- Twitch: <https://www.twitch.tv/rickcursive>
+- Bluesky: <https://bsky.app/profile/rickcursive.bsky.social>
+
 ## Run locally
 
 The project uses [devenv](https://devenv.sh) for its toolchain (Nix). See
