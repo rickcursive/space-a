@@ -187,7 +187,7 @@ The station screen SHALL lay out its full content (stat strip, upgrade rows and 
 
 #### Scenario: Station panel fits a short window
 - **WHEN** the station screen is drawn in a small or short window where the preferred layout would exceed the logical height
-- **THEN** the whole panel, including all three upgrade rows and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
+- **THEN** the whole panel, including all four upgrade rows and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
 
 #### Scenario: Station controls stay tappable after fitting
 - **WHEN** the station screen is fitted to a narrow or short window
