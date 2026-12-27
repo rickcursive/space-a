@@ -5644,6 +5644,9 @@ toggleArmed ability model =
     else if List.length model.queue >= actionLimit model then
         model
 
+    else if oneSlotLeft model then
+        queueAction ability model |> disarm
+
     else
         { model | armed = Just ability, interactive = True }
 
@@ -5656,8 +5659,38 @@ toggleLaser model =
     else if List.length model.queue >= actionLimit model then
         model
 
+    else if oneSlotLeft model then
+        case lastSlotLaserTarget model of
+            Just target ->
+                queueAction (Laser target) model |> disarm
+
+            Nothing ->
+                { model | armed = Just (Laser model.ship), interactive = True }
+
     else
         { model | armed = Just (Laser model.ship), interactive = True }
+
+
+oneSlotLeft : Model -> Bool
+oneSlotLeft model =
+    model.tutorial == Nothing && List.length model.queue == actionLimit model - 1
+
+
+lastSlotLaserTarget : Model -> Maybe Coord
+lastSlotLaserTarget model =
+    let
+        origin =
+            queueOrigin model
+
+        mineableAt c =
+            if isKnownMineable model c then
+                Just c
+
+            else
+                Nothing
+    in
+    List.filterMap (mineableAt << add origin) cardinalDeltas
+        |> List.head
 
 
 tileSize : Int
