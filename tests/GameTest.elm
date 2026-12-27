@@ -30,6 +30,7 @@ suite =
         , persistenceTests
         , mapTests
         , tutorialPreferenceTests
+        , escapeMenuTests
         ]
 
 
@@ -7195,4 +7196,337 @@ persistenceTests =
                     , \_ -> Expect.equal (Just [ "Start", "How to play", "Tutorial: on" ]) (titleLabels incompatible)
                     ]
                     ()
+        ]
+
+
+escapeMenuTests : Test
+escapeMenuTests =
+    let
+        base =
+            init 42
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        runUntilGlideEnd m =
+            let
+                go x =
+                    if x.glide /= Nothing then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        started =
+            startRun 7 initialModel
+
+        tapUntilClosed model =
+            let
+                go n m =
+                    if n <= 0 || m.dialogue == Nothing then
+                        m
+
+                    else
+                        go (n - 1) (stepMsg DialogueTap m)
+            in
+            go 40 model
+
+        tutorialOpen =
+            tapUntilClosed started
+
+        dismissDialogue model =
+            tapUntilClosed model
+
+        advanceTo pred model =
+            let
+                go n m =
+                    if n <= 0 || pred m then
+                        m
+
+                    else
+                        go (n - 1) (stepFrame (m.prevFrame + 16) m)
+            in
+            go 400 model
+
+        menuPayload =
+            Maybe.map (\s -> ( s.kind, s.title, List.map .label s.buttons ))
+
+        finishedTurn =
+            runUntilExecEnd (stepMsg Submit { base | queue = [ East ] })
+
+        savedModel m =
+            { initialModel | saved = snapshot m }
+
+        titleLabels m =
+            (drawView m).frame.screen
+                |> Maybe.map (.buttons >> List.map .label)
+
+        dockedRun =
+            { base | ship = stationCoord, screen = ScreenStation, fuel = 5, oxygen = 3, parts = 5 }
+
+        runningTurn =
+            stepMsg Submit { base | queue = [ East, West ] }
+
+        gliding =
+            stepMsg (ScreenAction "undock") dockedRun
+
+        mapOpened =
+            stepMsg (KeyAction "map") base
+
+        cueBlink =
+            { tutorialOpen
+                | tutorial =
+                    Maybe.map (\state -> { state | cue = Just CueQueue, elapsed = 0 }) tutorialOpen.tutorial
+            }
+
+        cueDialogue =
+            advanceTo (\m -> m.dialogue /= Nothing) cueBlink
+    in
+    describe "escape menu"
+        [ test "Escape opens the menu on the playing screen without changing the run" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "escape") base
+
+                    payload =
+                        menuPayload (drawView opened).frame.screen
+                in
+                Expect.equal
+                    ( True, True, Just ( "menu", "MENU", [ "RESUME", "QUIT TO TITLE" ] ) )
+                    ( opened.menuOpen, (drawView base).frame.screen == Nothing, payload )
+        , test "the menu draw payload carries the distinct button action ids" <|
+            \_ ->
+                let
+                    buttons =
+                        Maybe.map (.buttons >> List.map (\b -> ( b.id, b.label ))) (drawView (stepMsg (KeyAction "escape") base)).frame.screen
+                in
+                Expect.equal (Just [ ( "resume", "RESUME" ), ( "quit", "QUIT TO TITLE" ) ]) buttons
+        , test "RESUME and a second Escape close the menu with the run unchanged" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "escape") base
+
+                    resumed =
+                        stepMsg (ScreenAction "resume") opened
+
+                    toggled =
+                        stepMsg (KeyAction "escape") opened
+
+                    untouched model =
+                        model.ship == base.ship && model.queue == base.queue && model.fuel == base.fuel && model.oxygen == base.oxygen && model.parts == base.parts && model.turn == base.turn && model.known == base.known && model.armed == base.armed && model.tutorial == base.tutorial && model.screen == ScreenPlaying
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( False, False, True ) ( resumed.menuOpen, toggled.menuOpen, (drawView resumed).frame.screen == Nothing )
+                    , \_ -> Expect.equal ( True, True ) ( untouched resumed, untouched toggled )
+                    ]
+                    ()
+        , test "Escape is ignored during turn execution and station glide execution" <|
+            \_ ->
+                let
+                    turnDuring =
+                        stepMsg (KeyAction "escape") runningTurn
+
+                    glideDuring =
+                        stepMsg (KeyAction "escape") gliding
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( True, True ) ( executing runningTurn, executing gliding )
+                    , \_ -> Expect.equal ( False, False ) ( turnDuring.menuOpen, glideDuring.menuOpen )
+                    ]
+                    ()
+        , test "Escape is ignored on the title, help, station and result screens" <|
+            \_ ->
+                let
+                    screens =
+                        [ ScreenTitle, ScreenHelp, ScreenStation, ScreenResult ]
+
+                    after =
+                        List.map (\screen -> stepMsg (KeyAction "escape") { base | screen = screen }) screens
+                in
+                Expect.equal [ False, False, False, False ]
+                    (List.map (\m -> m.menuOpen) after)
+        , test "Escape closes an open map and does not open the menu" <|
+            \_ ->
+                let
+                    closed =
+                        stepMsg (KeyAction "escape") mapOpened
+                in
+                Expect.equal ( False, False ) ( closed.mapOpen, closed.menuOpen )
+        , test "Escape dismisses the starting dialogue without opening the menu" <|
+            \_ ->
+                let
+                    dismissed =
+                        stepMsg (KeyAction "escape") started
+
+                    tapped =
+                        dismissDialogue started
+
+                    sameState =
+                        dismissed.dialogue == tapped.dialogue && dismissed.tutorial == tapped.tutorial && dismissed.interactive == tapped.interactive
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Nothing, False ) ( dismissed.dialogue, dismissed.menuOpen )
+                    , \_ -> Expect.equal ( True, True ) ( sameState, dismissed.tutorial == Just initialTutorial )
+                    ]
+                    ()
+        , test "Escape dismisses a tutorial cue dialogue with the last-line effects" <|
+            \_ ->
+                let
+                    dismissed =
+                        stepMsg (KeyAction "escape") cueDialogue
+
+                    lastLine =
+                        dismissDialogue cueDialogue
+                in
+                Expect.equal ( Nothing, False, True )
+                    ( dismissed.dialogue, dismissed.menuOpen, dismissed.tutorial == lastLine.tutorial && dismissed.interactive == lastLine.interactive && (drawView dismissed).frame.tutorial == (drawView lastLine).frame.tutorial )
+        , test "Escape is ignored during a tutorial cue blink" <|
+            \_ ->
+                let
+                    after =
+                        stepMsg (KeyAction "escape") cueBlink
+                in
+                Expect.equal ( False, True )
+                    ( after.menuOpen, after.tutorial == cueBlink.tutorial )
+        , test "Escape opens the menu during a tutorial step without changing the step, queue or cue" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "escape") tutorialOpen
+
+                    resumed =
+                        stepMsg (ScreenAction "resume") opened
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( True, Just TutorialPath ) ( opened.menuOpen, Maybe.map .step opened.tutorial )
+                    , \_ -> Expect.equal True ( opened.tutorial == tutorialOpen.tutorial && opened.queue == tutorialOpen.queue )
+                    , \_ -> Expect.equal ( False, True ) ( resumed.menuOpen, resumed.tutorial == tutorialOpen.tutorial && (drawView resumed).frame.tutorial == (drawView tutorialOpen).frame.tutorial )
+                    ]
+                    ()
+        , test "game input is ignored while the menu is open" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "escape") base
+
+                    vp =
+                        worldToViewport opened { x = 1, y = 0 }
+
+                    attempts =
+                        [ stepMsg (HoverTile (Just vp)) opened
+                        , stepMsg (TapTile vp) opened
+                        , stepMsg (AddAction East) opened
+                        , stepMsg (AbilitySlot 1) opened
+                        , stepMsg (HudAction "Submit") opened
+                        , stepMsg Submit opened
+                        , stepMsg (KeyAction "submit") opened
+                        , stepMsg (KeyAction "1") opened
+                        , stepMsg (KeyAction "map") opened
+                        , stepMsg (MapAction "open") opened
+                        ]
+                in
+                Expect.equal True
+                    (List.all (\m -> m.menuOpen && not m.mapOpen && m.hovered == opened.hovered && m.queue == opened.queue && m.armed == opened.armed && m.exec == Nothing) attempts)
+        , test "QUIT TO TITLE ends the run view and keeps the saved run" <|
+            \_ ->
+                let
+                    savedOpened =
+                        stepMsg (KeyAction "escape") (savedModel finishedTurn)
+
+                    quit =
+                        stepMsg (ScreenAction "quit") savedOpened
+
+                    resumed =
+                        stepMsg (ScreenAction "continue") quit
+
+                    sameRun m =
+                        m.seed == finishedTurn.seed && m.turn == finishedTurn.turn && m.ship == finishedTurn.ship && m.heading == finishedTurn.heading && m.fuel == finishedTurn.fuel && m.oxygen == finishedTurn.oxygen && m.parts == finishedTurn.parts && m.upgrades == finishedTurn.upgrades && m.known == finishedTurn.known && m.collected == finishedTurn.collected && m.stationAnchor == finishedTurn.stationAnchor && m.cleared == finishedTurn.cleared && m.stationHops == finishedTurn.stationHops && m.status == finishedTurn.status
+                in
+                Expect.all
+                    [ \_ ->
+                        Expect.equal
+                            ( ScreenTitle, False, True )
+                            ( quit.screen, quit.menuOpen, quit.saved /= Nothing )
+                    , \_ ->
+                        Expect.equal
+                            ( Nothing, Just [ "Start", "Continue", "How to play", "Tutorial: on" ] )
+                            ( (drawView quit).frame.tutorial, titleLabels quit )
+                    , \_ ->
+                        Expect.equal ( ScreenPlaying, False ) ( resumed.screen, resumed.menuOpen )
+                    , \_ ->
+                        Expect.equal ( True, True ) ( sameRun resumed && resumed.saved == quit.saved, (drawView resumed).frame.screen == Nothing )
+                    ]
+                    ()
+        , test "RESUME leaves the run and tutorial unchanged" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (KeyAction "escape") tutorialOpen
+
+                    resumed =
+                        stepMsg (ScreenAction "resume") opened
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( False, True ) ( resumed.menuOpen, resumed.tutorial == tutorialOpen.tutorial )
+                    , \_ -> Expect.equal ( True, True ) ( resumed.queue == tutorialOpen.queue && resumed.armed == tutorialOpen.armed && resumed.ship == tutorialOpen.ship, (drawView resumed).frame.tutorial == (drawView tutorialOpen).frame.tutorial )
+                    ]
+                    ()
+        , test "quitting does not write or clear the save" <|
+            \_ ->
+                let
+                    before =
+                        savedModel finishedTurn
+
+                    opened =
+                        stepMsg (KeyAction "escape") before
+
+                    quit =
+                        stepMsg (ScreenAction "quit") opened
+
+                    resumed =
+                        stepMsg (ScreenAction "resume") opened
+                in
+                Expect.equal [ True, True, True, True, True, True ]
+                    [ persistValue (KeyAction "escape") before opened == Nothing
+                    , persistValue (ScreenAction "quit") opened quit == Nothing
+                    , persistValue (ScreenAction "resume") opened resumed == Nothing
+                    , quit.saved == before.saved
+                    , opened.saved == before.saved
+                    , resumed.saved == before.saved
+                    ]
+        , test "the menu is not part of the save and a restored run has it closed" <|
+            \_ ->
+                let
+                    plain =
+                        snapshot finishedTurn
+
+                    withMenu =
+                        snapshot { finishedTurn | menuOpen = True }
+
+                    restored =
+                        stepMsg (ScreenAction "continue") (savedModel finishedTurn)
+
+                    encoded =
+                        Maybe.map encodeSave plain |> Maybe.withDefault ""
+                in
+                Expect.equal [ True, False, False ]
+                    [ plain == withMenu
+                    , String.contains "menu" encoded
+                    , restored.menuOpen
+                    ]
         ]

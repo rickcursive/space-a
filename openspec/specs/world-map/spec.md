@@ -102,7 +102,7 @@ The minimap, the full map and the world tile view SHALL derive tile visibility a
 - **THEN** the saved data contains no map data and the restored map reflects the restored known, collected, station and cleared state
 
 ### Requirement: Map opens from the minimap or the M key
-While the game is playing, no dialogue is active and no turn is executing, tapping the minimap or pressing `M` SHALL open the full map overlay. Opening the map SHALL NOT change the ship, queue, resources, turn, visibility or world state, SHALL NOT tick the world and SHALL be allowed during the tutorial. The minimap tap and `M` SHALL be ignored during a dialogue, while a turn is executing and on the title, help, station and result screens.
+While the game is playing, no dialogue is active, no turn is executing and the escape menu is closed, tapping the minimap or pressing `M` SHALL open the full map overlay. Opening the map SHALL NOT change the ship, queue, resources, turn, visibility or world state, SHALL NOT tick the world and SHALL be allowed during the tutorial. The minimap tap and `M` SHALL be ignored during a dialogue, while a turn is executing, while the escape menu is open and on the title, help, station and result screens.
 
 #### Scenario: Tap the minimap opens the map
 - **WHEN** the game is playing and the player clicks or taps the minimap
@@ -123,6 +123,10 @@ While the game is playing, no dialogue is active and no turn is executing, tappi
 #### Scenario: Map does not open during a dialogue or execution
 - **WHEN** the starting dialogue is active or a turn is executing and the player taps the minimap or presses `M`
 - **THEN** the map stays closed
+
+#### Scenario: Map does not open while the escape menu is open
+- **WHEN** the escape menu is open and the player taps the minimap or presses `M`
+- **THEN** the map stays closed and the escape menu stays open
 
 #### Scenario: Map key and minimap tap are ignored on other screens
 - **WHEN** the title, help, station or result screen is shown and the player presses `M` or taps where the minimap would be

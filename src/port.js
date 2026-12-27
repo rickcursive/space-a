@@ -1213,7 +1213,7 @@
     if (!s || !layout) {
       return;
     }
-    if (s.kind === "result" || s.kind === "station") {
+    if (s.kind === "result" || s.kind === "station" || s.kind === "menu") {
       ctx.fillStyle = "rgba(5, 6, 10, 0.72)";
       ctx.fillRect(0, 0, world.width, world.height);
     } else {
@@ -1766,7 +1766,7 @@
       drawScreen(world, frame);
       return;
     }
-    lastScreen = screenKind === "result" || screenKind === "station" ? screenLayout(world, frame) : null;
+    lastScreen = screenKind === "result" || screenKind === "station" || screenKind === "menu" ? screenLayout(world, frame) : null;
 
     var s = world.tileSize;
     var ox = -Math.round(world.camFracX * s);

@@ -112,8 +112,8 @@ The keyboard SHALL map `M` to the map toggle and `Escape` to the modal-close and
 - **THEN** the map closes
 
 #### Scenario: Escape with the map closed does nothing
-- **WHEN** the map is closed, no dialogue, cue blink or execution is active and the player presses `Escape` on the playing screen
-- **THEN** the game state, queue, hover and screens are unchanged
+- **WHEN** the map is closed, a turn is executing (or a tutorial cue is blinking) and the player presses `Escape` on the playing screen
+- **THEN** the game state, queue, hover and screens are unchanged and no escape menu opens
 
 #### Scenario: Escape opens the menu when the map and dialogue are closed
 - **WHEN** the game is playing with no map, dialogue, cue blink or execution active and the player presses `Escape`

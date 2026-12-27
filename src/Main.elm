@@ -1030,6 +1030,7 @@ type alias Model =
     , debug : Bool
     , debugTaps : Int
     , mapOpen : Bool
+    , menuOpen : Bool
     , tutorial : Maybe TutorialState
     , tutorialEnabled : Bool
     , settingsTouched : Bool
@@ -1799,25 +1800,30 @@ advanceDialogue model =
                 { model | dialogue = Just { dialogue | line = dialogue.line + 1, elapsed = 0 } }
 
             else
-                { model
-                    | dialogue = Nothing
-                    , interactive = model.status == Playing
-                    , tutorial =
-                        case model.tutorial of
-                            Just state ->
-                                Just state
-
-                            Nothing ->
-                                if model.status == Playing && model.tutorialEnabled then
-                                    Just initialTutorial
-
-                                else
-                                    Nothing
-                }
-                    |> finishTutorialDialogue
+                closeDialogue model
 
         Nothing ->
             model
+
+
+closeDialogue : Model -> Model
+closeDialogue model =
+    { model
+        | dialogue = Nothing
+        , interactive = model.status == Playing
+        , tutorial =
+            case model.tutorial of
+                Just state ->
+                    Just state
+
+                Nothing ->
+                    if model.status == Playing && model.tutorialEnabled then
+                        Just initialTutorial
+
+                    else
+                        Nothing
+    }
+        |> finishTutorialDialogue
 
 
 finishTutorialDialogue : Model -> Model
@@ -2420,6 +2426,7 @@ init seed =
     , debug = False
     , debugTaps = 0
     , mapOpen = False
+    , menuOpen = False
     , tutorial = Nothing
     , tutorialEnabled = True
     , settingsTouched = False
@@ -2446,6 +2453,7 @@ startRun seed model =
         | screen = ScreenPlaying
         , dialogue = Just initialDialogue
         , interactive = False
+        , menuOpen = False
         , tutorial = Nothing
         , viewport = model.viewport
         , prevFrame = model.prevFrame
@@ -4610,6 +4618,21 @@ updateScreen action model =
         "title" ->
             ( { model | screen = ScreenTitle, tutorial = Nothing }, Cmd.none )
 
+        "resume" ->
+            ( { model | menuOpen = False }, Cmd.none )
+
+        "quit" ->
+            ( { model
+                | screen = ScreenTitle
+                , menuOpen = False
+                , mapOpen = False
+                , tutorial = Nothing
+                , interactive = False
+                , hovered = Nothing
+              }
+            , Cmd.none
+            )
+
         "continue" ->
             case model.saved of
                 Just saved ->
@@ -4771,9 +4794,6 @@ debugShipTap hit model =
 updateGame : Msg -> Model -> ( Model, Cmd Msg )
 updateGame msg model =
     let
-        playing =
-            model.screen == ScreenPlaying && model.dialogue == Nothing
-
         mapMsg =
             isMapMessage msg
 
@@ -4798,178 +4818,225 @@ updateGame msg model =
                     False
 
         next =
-            if not (tutorialAllows msg model) then
-                model
+            case msg of
+                KeyAction "escape" ->
+                    escapeAction model
 
-            else if model.mapOpen && not mapMsg && not mapPassThrough then
-                model
-
-            else
-                case msg of
-                MapAction label ->
-                    if label == "open" then
-                        if mapAllowed model then
-                            { model | mapOpen = True, hovered = Nothing }
-
-                        else
-                            model
-
-                    else if label == "close" then
-                        if model.mapOpen then
-                            { model | mapOpen = False }
-
-                        else
-                            model
-
-                    else
+                _ ->
+                    if model.menuOpen && not mapPassThrough then
                         model
 
-                AddAction a ->
-                    if not playing || executing model then
+                    else if not (tutorialAllows msg model) then
+                        model
+
+                    else if model.mapOpen && not mapMsg && not mapPassThrough then
                         model
 
                     else
-                        queueAction a model
-
-                RemoveAction ->
-                    if not playing || executing model then
-                        model
-
-                    else
-                        undoAction model
-
-                Submit ->
-                    if not playing || executing model then
-                        model
-
-                    else
-                        beginExecution model
-
-                Frame t ->
-                    stepFrame t model
-
-                PanStart pos ->
-                    if model.mapOpen then
-                        model
-
-                    else
-                        panStart pos model
-
-                PanMove pos ->
-                    panMove pos model
-
-                PanEnd ->
-                    panEnd model
-
-                Resize w h ->
-                    { model | viewport = { width = w, height = h } }
-
-                HoverTile maybePos ->
-                    if playing then
-                        hoverTile maybePos model
-
-                    else
-                        model
-
-                TapTile pos ->
-                    if playing then
-                        tapTile pos model
-
-                    else
-                        model
-
-                AbilitySlot slot ->
-                    if not playing || executing model then
-                        model
-
-                    else if slot == 1 then
-                        toggleArmed Scan model
-
-                    else if slot == 2 then
-                        toggleArmed Ping model
-
-                    else
-                        model
-
-                KeyAction label ->
-                    if label == "map" then
-                        if model.screen /= ScreenPlaying then
-                            model
-
-                        else if model.mapOpen then
-                            { model | mapOpen = False }
-
-                        else if mapAllowed model then
-                            { model | mapOpen = True, hovered = Nothing }
-
-                        else
-                            model
-
-                    else if label == "escape" then
-                        if model.mapOpen then
-                            { model | mapOpen = False }
-
-                        else
-                            model
-
-                    else if model.screen /= ScreenPlaying then
-                        model
-
-                    else if label == "submit" then
-                        if model.dialogue /= Nothing then
-                            advanceDialogue model
-
-                        else
-                            updateGame Submit model |> Tuple.first
-
-                    else
-                        case String.toInt label of
-                            Just slot ->
-                                updateGame (AbilitySlot slot) model |> Tuple.first
-
-                            Nothing ->
-                                model
-
-                HudAction label ->
-                    if not playing then
-                        model
-
-                    else
-                        case hudMessage label of
-                            Just m ->
-                                updateGame m model
-                                    |> Tuple.first
-
-                            Nothing ->
-                                model
-
-                DialogueTap ->
-                    if model.screen == ScreenPlaying then
-                        advanceDialogue model
-
-                    else
-                        model
-
-                ShipTap _ ->
-                    model
-
-                ScreenAction _ ->
-                    model
-
-                SeedReceived _ ->
-                    model
-
-                StateLoaded _ ->
-                    model
-
-                SettingsLoaded _ ->
-                    model
+                        gameCase msg model
     in
     if isIdleFrame msg next model then
         ( next, Cmd.none )
 
     else
         ( tutorialAfter msg model next, drawCmd (tutorialAfter msg model next) )
+
+
+escapeAction : Model -> Model
+escapeAction model =
+    if model.screen /= ScreenPlaying then
+        model
+
+    else if executing model then
+        model
+
+    else if model.menuOpen then
+        { model | menuOpen = False }
+
+    else if model.mapOpen then
+        { model | mapOpen = False }
+
+    else if model.dialogue /= Nothing then
+        closeDialogue model
+
+    else if tutorialCueActive model then
+        model
+
+    else
+        { model | menuOpen = True, hovered = Nothing }
+
+
+tutorialCueActive : Model -> Bool
+tutorialCueActive model =
+    case model.tutorial of
+        Just state ->
+            state.cue /= Nothing
+
+        Nothing ->
+            False
+
+
+gameCase : Msg -> Model -> Model
+gameCase msg model =
+    let
+        playing =
+            model.screen == ScreenPlaying && model.dialogue == Nothing
+    in
+    case msg of
+        MapAction label ->
+            if label == "open" then
+                if mapAllowed model then
+                    { model | mapOpen = True, hovered = Nothing }
+
+                else
+                    model
+
+            else if label == "close" then
+                if model.mapOpen then
+                    { model | mapOpen = False }
+
+                else
+                    model
+
+            else
+                model
+
+        AddAction a ->
+            if not playing || executing model then
+                model
+
+            else
+                queueAction a model
+
+        RemoveAction ->
+            if not playing || executing model then
+                model
+
+            else
+                undoAction model
+
+        Submit ->
+            if not playing || executing model then
+                model
+
+            else
+                beginExecution model
+
+        Frame t ->
+            stepFrame t model
+
+        PanStart pos ->
+            if model.mapOpen then
+                model
+
+            else
+                panStart pos model
+
+        PanMove pos ->
+            panMove pos model
+
+        PanEnd ->
+            panEnd model
+
+        Resize w h ->
+            { model | viewport = { width = w, height = h } }
+
+        HoverTile maybePos ->
+            if playing then
+                hoverTile maybePos model
+
+            else
+                model
+
+        TapTile pos ->
+            if playing then
+                tapTile pos model
+
+            else
+                model
+
+        AbilitySlot slot ->
+            if not playing || executing model then
+                model
+
+            else if slot == 1 then
+                toggleArmed Scan model
+
+            else if slot == 2 then
+                toggleArmed Ping model
+
+            else
+                model
+
+        KeyAction label ->
+            if label == "map" then
+                if model.screen /= ScreenPlaying then
+                    model
+
+                else if model.mapOpen then
+                    { model | mapOpen = False }
+
+                else if mapAllowed model then
+                    { model | mapOpen = True, hovered = Nothing }
+
+                else
+                    model
+
+            else if label == "escape" then
+                model
+
+            else if model.screen /= ScreenPlaying then
+                model
+
+            else if label == "submit" then
+                if model.dialogue /= Nothing then
+                    advanceDialogue model
+
+                else
+                    updateGame Submit model |> Tuple.first
+
+            else
+                case String.toInt label of
+                    Just slot ->
+                        updateGame (AbilitySlot slot) model |> Tuple.first
+
+                    Nothing ->
+                        model
+
+        HudAction label ->
+            if not playing then
+                model
+
+            else
+                case hudMessage label of
+                    Just m ->
+                        updateGame m model
+                            |> Tuple.first
+
+                    Nothing ->
+                        model
+
+        DialogueTap ->
+            if model.screen == ScreenPlaying then
+                advanceDialogue model
+
+            else
+                model
+
+        ShipTap _ ->
+            model
+
+        ScreenAction _ ->
+            model
+
+        SeedReceived _ ->
+            model
+
+        StateLoaded _ ->
+            model
+
+        SettingsLoaded _ ->
+            model
 
 
 isIdleFrame : Msg -> Model -> Model -> Bool
@@ -5410,7 +5477,7 @@ mapView model cols rows =
 
 mapAllowed : Model -> Bool
 mapAllowed model =
-    model.screen == ScreenPlaying && model.dialogue == Nothing && not (executing model)
+    model.screen == ScreenPlaying && model.dialogue == Nothing && not (executing model) && not model.menuOpen
 
 
 rockVariant : Coord -> Int
@@ -5818,7 +5885,23 @@ drawView model =
                     model.dialogue
 
             screen =
-                case model.screen of
+                if model.screen == ScreenPlaying && model.menuOpen then
+                    Just
+                        { kind = "menu"
+                        , resource = ""
+                        , title = "MENU"
+                        , lines = []
+                        , turns = 0
+                        , buttons =
+                            [ { id = "resume", label = "RESUME", enabled = True }
+                            , { id = "quit", label = "QUIT TO TITLE", enabled = True }
+                            ]
+                        , rows = []
+                        , layout = Nothing
+                        }
+
+                else
+                    case model.screen of
                     ScreenTitle ->
                         Just
                             { kind = "title"
