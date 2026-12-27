@@ -5770,6 +5770,40 @@ tutorialTests =
                     , Nothing
                     )
                     ( planDialogue, texts, afterSecondTap.dialogue )
+        , test "a first tap on the highlighted path tile commits without any hover" <|
+            \_ ->
+                let
+                    highlighted =
+                        List.head (tilesOf tutorialModel)
+                            |> Maybe.withDefault { col = 0, row = 0 }
+
+                    tapped =
+                        stepMsg (TapTile highlighted) tutorialModel
+
+                    shown =
+                        runUntil (\m -> m.dialogue /= Nothing) tapped
+                in
+                Expect.equal ( 1, Just [ "AS A SPACE-SHIP COMMANDER YOU HAVE TO PLAN YOUR MOVES AHEAD", "ONCE READY YOUR SHIP WILL EXECUTE THE PLAN STEP BY STEP" ] )
+                    ( List.length tapped.queue, Maybe.map .lines shown.dialogue )
+        , test "an off-target tutorial tap sets no hover or preview" <|
+            \_ ->
+                let
+                    otherTile =
+                        case List.head (tilesOf tutorialModel) of
+                            Just first ->
+                                { col = first.col + 1, row = first.row }
+
+                            Nothing ->
+                                { col = 0, row = 0 }
+
+                    tapped =
+                        stepMsg (TapTile otherTile) tutorialModel
+
+                    view =
+                        viewOf tapped
+                in
+                Expect.equal ( ( Nothing, [] ), ( Nothing, 0, Just TutorialPath ) )
+                    ( ( tapped.hovered, view.hoverPath ), ( view.target, List.length tapped.queue, tutorialStepOf tapped ) )
         , test "the path step only accepts the next highlighted tile" <|
             \_ ->
                 let
