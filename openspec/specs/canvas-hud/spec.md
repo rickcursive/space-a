@@ -153,7 +153,7 @@ The title screen, the how-to-play panel, the end-of-run result screen and the st
 
 #### Scenario: Station screen drawn over the frozen world
 - **WHEN** the station screen is shown
-- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, stat strip, upgrade rows and `REFUEL`, `UNDOCK` and `END RUN` buttons is drawn on the canvas above it
+- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, stat strip, upgrade rows and `REFUEL` and `UNDOCK` buttons is drawn on the canvas above it
 
 #### Scenario: Narrow windows still show the menu screens
 - **WHEN** the window width is below 720 px and a menu screen is shown
@@ -175,7 +175,7 @@ When the title screen, help panel, result screen or station screen is shown, poi
 - **THEN** no tile becomes hovered
 
 #### Scenario: Clicking a station button activates it
-- **WHEN** the station screen is shown and the player clicks an enabled `REFUEL`, `UNDOCK` or `END RUN` button
+- **WHEN** the station screen is shown and the player clicks an enabled `REFUEL` or `UNDOCK` button
 - **THEN** that station action is sent to the game and no tile input is generated
 
 #### Scenario: Clicking a station upgrade buy button activates it
@@ -187,7 +187,7 @@ The station screen SHALL lay out its full content (stat strip, upgrade rows and 
 
 #### Scenario: Station panel fits a short window
 - **WHEN** the station screen is drawn in a small or short window where the preferred layout would exceed the logical height
-- **THEN** the whole panel, including all three upgrade rows and the `REFUEL`, `UNDOCK` and `END RUN` buttons, is drawn inside the canvas with no control cut off or off-screen
+- **THEN** the whole panel, including all three upgrade rows and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
 
 #### Scenario: Station controls stay tappable after fitting
 - **WHEN** the station screen is fitted to a narrow or short window

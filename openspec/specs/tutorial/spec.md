@@ -220,7 +220,7 @@ The tutorial SHALL draw its highlight on the canvas in the pixel-art style: a hi
 - **THEN** the game reports itself as animating so the browser keeps delivering frames
 
 ### Requirement: Tutorial ends when the run ends
-If the run ends (lost or ended from the station) while the tutorial is still active, the tutorial SHALL end and the result screen SHALL be shown without any tutorial highlight.
+If the run ends (lost) while the tutorial is still active, the tutorial SHALL end and the result screen SHALL be shown without any tutorial highlight.
 
 #### Scenario: Run loss during the tutorial
 - **WHEN** a turn resolves with fuel or oxygen at zero away from the station while a tutorial step is active

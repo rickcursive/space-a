@@ -411,11 +411,6 @@ type Status
     | Lost
 
 
-type RunEnd
-    = RunLost
-    | RunEnded
-
-
 type Screen
     = ScreenTitle
     | ScreenHelp
@@ -1003,7 +998,6 @@ type alias Model =
     , parts : Int
     , upgrades : Upgrades
     , status : Status
-    , endReason : RunEnd
     , screen : Screen
     , viewport : Viewport
     , interactive : Bool
@@ -2392,7 +2386,6 @@ init seed =
     , parts = 0
     , upgrades = noUpgrades
     , status = Playing
-    , endReason = RunLost
     , screen = ScreenPlaying
     , viewport = { width = 1280, height = 720 }
     , interactive = True
@@ -2472,7 +2465,6 @@ type alias SavedRun =
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , status : Status
-    , endReason : RunEnd
     , screen : Screen
     , tutorial : Maybe SavedTutorial
     }
@@ -2502,7 +2494,6 @@ seedOnly seed =
     , stationAnchor = base.stationAnchor
     , cleared = base.cleared
     , status = base.status
-    , endReason = base.endReason
     , screen = ScreenPlaying
     , tutorial = Nothing
     }
@@ -2569,7 +2560,6 @@ snapshot model =
                         , stationAnchor = model.stationAnchor
                         , cleared = model.cleared
                         , status = model.status
-                        , endReason = model.endReason
                         , screen = model.screen
                         , tutorial = Maybe.map saveTutorial model.tutorial
                         }
@@ -2601,7 +2591,6 @@ restoreRun saved current =
             , stationAnchor = saved.stationAnchor
             , cleared = saved.cleared
             , status = saved.status
-            , endReason = saved.endReason
             , screen = saved.screen
             , interactive = saved.screen == ScreenPlaying
             , tutorial = Maybe.map restoreTutorial saved.tutorial
@@ -2642,7 +2631,6 @@ encodeSave saved =
                 , ( "stationAnchor", coordEncoder saved.stationAnchor )
                 , ( "cleared", coordsEncoder saved.cleared )
                 , ( "status", E.string (statusName saved.status) )
-                , ( "endReason", E.string (endReasonName saved.endReason) )
                 , ( "screen", E.string (screenName saved.screen) )
                 , ( "tutorial", tutorialEncoder saved.tutorial )
                 ]
@@ -2698,16 +2686,6 @@ statusName status =
 
         Lost ->
             "lost"
-
-
-endReasonName : RunEnd -> String
-endReasonName reason =
-    case reason of
-        RunLost ->
-            "run-lost"
-
-        RunEnded ->
-            "run-ended"
 
 
 screenName : Screen -> String
@@ -2787,39 +2765,34 @@ fullSaveDecoder seed turn =
                                                                                                     JD.field "status" statusDecoder
                                                                                                         |> JD.andThen
                                                                                                             (\status ->
-                                                                                                                JD.field "endReason" endReasonDecoder
+                                                                                                                JD.field "screen" screenDecoder
                                                                                                                     |> JD.andThen
-                                                                                                                        (\endReason ->
-                                                                                                                            JD.field "screen" screenDecoder
+                                                                                                                        (\screen ->
+                                                                                                                            JD.field "tutorial" (JD.nullable tutorialDecoder)
                                                                                                                                 |> JD.andThen
-                                                                                                                                    (\screen ->
-                                                                                                                                        JD.field "tutorial" (JD.nullable tutorialDecoder)
+                                                                                                                                    (\tutorial ->
+                                                                                                                                        JD.field "stationAnchor" coordDecoder
                                                                                                                                             |> JD.andThen
-                                                                                                                                                (\tutorial ->
-                                                                                                                                                    JD.field "stationAnchor" coordDecoder
-                                                                                                                                                        |> JD.andThen
-                                                                                                                                                            (\stationAnchor ->
-                                                                                                                                                                JD.field "cleared" coordsDecoder
-                                                                                                                                                                    |> JD.map
-                                                                                                                                                                        (\cleared ->
-                                                                                                                                                                            { seed = seed
-                                                                                                                                                                            , turn = turn
-                                                                                                                                                                            , ship = ship
-                                                                                                                                                                            , heading = heading
-                                                                                                                                                                            , fuel = fuel
-                                                                                                                                                                            , oxygen = oxygen
-                                                                                                                                                                            , parts = parts
-                                                                                                                                                                            , upgrades = upgrades
-                                                                                                                                                                            , known = known
-                                                                                                                                                                            , collected = collected
-                                                                                                                                                                            , stationAnchor = stationAnchor
-                                                                                                                                                                            , cleared = cleared
-                                                                                                                                                                            , status = status
-                                                                                                                                                                            , endReason = endReason
-                                                                                                                                                                            , screen = screen
-                                                                                                                                                                            , tutorial = tutorial
-                                                                                                                                                                            }
-                                                                                                                                                                        )
+                                                                                                                                                (\stationAnchor ->
+                                                                                                                                                    JD.field "cleared" coordsDecoder
+                                                                                                                                                        |> JD.map
+                                                                                                                                                            (\cleared ->
+                                                                                                                                                                { seed = seed
+                                                                                                                                                                , turn = turn
+                                                                                                                                                                , ship = ship
+                                                                                                                                                                , heading = heading
+                                                                                                                                                                , fuel = fuel
+                                                                                                                                                                , oxygen = oxygen
+                                                                                                                                                                , parts = parts
+                                                                                                                                                                , upgrades = upgrades
+                                                                                                                                                                , known = known
+                                                                                                                                                                , collected = collected
+                                                                                                                                                                , stationAnchor = stationAnchor
+                                                                                                                                                                , cleared = cleared
+                                                                                                                                                                , status = status
+                                                                                                                                                                , screen = screen
+                                                                                                                                                                , tutorial = tutorial
+                                                                                                                                                                }
                                                                                                                                                             )
                                                                                                                                                 )
                                                                                                                                     )
@@ -2896,23 +2869,6 @@ statusDecoder =
 
                     _ ->
                         JD.fail "unknown status"
-            )
-
-
-endReasonDecoder : JD.Decoder RunEnd
-endReasonDecoder =
-    JD.string
-        |> JD.andThen
-            (\s ->
-                case s of
-                    "run-lost" ->
-                        JD.succeed RunLost
-
-                    "run-ended" ->
-                        JD.succeed RunEnded
-
-                    _ ->
-                        JD.fail "unknown end reason"
             )
 
 
@@ -3033,13 +2989,6 @@ persistValue msg before after =
 
                 "upgrade:scanner" ->
                     upgradeSaved before after
-
-                "end-run" ->
-                    if before.screen == ScreenStation && after.screen == ScreenResult then
-                        Just ""
-
-                    else
-                        Nothing
 
                 "title" ->
                     if after.screen == ScreenTitle && before.screen /= ScreenTitle then
@@ -3367,7 +3316,7 @@ submit model =
                 }
         in
         if evaluated == Lost then
-            { base | screen = ScreenResult, endReason = RunLost, interactive = False }
+            { base | screen = ScreenResult, interactive = False }
 
         else if arrived then
             { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False }
@@ -3891,7 +3840,6 @@ finishPhase model =
                             if model.status == Lost then
                                 { cleared
                                     | screen = ScreenResult
-                                    , endReason = RunLost
                                     , interactive = False
                                     , hovered = Nothing
                                     , armed = Nothing
@@ -4579,15 +4527,6 @@ updateScreen action model =
 
                 else
                     leaveStation { model | screen = ScreenPlaying }
-
-              else
-                model
-            , Cmd.none
-            )
-
-        "end-run" ->
-            ( if model.screen == ScreenStation then
-                leaveStation { model | screen = ScreenResult, endReason = RunEnded, tutorial = Nothing }
 
               else
                 model
@@ -5665,12 +5604,7 @@ drawView model =
                         "GAME OVER"
 
             resultTitle =
-                case model.endReason of
-                    RunLost ->
-                        "GAME OVER"
-
-                    RunEnded ->
-                        "RUN ENDED"
+                "GAME OVER"
 
             hud =
                 { fuel = model.fuel
@@ -5769,7 +5703,6 @@ drawView model =
                             footer =
                                 [ { id = "refuel", label = "Refuel", enabled = canRefuel model }
                                 , { id = "undock", label = "Undock", enabled = True }
-                                , { id = "end-run", label = "End run", enabled = True }
                                 ]
 
                             upgradeRows =

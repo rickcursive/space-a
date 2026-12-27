@@ -1489,18 +1489,18 @@ stationTests =
                         submit { undocked | queue = [ East ] }
                 in
                 Expect.equal { x = stationCoord.x + 1, y = stationCoord.y } moved.ship
-        , test "End run shows RUN ENDED with turns and salvage parts" <|
+        , test "End run action no longer ends the run" <|
             \_ ->
                 let
-                    ended =
+                    after =
                         stepMsg (ScreenAction "end-run") { docked | turn = 4, parts = 6 }
 
                     screen =
-                        (drawView ended).frame.screen
+                        (drawView docked).frame.screen
                 in
                 Expect.equal
-                    ( ScreenResult, Just ( "result", "RUN ENDED", [ "TURNS TAKEN 4", "SALVAGE 6" ] ) )
-                    ( ended.screen, Maybe.map (\s -> ( s.kind, s.title, s.lines )) screen )
+                    ( ScreenStation, Playing, Just [ ( "Refuel", True ), ( "Undock", True ) ] )
+                    ( after.screen, after.status, Maybe.map (List.map (\b -> ( b.label, b.enabled )) << .buttons) screen )
         , test "world input is ignored on the station screen" <|
             \_ ->
                 let
@@ -2356,7 +2356,7 @@ upgradeTests =
                       , Maybe.map (\l -> l.box.w <= view.world.width) layout == Just True
                       )
                     , ( Maybe.map (\l -> List.all inBounds l.buttons && rowsInside l) layout == Just True
-                      , Maybe.map (\l -> List.length l.buttons == 7) layout == Just True
+                      , Maybe.map (\l -> List.length l.buttons == 6) layout == Just True
                       )
                     )
         , test "station layout keeps buy and footer buttons tappable at a short window" <|
@@ -2383,7 +2383,7 @@ upgradeTests =
                 Expect.equal
                     ( True, True, True )
                     ( List.length buyButtons == 4 && List.all (\b -> b.h >= 9 && inBounds b) buyButtons
-                    , List.length footerButtons == 3 && List.all (\b -> b.h >= 9 && inBounds b) footerButtons
+                    , List.length footerButtons == 2 && List.all (\b -> b.h >= 9 && inBounds b) footerButtons
                     , List.all (\b -> List.all (\o -> b.id == o.id || not (overlaps b o)) buttons) buttons
                     )
         , test "station layout steps down detail in a tiny buffer" <|
@@ -2490,7 +2490,7 @@ upgradeTests =
                             _ ->
                                 0
                 in
-                Expect.equal True (gaps >= 2 && List.length footer == 3)
+                Expect.equal True (gaps >= 2 && List.length footer == 2)
         , test "station layout draws section separators when there is room" <|
             \_ ->
                 let
@@ -2526,7 +2526,7 @@ upgradeTests =
                 Expect.equal
                     ( ScreenStation, True, True )
                     ( resized.screen
-                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 7) layout == Just True
+                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 6) layout == Just True
                     , Maybe.map (\l -> List.all (\b -> b.h >= 9) l.buttons) layout == Just True
                     )
         ]
@@ -4482,7 +4482,7 @@ gameFlowTests =
                 in
                 Expect.equal
                     ( Just ( "station", "STATION" )
-                    , Just [ ( "Refuel", False ), ( "Undock", True ), ( "End run", True ) ]
+                    , Just [ ( "Refuel", False ), ( "Undock", True ) ]
                     )
                     ( Maybe.map (\s -> ( s.kind, s.title )) screen
                     , Maybe.map (\s -> List.map (\b -> ( b.label, b.enabled )) s.buttons) screen
@@ -4525,35 +4525,17 @@ gameFlowTests =
                     ( Maybe.andThen (List.head << .lines) screen
                     , Maybe.map (List.map .label << .buttons) screen
                     )
-        , test "End run shows RUN ENDED on the result screen" <|
-            \_ ->
-                let
-                    docked =
-                        runUntilExecEnd (stepMsg Submit dockRun)
-
-                    ended =
-                        stepMsg (ScreenAction "end-run") docked
-
-                    screen =
-                        (drawView ended).frame.screen
-                in
-                Expect.equal
-                    ( ScreenResult, Just ( "result", "RUN ENDED" ) )
-                    ( ended.screen, Maybe.map (\s -> ( s.kind, s.title )) screen )
         , test "the result screen shows the salvage parts held" <|
             \_ ->
                 let
-                    docked =
-                        runUntilExecEnd (stepMsg Submit dockRun)
-
-                    ended =
-                        stepMsg (ScreenAction "end-run") { docked | parts = 5 }
+                    done =
+                        runUntilExecEnd (stepMsg Submit { base | oxygen = 1, parts = 5, queue = [ North ] })
 
                     screen =
-                        (drawView ended).frame.screen
+                        (drawView done).frame.screen
                 in
-                Expect.equal ( Just [ "TURNS TAKEN 1", "SALVAGE 5" ] )
-                    (Maybe.map .lines screen)
+                Expect.equal ( ScreenResult, Just [ "TURNS TAKEN 1", "SALVAGE 5" ] )
+                    ( done.screen, Maybe.map .lines screen )
         , test "Play again requests a new seed" <|
             \_ ->
                 let
@@ -4654,8 +4636,8 @@ dialogueTests =
             in
             go m
 
-        winRun =
-            { base | ship = { x = stationCoord.x - 1, y = stationCoord.y }, queue = [ East ] }
+        loseRun =
+            { base | oxygen = 1, queue = [ North ] }
     in
     describe "starting dialogue"
         [ test "dialogue lines stay in-world and state the goal" <|
@@ -4867,8 +4849,7 @@ dialogueTests =
                         stepMsg (SeedReceived 7) initialModel
 
                     finished =
-                        runUntilExecEnd (stepMsg Submit winRun)
-                            |> stepMsg (ScreenAction "end-run")
+                        runUntilExecEnd (stepMsg Submit loseRun)
 
                     replay =
                         stepMsg (SeedReceived 9) (stepMsg (ScreenAction "play-again") finished)
@@ -6153,7 +6134,7 @@ persistenceTests =
         durableFields m =
             ( ( ( m.seed, m.turn, m.ship ), ( m.heading, m.fuel, m.oxygen ) )
             , ( m.parts, m.upgrades, ( m.known, m.collected ) )
-            , ( m.status, m.endReason, m.screen )
+            , ( m.status, m.screen )
             )
 
         titleLabels m =
@@ -6226,6 +6207,23 @@ persistenceTests =
                 in
                 Expect.equal ( True, False, Just 0 )
                     ( decoded /= Nothing, String.contains "scanner" legacy, Maybe.map (.upgrades >> .scanner) decoded )
+        , test "the save payload omits endReason and still decodes a v2 save that has it" <|
+            \_ ->
+                let
+                    payload =
+                        payloadOf finishedTurn
+
+                    legacy =
+                        String.replace "\"status\":\"playing\"" "\"status\":\"playing\",\"endReason\":\"run-ended\"" payload
+
+                    decoded =
+                        decodeSave legacy
+                in
+                Expect.equal [ False, True, True ]
+                    [ String.contains "endReason" payload
+                    , String.contains "endReason" legacy
+                    , decoded /= Nothing
+                    ]
         , test "snapshot is Nothing on title, help and result screens and while executing" <|
             \_ ->
                 let
@@ -6468,18 +6466,17 @@ persistenceTests =
                     refuelOutside =
                         stepMsg (ScreenAction "refuel") base
                 in
-                Expect.equal [ True, True, True, True, True, True, True, True, True ]
+                Expect.equal [ True, True, True, True, True, True, True, True ]
                     [ persistValue (ScreenAction "refuel") dockedRun refueled /= Nothing
                     , persistValue (ScreenAction "refuel") disabledRefuelModel disabledRefuel == Nothing
                     , persistValue (ScreenAction "upgrade:fuel-tank") dockedRun bought /= Nothing
                     , persistValue (ScreenAction "upgrade:fuel-tank") poorModel poor == Nothing
                     , persistValue (ScreenAction "undock") dockedRun undocked /= Nothing
-                    , persistValue (ScreenAction "end-run") dockedRun ended == Just ""
+                    , ended.screen == ScreenStation && persistValue (ScreenAction "end-run") dockedRun ended == Nothing
                     , persistValue (ScreenAction "end-run") base endOutside == Nothing
-                    , persistValue (ScreenAction "undock") base undockOutside == Nothing
-                    , persistValue (ScreenAction "refuel") base refuelOutside == Nothing
+                    , persistValue (ScreenAction "undock") base undockOutside == Nothing && persistValue (ScreenAction "refuel") base refuelOutside == Nothing
                     ]
-        , test "a new run writes its seed and title/end-run/start clear the save" <|
+        , test "a new run writes its seed and title/start clear the save" <|
             \_ ->
                 let
                     started =
@@ -6489,7 +6486,7 @@ persistenceTests =
                         stepMsg (ScreenAction "title") { finishedTurn | screen = ScreenResult, saved = snapshot finishedTurn }
 
                     ended =
-                        stepMsg (ScreenAction "end-run") { dockedRun | saved = snapshot finishedTurn }
+                        persistValue (Frame 16) (stepMsg Submit { base | oxygen = 1, queue = [ North ] }) (runUntilExecEnd (stepMsg Submit { base | oxygen = 1, queue = [ North ] }))
 
                     startFrom =
                         stepMsg (ScreenAction "start") (savedModel finishedTurn)
@@ -6501,7 +6498,7 @@ persistenceTests =
                     [ started.saved /= Nothing
                     , decodeSave (payloadOf started) |> Maybe.map (\s -> s.seed == 7 && s.turn == 0) |> Maybe.withDefault False
                     , titled.saved == Nothing && titled.screen == ScreenTitle
-                    , ended.saved == Nothing && ended.screen == ScreenResult
+                    , ended == Just ""
                     , startFrom.saved == Nothing && playAgainFrom.saved == Nothing
                     ]
         , test "reloading with a seed-only save shows Continue on the title" <|

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the space station as the ship's home base: docking and the station menu, free oxygen refill, fuel refill paid in salvage parts, undocking, ending the run, and salvage parts as the station currency.
+Defines the space station as the ship's home base: docking and the station menu, free oxygen refill, fuel refill paid in salvage parts, undocking, and salvage parts as the station currency.
 
 ## Requirements
 
@@ -22,11 +22,11 @@ Every run SHALL start with zero salvage parts. Entering a fuel or oxygen salvage
 - **THEN** oxygen increases by 2 and salvage parts increase by 1
 
 ### Requirement: Station screen on docking
-When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL`, `UNDOCK` and `END RUN`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
+When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
 
 #### Scenario: Docking opens the station screen
 - **WHEN** a turn's tick phase completes after the ship entered the station footprint from a non-station tile
-- **THEN** the station screen is shown with the title `STATION`, the stat strip, the fuel tank, oxygen tank, action slots and scanner upgrade rows, and the `REFUEL`, `UNDOCK` and `END RUN` buttons
+- **THEN** the station screen is shown with the title `STATION`, the stat strip, the fuel tank, oxygen tank, action slots and scanner upgrade rows, and the `REFUEL` and `UNDOCK` buttons
 
 #### Scenario: Each station tile triggers docking
 - **WHEN** the ship moves from a non-station tile onto any of the four station footprint tiles
@@ -51,6 +51,10 @@ When a turn's execution moves the ship from a non-station tile onto any tile of 
 #### Scenario: Window resize keeps the station screen
 - **WHEN** the window is resized while the station screen is shown
 - **THEN** the station screen is redrawn at the new logical size and its buttons remain hit-testable
+
+#### Scenario: Station screen offers no voluntary run end
+- **WHEN** the station screen is shown
+- **THEN** its buttons are `REFUEL` and `UNDOCK` only, with no `END RUN` button
 
 ### Requirement: Free oxygen refill on docking
 On every docking, before the station screen is shown, oxygen SHALL be restored to the ship's current maximum oxygen (the upgraded cap if oxygen tank levels are owned) at no cost, and fuel SHALL NOT be refilled automatically. A docking tick that brings fuel or oxygen to zero SHALL NOT lose the run.
@@ -199,17 +203,6 @@ When the station starts its glide, its previous 2x2 footprint SHALL become empty
 #### Scenario: New footprint becomes the station
 - **WHEN** the station settles on its destination
 - **THEN** the destination 2x2 footprint tiles resolve to the station kind
-
-### Requirement: End run
-`END RUN` SHALL end the run and show the result screen with the title `RUN ENDED`, the turns taken and the salvage parts held, with `PLAY AGAIN` and `TITLE` buttons.
-
-#### Scenario: End run shows the result screen
-- **WHEN** the player activates `END RUN` on the station screen
-- **THEN** the result screen is shown with `RUN ENDED`, the turns taken, the salvage parts held, and `PLAY AGAIN` and `TITLE` buttons
-
-#### Scenario: Play again after ending a run
-- **WHEN** the player activates `PLAY AGAIN` on the `RUN ENDED` result screen
-- **THEN** a new run starts with 0 salvage parts and the starting resources
 
 ### Requirement: Station upgrade rows
 The station screen SHALL show one row per upgrade track with the track name, its current level against its maximum, the effect of the next level, and a buy button showing the next level's price. A row's buy button SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in salvage parts.
