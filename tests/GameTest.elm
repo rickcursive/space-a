@@ -33,6 +33,7 @@ suite =
         , tutorialPreferenceTests
         , escapeMenuTests
         , pickupLogTests
+        , stationArrowTests
         ]
 
 
@@ -7483,6 +7484,115 @@ pickupLogTests =
                 in
                 Expect.equal [ False, True, True ]
                     [ String.contains "log" encoded, restored.log == [], (drawView restored).frame.log == [] ]
+        ]
+
+
+stationArrowTests : Test
+stationArrowTests =
+    let
+        base =
+            init 42
+
+        atCamera c m =
+            { m | camera = c, camPos = { x = toFloat c.x, y = toFloat c.y }, followSuspended = True }
+
+        arrowOf m =
+            (drawView m).frame.stationArrow
+
+        ( baseCols, baseRows ) =
+            gridSize base.viewport
+
+        worldH =
+            baseRows * tileSize
+
+        worldW =
+            baseCols * tileSize
+
+        knownWithoutStation =
+            { base | known = Set.diff base.known (Set.fromList (List.map key stationCells)) }
+    in
+    describe "station edge arrow"
+        [ test "shows a right-edge arrow when the station is beyond the right edge" <|
+            \_ ->
+                Expect.equal (Just { side = "right", x = worldW - 8, y = worldH // 2 + 5 }) (arrowOf base)
+        , test "shows a left-edge arrow when the station is beyond the left edge" <|
+            \_ ->
+                Expect.equal (Just { side = "left", x = 1, y = worldH // 2 + 5 }) (arrowOf (atCamera { x = 40, y = 0 } base))
+        , test "shows top and bottom arrows for vertical offsets" <|
+            \_ ->
+                let
+                    above =
+                        arrowOf (atCamera { x = 16, y = 20 } base)
+
+                    below =
+                        arrowOf (atCamera { x = 16, y = -20 } base)
+                in
+                Expect.equal ( Just "top", Just "bottom" )
+                    ( Maybe.map .side above, Maybe.map .side below )
+        , test "hides the arrow when a footprint tile is in view, including partial entry" <|
+            \_ ->
+                let
+                    fullyInView =
+                        arrowOf (atCamera stationCoord base)
+
+                    partial =
+                        arrowOf (atCamera { x = 30, y = 0 } base)
+                in
+                Expect.equal ( Nothing, Nothing, True )
+                    ( fullyInView
+                    , partial
+                    , worldToViewport (atCamera { x = 30, y = 0 } base) { x = 17, y = 1 }
+                        |> (\vp -> vp.col >= 0 && vp.col < baseCols && vp.row >= 0 && vp.row < baseRows)
+                    )
+        , test "hides the arrow when the station footprint is unknown" <|
+            \_ ->
+                Expect.equal Nothing (arrowOf knownWithoutStation)
+        , test "hides the arrow while the full map overlay is open" <|
+            \_ ->
+                Expect.equal ( Nothing, True )
+                    ( arrowOf { base | mapOpen = True }, (drawView { base | mapOpen = True }).frame.map /= Nothing )
+        , test "disappears on the next draw as a pan brings the station into the grid and returns when it leaves" <|
+            \_ ->
+                let
+                    offRight =
+                        arrowOf (atCamera { x = 3, y = 0 } base)
+
+                    entering =
+                        arrowOf (atCamera { x = 4, y = 0 } base)
+
+                    leaving =
+                        arrowOf (atCamera { x = 3, y = 0 } { base | camera = { x = 4, y = 0 }, camPos = { x = 4, y = 0 } })
+                in
+                Expect.equal ( Just "right", Nothing, Just "right" )
+                    ( Maybe.map .side offRight, entering, Maybe.map .side leaving )
+        , test "is absent on the title and help screens" <|
+            \_ ->
+                Expect.equal ( Nothing, Nothing )
+                    ( arrowOf { base | screen = ScreenTitle }, arrowOf { base | screen = ScreenHelp } )
+        , test "clamps the arrow inside the world area above the HUD bar" <|
+            \_ ->
+                let
+                    topLeftCorner =
+                        arrowOf (atCamera { x = 100, y = 100 } base)
+
+                    rightClamped =
+                        arrowOf (atCamera { x = -100, y = -60 } base)
+                in
+                Expect.equal ( Just ( "top", 1, 1 ), Just ( "right", worldW - 8, worldH - 8 ) )
+                    ( Maybe.map (\a -> ( a.side, a.x, a.y )) topLeftCorner
+                    , Maybe.map (\a -> ( a.side, a.x, a.y )) rightClamped
+                    )
+        , test "the arrow is static and leaves the frame clock unchanged" <|
+            \_ ->
+                let
+                    view =
+                        drawView base
+
+                    again =
+                        drawView base
+                in
+                Expect.equal ( view.frame.stationArrow, view.frame.animating, again.frame.stationArrow )
+                    ( arrowOf base, False, arrowOf base )
         ]
 
 

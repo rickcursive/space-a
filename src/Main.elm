@@ -241,6 +241,14 @@ type alias FrameView =
     , animating : Bool
     , tutorial : Maybe TutorialView
     , cockpit : CockpitView
+    , stationArrow : Maybe StationArrow
+    }
+
+
+type alias StationArrow =
+    { side : String
+    , x : Int
+    , y : Int
     }
 
 
@@ -5989,6 +5997,94 @@ mapAllowed model =
     model.screen == ScreenPlaying && model.dialogue == Nothing && not (executing model) && not model.menuOpen
 
 
+-- STATION EDGE ARROW
+
+
+stationArrowSize : Int
+stationArrowSize =
+    7
+
+
+stationArrowAt : Model -> Int -> Int -> ( Float, Float ) -> Maybe StationArrow
+stationArrowAt model cols rows ( camX, camY ) =
+    let
+        anchor =
+            stationVisualAnchor model
+
+        cells =
+            stationCellsAt anchor
+
+        inGrid c =
+            let
+                vp =
+                    worldToViewport model c
+            in
+            vp.col >= 0 && vp.col < cols && vp.row >= 0 && vp.row < rows
+
+        known =
+            List.any (\c -> Set.member (key c) model.known) cells
+
+        visible =
+            List.any inGrid cells
+
+        worldDrawn =
+            model.screen /= ScreenTitle && model.screen /= ScreenHelp
+
+        mapShown =
+            model.mapOpen && mapAllowed model
+    in
+    if not worldDrawn || mapShown || not known || visible then
+        Nothing
+
+    else
+        let
+            worldW =
+                cols * tileSize
+
+            worldH =
+                rows * tileSize
+
+            centreX =
+                (toFloat anchor.x - toFloat (round camX) + toFloat (cols // 2) + 0.5) * toFloat tileSize
+
+            centreY =
+                (toFloat anchor.y - toFloat (round camY) + toFloat (rows // 2) + 0.5) * toFloat tileSize
+
+            dx =
+                centreX - toFloat worldW / 2
+
+            dy =
+                centreY - toFloat worldH / 2
+
+            half =
+                stationArrowSize // 2
+
+            clampX v =
+                clamp 1 (worldW - stationArrowSize - 1) v
+
+            clampY v =
+                clamp 1 (worldH - stationArrowSize - 1) v
+
+            alongX =
+                round centreX - half
+
+            alongY =
+                round centreY - half
+        in
+        if abs dx >= abs dy then
+            if dx < 0 then
+                Just { side = "left", x = 1, y = clampY alongY }
+
+            else
+                Just { side = "right", x = worldW - stationArrowSize - 1, y = clampY alongY }
+
+        else if dy < 0 then
+            Just { side = "top", x = clampX alongX, y = 1 }
+
+        else
+            Just { side = "bottom", x = clampX alongX, y = worldH - stationArrowSize - 1 }
+
+
 rockVariant : Coord -> Int
 rockVariant c =
     modBy 3 (c.x * 7 + c.y * 13)
@@ -6739,6 +6835,7 @@ drawView model =
                 , animating = executing model || not (cameraSettled model) || model.dialogue /= Nothing || model.tutorial /= Nothing || not (List.isEmpty model.log)
                 , tutorial = tutorial
                 , cockpit = cockpit
+                , stationArrow = stationArrowAt model cols rows ( camX, camY )
                 }
         in
         { world = world, frame = frameView }

@@ -65,26 +65,32 @@ tile enters the grid, including partial entry. The check is the complement of
 the visibility rule, so the arrow can never be drawn while a station tile is
 drawn.
 
-**Side and placement.** Take the station centre in logical px:
-`cxTile = anchor.x - cameraXRound + cols // 2`, etc., with the footprint centre
-at `+ 1` tile (2x2 footprint). Compare the centre's offset from the world-area
-centre along each axis; the larger absolute offset picks the side (ties pick
-the horizontal side, matching `pingSide`'s `ax >= ay` rule). The arrow is
-placed on that edge: for `left`/`right`, `x` is `1` or `worldWidth - 8`, and
-`y` is the station centre's logical y clamped to the world area above the HUD
-bar, offset by half the arrow; for `top`/`bottom`, `y` is `1` or `worldHeight
-- 8` and `x` is the clamped station centre x. A 1 px inset keeps the arrow
-off the canvas edge. This produces the "nearest edge, closest position"
+**Side and placement.** Take the anchor tile centre in logical px:
+`centreX = (anchor.x - round camX + cols // 2 + 0.5) * tileSize` (same for
+`centreY`; `+ 0.5` is the centre of the anchor tile, the 2x2 footprint's
+top-left quadrant). Compare the centre's offset from the world-area centre
+along each axis; the larger absolute offset picks the side (ties pick the
+horizontal side, matching `pingSide`'s `ax >= ay` rule). The arrow's 7x7 mask
+is placed on that edge: for `left`/`right`, `x` is `1` or `worldW - 8`, and
+`y` is the anchor centre's logical y minus half the mask, clamped to the
+world area above the HUD bar; for `top`/`bottom`, `y` is `1` or
+`worldH - 8` and `x` is the clamped anchor centre x. A 1 px inset keeps the
+arrow off the canvas edge. This produces the "nearest edge, closest position"
 behaviour from the spec and needs no per-tile direction geometry.
 
 **Drawing in `port.js`.** After the pickup log and before the minimap/HUD
-block, call `drawArrow(a.x, a.y, a.side, hudColors.tutorial)` — the existing
-warm yellow `#ffd27a` already used for tutorial cues — so the arrow is part
-of the world layer, under the HUD bar and under the map overlay dimming. No
-new colour constant is needed; a dedicated `stationArrow: "#ffd27a"` entry
-would duplicate `hudColors.tutorial`. Trade-off: the arrow shares the tutorial
-cue colour; acceptable because the tutorial overlay is separate and the
-arrow's fixed edge position and pointer shape keep it distinct.
+block, map the payload `side` (`"left" | "right" | "top" | "bottom"`) to the
+`drawArrow` mask key (`"W" | "E" | "N" | "S"`) and call `drawArrow` with
+`hudColors.tutorial` — the existing warm yellow `#ffd27a` already used for
+tutorial cues — so the arrow is part of the world layer, under the HUD bar
+and under the map overlay dimming. `drawArrow` paints the 7x7 mask at `x + 4`,
+`y + 4` (its tile-centring padding for path arrows), so the call subtracts 4
+from both so the visible mask box starts exactly at the payload's clamped
+`x`/`y`. No new colour constant is needed; a dedicated
+`stationArrow: "#ffd27a"` entry would duplicate `hudColors.tutorial`.
+Trade-off: the arrow shares the tutorial cue colour; acceptable because the
+tutorial overlay is separate and the arrow's fixed edge position and pointer
+shape keep it distinct.
 
 **Rounded camera.** `worldToViewport`/`cellCode` round the camera, while the
 ship sprite is drawn at fractional `shipScreenX/Y`. Using the rounded camera
