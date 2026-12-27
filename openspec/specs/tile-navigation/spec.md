@@ -109,19 +109,23 @@ Path selection SHALL route around debris tiles that are already visited, and SHA
 - **THEN** that tile is not highlighted as reachable and cannot be selected
 
 ### Requirement: Pointer input on mouse and touch
-On a mouse device, moving over a tile SHALL set that tile as the hovered target and clicking a reachable tile SHALL commit it. On a touch device, the first tap on a tile SHALL preview it and a second tap on the same tile SHALL commit it; tapping a different tile SHALL preview that tile instead. Pointing outside the world area, onto the HUD bar, over the minimap, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing. Middle-button dragging SHALL NOT set the hovered target, commit a path or open the tile menu; the hovered target SHALL be cleared when a middle-button drag starts and SHALL NOT be updated while the drag continues. While the full map overlay is open, pointing or tapping anywhere SHALL NOT set a hovered tile or commit a path, and SHALL NOT open the tile menu.
+On a mouse device, moving over a tile SHALL set that tile as the hovered target and clicking a reachable tile SHALL commit it. On a touch device, the first tap on a tile SHALL preview it and a second tap on the same tile SHALL commit it; tapping a different tile SHALL preview that tile instead. During a tutorial step that asks for a single tile action (path, laser target, scan target), the two-tap touch sequence SHALL NOT apply: a tap on the accepted tile SHALL commit it on the first tap, and a tap on any other tile SHALL be ignored without previewing it. Pointing outside the world area, onto the HUD bar, over the minimap, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing. Middle-button dragging SHALL NOT set the hovered target, commit a path or open the tile menu; the hovered target SHALL be cleared when a middle-button drag starts and SHALL NOT be updated while the drag continues. While the full map overlay is open, pointing or tapping anywhere SHALL NOT set a hovered tile or commit a path, and SHALL NOT open the tile menu.
 
 #### Scenario: Mouse hover then click commits
 - **WHEN** the player hovers a reachable tile and clicks it
 - **THEN** the tile is previewed on hover and the path is appended on click
 
 #### Scenario: Touch requires two taps
-- **WHEN** the player taps a reachable tile on a touch device
+- **WHEN** the player taps a reachable tile on a touch device outside the tutorial
 - **THEN** the first tap previews the path and a second tap on the same tile appends it
 
 #### Scenario: Touch on a different tile moves the preview
 - **WHEN** a tile is previewed and the player taps a different reachable tile
 - **THEN** the preview moves to the new tile without appending the first path
+
+#### Scenario: Tutorial tap commits on the first touch tap
+- **WHEN** a tile-targeting tutorial step is active and the player taps the accepted tile on a touch device
+- **THEN** the step's action is performed on that first tap and no hover preview is required
 
 #### Scenario: Pointing onto the HUD clears the hover
 - **WHEN** the player moves the pointer from the world area onto the HUD bar or leaves the canvas
