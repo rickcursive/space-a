@@ -3699,7 +3699,7 @@ navigationTests =
                             , queue = [ Scan, Scan ]
                             , armed = Just (Laser { x = 0, y = 0 })
                             , upgrades = { noUpgrades | laser = 1 }
-                            , placed = Dict.fromList [ ( key { x = 0, y = 1 }, Hull ), ( key { x = 1, y = 0 }, Hull ) ]
+                            , placed = Dict.fromList [ ( key { x = 0, y = 1 }, { kind = Hull, rot = 0 } ), ( key { x = 1, y = 0 }, { kind = Hull, rot = 0 } ) ]
                         }
 
                     tapped =
@@ -3718,7 +3718,7 @@ navigationTests =
                             | interactive = True
                             , queue = [ Scan, Scan, Scan ]
                             , upgrades = { noUpgrades | laser = 1 }
-                            , placed = Dict.fromList [ ( key { x = 0, y = 1 }, Hull ), ( key { x = 1, y = 0 }, Hull ) ]
+                            , placed = Dict.fromList [ ( key { x = 0, y = 1 }, { kind = Hull, rot = 0 } ), ( key { x = 1, y = 0 }, { kind = Hull, rot = 0 } ) ]
                         }
 
                     tapped =
@@ -7540,7 +7540,7 @@ persistenceTests =
                         payloadOf finishedTurn
 
                     wrongVersion =
-                        String.replace "\"version\":5" "\"version\":4" valid
+                        String.replace "\"version\":6" "\"version\":5" valid
                 in
                 Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
                     [ decodeSave ""
@@ -7903,7 +7903,7 @@ persistenceTests =
             \_ ->
                 let
                     wrongVersion =
-                        String.replace "\"version\":5" "\"version\":4" (payloadOf finishedTurn)
+                        String.replace "\"version\":6" "\"version\":5" (payloadOf finishedTurn)
 
                     malformed =
                         stepMsg (StateLoaded "not json") initialModel
@@ -9608,7 +9608,7 @@ freighterBuildTests =
                         { m | cleared = Set.insert (key ringMineableCell) m.cleared }
 
                     stationHit =
-                        { m | placed = Dict.insert (key stationCoord) Hull Dict.empty }
+                        { m | placed = Dict.insert (key stationCoord) { kind = Hull, rot = 0 } Dict.empty }
                 in
                 Expect.equal ( Empty, Station )
                     ( tileInModelAt cleared ringMineableCell, tileInModelAt stationHit stationCoord )
@@ -9654,7 +9654,7 @@ freighterBuildTests =
                 in
                 Expect.equal ( True, True )
                     ( minimap /= Nothing, String.contains "80" mapTilesOpen )
-        , test "a placed part encodes as code 8 plus its kind digit" <|
+        , test "a placed part encodes as code 8 plus its kind and rotation digit" <|
             \_ ->
                 let
                     m =
@@ -9674,8 +9674,23 @@ freighterBuildTests =
 
                     code =
                         String.slice (2 * (vp.row * cols + vp.col)) (2 * (vp.row * cols + vp.col) + 2) tiles
+
+                    turned =
+                        place Cockpit { x = -1, y = 0 } (step RotatePart m)
+
+                    tiled2 =
+                        { turned | known = Set.insert (key { x = -1, y = 0 }) turned.known }
+
+                    vp2 =
+                        worldToViewport tiled2 { x = -1, y = 0 }
+
+                    tiles2 =
+                        (drawView tiled2).world.tiles
+
+                    code2 =
+                        String.slice (2 * (vp2.row * cols + vp2.col)) (2 * (vp2.row * cols + vp2.col) + 2) tiles2
                 in
-                Expect.equal "80" code
+                Expect.equal ( "80", "84" ) ( code, code2 )
         , test "the tile string changes when a part is placed" <|
             \_ ->
                 let
@@ -9695,7 +9710,7 @@ freighterBuildTests =
                     blockedModel =
                         case dest of
                             Just d ->
-                                { base | placed = Dict.singleton (key d) Hull, known = Set.insert (key d) base.known }
+                                { base | placed = Dict.singleton (key d) { kind = Hull, rot = 0 }, known = Set.insert (key d) base.known }
 
                             Nothing ->
                                 base
@@ -9711,8 +9726,11 @@ freighterBuildTests =
         , test "a save round-trip preserves placed parts and an old version is ignored" <|
             \_ ->
                 let
+                    turned =
+                        step RotatePart (ready 40 Engine base)
+
                     m =
-                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+                        placeAt ringIceCell turned
 
                     saved =
                         snapshot m
@@ -9723,10 +9741,10 @@ freighterBuildTests =
 
                     old =
                         Maybe.map encodeSave saved
-                            |> Maybe.map (String.replace "\"version\":5" "\"version\":4")
+                            |> Maybe.map (String.replace "\"version\":6" "\"version\":5")
                             |> Maybe.andThen decodeSave
                 in
-                Expect.equal ( Just (Dict.singleton (key ringMineableCell) Cockpit), Nothing, True )
+                Expect.equal ( Just (Dict.singleton (key ringIceCell) { kind = Engine, rot = 1 }), Nothing, True )
                     ( Maybe.map .placed restored, old, String.contains "\"placed\"" (Maybe.withDefault "" (Maybe.map encodeSave saved)) )
         , test "a restored run never comes back in build mode" <|
             \_ ->
@@ -10007,8 +10025,22 @@ freighterBuildTests =
                     bad =
                         step (HoverTile (Just (worldToViewport m startCoord))) m
                 in
-                Expect.equal ( Just { col = worldToViewport m ringMineableCell |> .col, row = worldToViewport m ringMineableCell |> .row, kind = "hull", ok = True }, Just False )
+                Expect.equal ( Just { col = worldToViewport m ringMineableCell |> .col, row = worldToViewport m ringMineableCell |> .row, kind = "hull", rot = 0, ok = True }, Just False )
                     ( view, Maybe.map .ok (drawView bad).frame.buildPreview )
+        , test "the hover preview and HUD parts follow the build rotation" <|
+            \_ ->
+                let
+                    m =
+                        step (HoverTile (Just (worldToViewport base ringMineableCell))) (step RotatePart (ready 30 Hull base))
+
+                    view =
+                        drawView m
+
+                    parts =
+                        view.frame.hud.buildParts
+                in
+                Expect.equal ( 1, Just 1, [ 1, 1, 1, 1 ] )
+                    ( view.frame.hud.rot, Maybe.map .rot view.frame.buildPreview, List.map .rot parts )
         , test "hover preview is only shown in build mode with an armed part" <|
             \_ ->
                 let
@@ -10070,6 +10102,23 @@ freighterBuildTests =
             \_ ->
                 Expect.equal ( Just (Tab "build"), ( Just (SelectPart 2), Just (Tab "ship") ) )
                     ( hudMessage "tab:build", ( hudMessage "part:hull", hudMessage "tab:ship" ) )
+        , test "the rotate HUD label and R key route to RotatePart only in build mode" <|
+            \_ ->
+                let
+                    entered =
+                        enter base
+
+                    byKey =
+                        step (KeyAction "rotate") entered
+
+                    byKeyOutside =
+                        step (KeyAction "rotate") base
+
+                    byHud =
+                        updateGame (Maybe.withDefault Submit (hudMessage "rotate")) entered |> Tuple.first
+                in
+                Expect.equal ( ( Just RotatePart, 1 ), ( 1, 0 ) )
+                    ( ( hudMessage "rotate", byKey.buildRot ), ( byHud.buildRot, byKeyOutside.buildRot ) )
         , test "the B key no longer toggles build mode" <|
             \_ ->
                 Expect.equal ( False, False )
@@ -10088,5 +10137,36 @@ freighterBuildTests =
                 in
                 Expect.equal ( Just Hull, Just Cargo )
                     ( afterTwo.armedPart, afterFour.armedPart )
+        , test "the build rotation cycles in build mode and stays put outside it" <|
+            \_ ->
+                let
+                    entered =
+                        enter base
+
+                    rotated =
+                        step RotatePart >> step RotatePart >> step RotatePart >> step RotatePart >> step RotatePart
+
+                    inBuild =
+                        rotated entered
+
+                    outside =
+                        rotated base
+                in
+                Expect.equal ( 1, 0 )
+                    ( inBuild.buildRot, outside.buildRot )
+        , test "placing a part stores the build rotation and later rotations leave it alone" <|
+            \_ ->
+                let
+                    m =
+                        step RotatePart (ready 30 Hull base)
+
+                    placed =
+                        placeAt ringMineableCell m
+
+                    rotatedAfter =
+                        step RotatePart placed
+                in
+                Expect.equal ( Just { kind = Hull, rot = 1 }, Just { kind = Hull, rot = 1 }, 2 )
+                    ( Dict.get (key ringMineableCell) placed.placed, Dict.get (key ringMineableCell) rotatedAfter.placed, rotatedAfter.buildRot )
 
         ]

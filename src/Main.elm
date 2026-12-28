@@ -174,6 +174,7 @@ type alias PartView =
     { key : String
     , kind : String
     , price : Int
+    , rot : Int
     , armed : Bool
     , enabled : Bool
     }
@@ -207,6 +208,7 @@ type alias HudView =
     , buildMode : Bool
     , buildParts : List PartView
     , placed : Int
+    , rot : Int
     }
 
 
@@ -286,6 +288,7 @@ type alias BuildPreviewView =
     { col : Int
     , row : Int
     , kind : String
+    , rot : Int
     , ok : Bool
     }
 
@@ -511,6 +514,12 @@ type PartKind
     | Cargo
 
 
+type alias PlacedPart =
+    { kind : PartKind
+    , rot : Int
+    }
+
+
 type Yield
     = YieldPart
     | YieldOxygen
@@ -696,13 +705,13 @@ tileAtWithIndex index seed c =
     tileAtWithIndexAt stationCoord Set.empty Dict.empty Dict.empty index seed c
 
 
-tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) PartKind -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) PlacedPart -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
 tileAtWithIndexAt anchor cleared hits placed index seed c =
     baseTileAt anchor cleared placed index seed c
         |> applyHits hits seed c
 
 
-baseTileAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) PartKind -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+baseTileAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) PlacedPart -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
 baseTileAt anchor cleared placed index seed c =
     if onStationAt anchor c then
         Station
@@ -712,8 +721,8 @@ baseTileAt anchor cleared placed index seed c =
 
     else
         case Dict.get (key c) placed of
-            Just kind ->
-                FreighterPart kind
+            Just part ->
+                FreighterPart part.kind
 
             Nothing ->
                 if c == startCoord then
@@ -894,6 +903,29 @@ partKindFromDigit digit =
             Just Cargo
 
         _ ->
+            Nothing
+
+
+-- Tile second character for a freighter part: one hex digit packing the
+-- rotation (0..3) in the high bits and the kind index (0..3) in the low bits,
+-- so rotation 0 keeps the historic 80..83 codes.
+partTileDigit : Int -> PartKind -> String
+partTileDigit rot kind =
+    let
+        n =
+            modBy 4 rot * 4 + (partKindKey kind - 1)
+    in
+    String.slice n (n + 1) "0123456789abcdef"
+
+
+partTileFromDigit : String -> Maybe { kind : PartKind, rot : Int }
+partTileFromDigit digit =
+    case List.head (List.indexedMap (\i c -> ( String.fromChar c, i )) (String.toList "0123456789abcdef") |> List.filter (\( d, _ ) -> d == digit)) of
+        Just ( _, n ) ->
+            partKindAt (modBy 4 n + 1)
+                |> Maybe.map (\kind -> { kind = kind, rot = n // 4 })
+
+        Nothing ->
             Nothing
 
 
@@ -1279,7 +1311,7 @@ type alias Model =
     , queue : List Action
     , known : Set ( Int, Int )
     , mined : Dict ( Int, Int ) Int
-    , placed : Dict ( Int, Int ) PartKind
+    , placed : Dict ( Int, Int ) PlacedPart
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , stationHops : Int
@@ -1309,6 +1341,7 @@ type alias Model =
     , menuOpen : Bool
     , buildMode : Bool
     , armedPart : Maybe PartKind
+    , buildRot : Int
     , placedThisTurn : Int
     , log : List PickupLogEntry
     , iconFlights : List IconFlight
@@ -3057,6 +3090,7 @@ init seed =
     , menuOpen = False
     , buildMode = False
     , armedPart = Nothing
+    , buildRot = 0
     , placedThisTurn = 0
     , log = []
     , iconFlights = []
@@ -3124,7 +3158,7 @@ type alias SavedRun =
     , upgrades : Upgrades
     , known : Set ( Int, Int )
     , mined : Dict ( Int, Int ) Int
-    , placed : Dict ( Int, Int ) PartKind
+    , placed : Dict ( Int, Int ) PlacedPart
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , stationHops : Int
@@ -3136,7 +3170,7 @@ type alias SavedRun =
 
 saveVersion : Int
 saveVersion =
-    5
+    6
 
 
 seedOnly : Seed -> SavedRun
@@ -3559,15 +3593,15 @@ minedDecoder =
             )
 
 
-placedEncoder : Dict ( Int, Int ) PartKind -> E.Value
+placedEncoder : Dict ( Int, Int ) PlacedPart -> E.Value
 placedEncoder placed =
     placed
         |> Dict.toList
-        |> List.map (\(( x, y ), kind ) -> E.list identity [ E.int x, E.int y, E.string (partKindId kind) ])
+        |> List.map (\(( x, y ), part ) -> E.list identity [ E.int x, E.int y, E.string (partKindId part.kind), E.int part.rot ])
         |> E.list identity
 
 
-placedDecoder : JD.Decoder (Dict ( Int, Int ) PartKind)
+placedDecoder : JD.Decoder (Dict ( Int, Int ) PlacedPart)
 placedDecoder =
     JD.list (JD.list JD.value)
         |> JD.map
@@ -3577,7 +3611,20 @@ placedDecoder =
                         [ xv, yv, kv ] ->
                             case ( JD.decodeValue JD.int xv, JD.decodeValue JD.int yv, JD.decodeValue JD.string kv ) of
                                 ( Ok x, Ok y, Ok k ) ->
-                                    Maybe.map (\kind -> ( ( x, y ), kind )) (partKindFromId k)
+                                    Maybe.map (\kind -> ( ( x, y ), { kind = kind, rot = 0 } )) (partKindFromId k)
+
+                                _ ->
+                                    Nothing
+
+                        [ xv, yv, kv, rv ] ->
+                            case ( JD.decodeValue JD.int xv, JD.decodeValue JD.int yv ) of
+                                ( Ok x, Ok y ) ->
+                                    case ( JD.decodeValue JD.string kv, JD.decodeValue JD.int rv ) of
+                                        ( Ok k, Ok r ) ->
+                                            Maybe.map (\kind -> ( ( x, y ), { kind = kind, rot = modBy 4 r } )) (partKindFromId k)
+
+                                        _ ->
+                                            Nothing
 
                                 _ ->
                                     Nothing
@@ -3980,6 +4027,7 @@ tileInModelAt model c =
 partAt : Model -> Coord -> Maybe PartKind
 partAt model c =
     Dict.get (key c) model.placed
+        |> Maybe.map .kind
 
 
 laserWithEvents : Coord -> Model -> ( Model, List Event )
@@ -5607,6 +5655,7 @@ type Msg
     | MapAction String
     | Tab String
     | SelectPart Int
+    | RotatePart
     | PlacePart TilePos
 
 
@@ -6060,13 +6109,20 @@ gameCase msg model =
                 else
                     updateGame Submit model |> Tuple.first
 
+            else if label == "rotate" then
+                updateGame RotatePart model |> Tuple.first
+
             else
                 case String.toInt label of
                     Just slot ->
                         updateGame (AbilitySlot slot) model |> Tuple.first
 
                     Nothing ->
-                        model
+                        if label == "rotate" then
+                            updateGame RotatePart model |> Tuple.first
+
+                        else
+                            model
 
         HudAction label ->
             if not playing then
@@ -6097,6 +6153,13 @@ gameCase msg model =
         SelectPart slot ->
             if playing then
                 selectBuildPart slot model
+
+            else
+                model
+
+        RotatePart ->
+            if playing then
+                rotateBuildPart model
 
             else
                 model
@@ -6201,6 +6264,9 @@ hudMessage label =
         "Submit" ->
             Just Submit
 
+        "rotate" ->
+            Just RotatePart
+
         _ ->
             if String.startsWith "tab:" label then
                 Just (Tab (String.dropLeft 4 label))
@@ -6266,6 +6332,15 @@ selectBuildPart slot model =
             Nothing ->
                 model
 
+
+rotateBuildPart : Model -> Model
+rotateBuildPart model =
+    if model.buildMode then
+        { model | buildRot = modBy 4 (model.buildRot + 1) }
+
+    else
+        model
+
 partEnabled : PartKind -> Model -> Bool
 partEnabled kind model =
     model.screen == ScreenPlaying
@@ -6291,7 +6366,7 @@ placePart pos model =
             Just kind ->
                 if canPlaceAt model kind c then
                     { model
-                        | placed = Dict.insert (key c) kind model.placed
+                        | placed = Dict.insert (key c) { kind = kind, rot = model.buildRot } model.placed
                         , parts = model.parts - partPrice kind
                         , placedThisTurn = model.placedThisTurn + 1
                     }
@@ -6503,7 +6578,14 @@ cellCode model c =
             second =
                 case tile of
                     FreighterPart kind ->
-                        partKindDigit kind
+                        let
+                            rot =
+                                model.placed
+                                    |> Dict.get (key c)
+                                    |> Maybe.map .rot
+                                    |> Maybe.withDefault 0
+                        in
+                        partTileDigit rot kind
 
                     _ ->
                         if isMineableTile tile then
@@ -7392,6 +7474,7 @@ drawView model =
                 , buildMode = model.buildMode
                 , buildParts = buildPartViews model
                 , placed = model.placedThisTurn
+                , rot = model.buildRot
                 }
 
             dialogue =
@@ -7773,6 +7856,7 @@ buildPreviewAt model =
                     { col = vp.col
                     , row = vp.row
                     , kind = partKindId kind
+                    , rot = model.buildRot
                     , ok = canPlaceAt model kind target
                     }
 
@@ -7931,6 +8015,7 @@ buildPartViews model =
             { key = String.fromInt (partKindKey kind)
             , kind = partKindId kind
             , price = partPrice kind
+            , rot = model.buildRot
             , armed = model.armedPart == Just kind
             , enabled = partEnabled kind model
             }

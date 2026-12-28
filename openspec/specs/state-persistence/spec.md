@@ -27,7 +27,7 @@ The game SHALL persist the active run in browser local storage after each turn h
 
 #### Scenario: Placed freighter parts survive a reload
 - **WHEN** a saved run with placed freighter parts is restored
-- **THEN** every placed part is present at its coordinate with its part kind, and the world tiles, minimap and full map draw them as freighter parts
+- **THEN** every placed part is present at its coordinate with its part kind and its placed rotation, and the world tiles, minimap and full map draw them as freighter parts
 
 #### Scenario: A save without a laser level restores level 0
 - **WHEN** a saved run predating the mining laser track is restored
