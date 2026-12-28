@@ -611,15 +611,15 @@ ringCells =
 
 
 -- The tutorial block is static: the starting ring is the same for every seed,
--- with ice at the top-left ring tile and mineable debris at the bottom-right.
+-- with mineable debris at the top-left ring tile and ice at the bottom-right.
 ringIceCell : Coord
 ringIceCell =
-    add startCoord { x = -1, y = -1 }
+    add startCoord { x = 1, y = 1 }
 
 
 ringMineableCell : Coord
 ringMineableCell =
-    add startCoord { x = 1, y = 1 }
+    add startCoord { x = -1, y = -1 }
 
 
 startingRing : List ( Coord, Tile )
@@ -696,10 +696,10 @@ baseTileAt anchor cleared index seed c =
 
 initialCycles : Seed -> Coord -> Tile -> Int
 initialCycles seed c tile =
-    if c == ringIceCell then
+    if c == ringMineableCell then
         3
 
-    else if c == ringMineableCell then
+    else if c == ringIceCell then
         2
 
     else
@@ -2126,14 +2126,14 @@ nextCue model =
             else if not state.queueShown && not (List.isEmpty model.queue) then
                 startCue CueQueue { state | queueShown = True } model
 
-            else if state.step == TutorialLaserTarget && state.oxygenCued && not state.fuelCued then
+            else if state.step == TutorialSalvageTarget && state.oxygenCued && not state.fuelCued then
                 startCue CueFuel { state | fuelCued = True, fuelShown = True } model
 
-            else if state.step == TutorialLaserTarget && state.fuelCued then
-                nextCue (setTutorialStep TutorialLaserSlot model)
-
-            else if state.step == TutorialSalvageTarget && state.scrapCued then
+            else if state.step == TutorialSalvageTarget && state.fuelCued then
                 nextCue (setTutorialStep TutorialSalvageLaserSlot model)
+
+            else if state.step == TutorialLaserTarget && state.scrapCued then
+                nextCue (setTutorialStep TutorialLaserSlot model)
 
             else if state.step == TutorialSubmit && not state.scanQueued && not state.submitShown then
                 startCue CueSubmit { state | submitShown = True } model
@@ -2250,12 +2250,12 @@ tutorialAfter msg before after =
                                 after
 
                         TutorialLaserTarget ->
-                            if lastQueuedLaser after && queuedIceLasers after > queuedIceLasers before then
+                            if lastQueuedLaser after && queuedDebrisLasers after > queuedDebrisLasers before then
                                 let
                                     hitsQueued =
-                                        queuedIceLasers after
+                                        queuedDebrisLasers after
                                 in
-                                if hitsQueued >= tutorialIceHits then
+                                if hitsQueued >= tutorialSalvageHits then
                                     let
                                         nextState =
                                             { after
@@ -2268,8 +2268,8 @@ tutorialAfter msg before after =
                                     in
                                     nextCue (setTutorialStep TutorialSubmit nextState)
 
-                                else if not state.oxygenCued then
-                                    startCue CueOxygen { state | oxygenCued = True, oxygenShown = True, fuelShown = True } after
+                                else if not state.scrapCued then
+                                    startCue CueScrap { state | scrapCued = True } after
 
                                 else
                                     nextCue (setTutorialStep TutorialLaserSlot after)
@@ -2295,8 +2295,8 @@ tutorialAfter msg before after =
                                 after
 
                         TutorialSalvageTarget ->
-                            if lastQueuedLaser after && queuedDebrisLasers after > queuedDebrisLasers before then
-                                if queuedDebrisLasers after >= tutorialSalvageHits then
+                            if lastQueuedLaser after && queuedIceLasers after > queuedIceLasers before then
+                                if queuedIceLasers after >= tutorialIceHits then
                                     let
                                         nextState =
                                             { after
@@ -2309,8 +2309,8 @@ tutorialAfter msg before after =
                                     in
                                     nextCue (setTutorialStep TutorialSubmit nextState)
 
-                                else if not state.scrapCued then
-                                    startCue CueScrap { state | scrapCued = True } after
+                                else if not state.oxygenCued then
+                                    startCue CueOxygen { state | oxygenCued = True, oxygenShown = True, fuelShown = True } after
 
                                 else
                                     nextCue (setTutorialStep TutorialSalvageLaserSlot after)
@@ -2525,7 +2525,7 @@ tapOnLaserTarget : Msg -> Model -> Bool
 tapOnLaserTarget msg model =
     case msg of
         TapTile pos ->
-            laserArmed model && viewportToWorld model pos == ringIceCell
+            laserArmed model && viewportToWorld model pos == ringMineableCell
 
         _ ->
             False
@@ -2608,14 +2608,14 @@ tutorialRoute model =
 
         Just TutorialSalvageLaserSlot ->
             if List.length model.queue >= List.length salvagePath && model.ship == { x = 0, y = 1 } then
-                [ ringMineableCell ]
+                [ ringIceCell ]
 
             else
                 []
 
         Just TutorialSalvageTarget ->
             if model.ship == { x = 0, y = 1 } then
-                [ ringMineableCell ]
+                [ ringIceCell ]
 
             else
                 []
@@ -2628,23 +2628,24 @@ tutorialRoute model =
                 []
 
 
--- The ice tile at the start ring takes three hits; the tutorial round has the
--- player arm the laser and click the ice three times (plus the north move).
+-- The debris tile at the start ring takes three hits; the tutorial round has
+-- the player arm the laser and click the debris three times (plus the north
+-- move). The ice tile takes two hits in turn 2.
 
 
 tutorialIceHits : Int
 tutorialIceHits =
-    3
+    2
 
 tutorialSalvageHits : Int
 tutorialSalvageHits =
-    2
+    3
 
 tapOnSalvageTarget : Msg -> Model -> Bool
 tapOnSalvageTarget msg model =
     case msg of
         TapTile pos ->
-            laserArmed model && viewportToWorld model pos == ringMineableCell
+            laserArmed model && viewportToWorld model pos == ringIceCell
 
         _ ->
             False
@@ -2872,7 +2873,7 @@ type alias SavedRun =
 
 saveVersion : Int
 saveVersion =
-    4
+    5
 
 
 seedOnly : Seed -> SavedRun
@@ -2929,7 +2930,7 @@ restoreTutorial saved =
     , miningCued = saved.laserDone
     , oxygenCued = saved.oxygenShown
     , fuelCued = saved.fuelShown
-    , scrapCued = saved.salvageDone
+    , scrapCued = saved.laserDone
     , cue = Nothing
     }
 
@@ -6937,10 +6938,10 @@ drawView model =
                                                 []
 
                                     else if state.step == TutorialLaserTarget && laserArmed model then
-                                        [ worldToViewport model ringIceCell ]
+                                        [ worldToViewport model ringMineableCell ]
 
                                     else if state.step == TutorialSalvageTarget && laserArmed model then
-                                        [ worldToViewport model ringMineableCell ]
+                                        [ worldToViewport model ringIceCell ]
 
                                     else if state.step == TutorialSalvageLaserSlot then
                                         case tutorialRoute model of
