@@ -8633,6 +8633,103 @@ miningTests =
                         String.slice ((vp.row * 480 + vp.col) * 2) ((vp.row * 480 + vp.col) * 2 + 1) ""
                 in
                 Expect.equal "1" (String.left 1 (cellCode m ringIceCell))
+        , test "untouched mineable tiles encode damage state 0 whatever their durability" <|
+            \_ ->
+                let
+                    mineables =
+                        List.filterMap
+                            (\( seed, c ) ->
+                                if List.member c stationCells then
+                                    Nothing
+
+                                else
+                                    Just ( seed, c, initialCycles seed c MineableDebris )
+                            )
+                            (List.map (\seed -> ( seed, firstTile seed (\t -> t == MineableDebris) )) (List.range 1 25))
+
+                    pair =
+                        List.filterMap
+                            (\( s1, c1, n1 ) ->
+                                case List.filter (\( _, c2, n2 ) -> n2 /= n1 && c2 /= c1) mineables of
+                                    ( s2, c2, _ ) :: _ ->
+                                        Just ( ( s1, c1 ), ( s2, c2 ) )
+
+                                    [] ->
+                                        Nothing
+                            )
+                            mineables
+                        |> List.head
+
+                    codeAt seed c =
+                        let
+                            m =
+                                init seed
+                        in
+                        cellCode { m | known = Set.insert ( key c ) m.known } c
+                in
+                Expect.equal True
+                    (case pair of
+                        Just ( ( s1, c1 ), ( s2, c2 ) ) ->
+                            initialCycles s1 c1 MineableDebris /= initialCycles s2 c2 MineableDebris
+                                && codeAt s1 c1 == "60"
+                                && codeAt s2 c2 == "60"
+
+                        Nothing ->
+                            False
+                    )
+        , test "hit mineable tiles encode their remaining hits 1-4" <|
+            \_ ->
+                let
+                    withHits seed coord n =
+                        let
+                            baseModel =
+                                init seed
+
+                            m =
+                                { baseModel | known = Set.insert ( key coord ) baseModel.known, mined = Dict.fromList [ ( key coord, n ) ] }
+                        in
+                        ( String.right 1 (cellCode m coord), String.fromInt (remainingCycles seed m.mined coord MineableDebris) )
+
+                    found =
+                        List.filterMap
+                            (\seed ->
+                                let
+                                    c =
+                                        firstTile seed (\t -> t == MineableDebris)
+                                in
+                                if initialCycles seed c MineableDebris == 5 && not (List.member c stationCells) then
+                                    Just ( seed, c )
+
+                                else
+                                    Nothing
+                            )
+                            (List.range 1 60)
+                        |> List.head
+                in
+                case found of
+                    Just ( seed, c ) ->
+                        Expect.equal
+                            [ ( "4", "4" ), ( "3", "3" ), ( "2", "2" ), ( "1", "1" ) ]
+                            [ withHits seed c 1, withHits seed c 2, withHits seed c 3, withHits seed c 4 ]
+
+                    Nothing ->
+                        Expect.fail "no 5-cycle mineable debris found"
+        , test "mined-out mineable tiles resolve to the empty code" <|
+            \_ ->
+                let
+                    m =
+                        { base | mined = Dict.fromList [ ( key ringMineableCell, 3 ) ] }
+                in
+                Expect.equal ( "1", True )
+                    ( String.left 1 (cellCode m ringMineableCell), String.startsWith "1" (cellCode m ringMineableCell) )
+        , test "ring mineables encode 60/70 unhit and their remaining count after a hit" <|
+            \_ ->
+                let
+                    hitOne coord =
+                        cellCode { base | mined = Dict.fromList [ ( key coord, 1 ) ] } coord
+                in
+                Expect.equal ( ( "60", "70" ), ( "62", "71" ) )
+                    ( ( cellCode base ringMineableCell, cellCode base ringIceCell ), ( hitOne ringMineableCell, hitOne ringIceCell ) )
         ]
 
 

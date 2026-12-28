@@ -385,12 +385,140 @@
     d: "#5c4a1c",
   };
 
-  // Mineable debris: rock with a gold mineral seam; cracks show fewer cycles.
-  function drawMineableDebris(x, y, variant, cycles) {
-    ctx.fillStyle = palette.debris;
-    ctx.fillRect(x, y, 15, 15);
-    drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
-    drawMask([
+  var oreSeamMask = [
+    "................",
+    "................",
+    "................",
+    "................",
+    ".....ll.........",
+    "....lmm.........",
+    ".....lmm........",
+    "......lmm.......",
+    ".......lm.......",
+    "........l.......",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ];
+
+  // Damaged mineable debris, keyed by remaining hits: 4 is a lightly chipped
+  // shell, 1 a small remnant with rubble. Hand-drawn, never scaled copies.
+  var damagedDebrisMasks = {
+    1: [
+      "................",
+      "................",
+      "................",
+      ".....ooo........",
+      "....ollmo.......",
+      "....olmmdo......",
+      "....ommddo......",
+      ".....oddo.......",
+      "......oo........",
+      "................",
+      "...oo...........",
+      "..oddo..........",
+      "...oo...........",
+      "..........oo....",
+      ".........oddo...",
+      "..........oo....",
+    ],
+    2: [
+      "................",
+      "................",
+      "....oooo........",
+      "...ollmo........",
+      "..olllmmo.......",
+      "..olmmmdo.......",
+      "..ommmddo.......",
+      "...ommdo........",
+      "....ooo.........",
+      "................",
+      "................",
+      ".....oooddo.....",
+      "....oddddddo....",
+      ".....oooooo.....",
+      "................",
+      "................",
+    ],
+    3: [
+      "................",
+      "................",
+      ".....oooo.......",
+      "...oollmo.......",
+      "..olllmmmmo.....",
+      ".olllmmmmmdo....",
+      ".olmmmmmmddo....",
+      "..ommmmmdddo....",
+      "...ommmddddo....",
+      "...ommmdddo.....",
+      "....omddddo.....",
+      "....omdddo......",
+      ".....oddo.......",
+      "......oo........",
+      "................",
+      "................",
+    ],
+    4: [
+      "................",
+      "................",
+      ".....oooo.......",
+      "...oollmmoo.....",
+      "..ollllmmmmo....",
+      ".olllmmmmmmdo...",
+      ".olmmmmmmmddo...",
+      "..ommmmmmdddo...",
+      "..ommmmmdddo....",
+      "...ommmmdddo....",
+      "...ommmddddoo...",
+      "....omdddddo....",
+      "....omddddo.....",
+      ".....oddoo......",
+      "......oo........",
+      "................",
+    ],
+  };
+
+  var damagedOreMasks = {
+    1: [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....lm.........",
+      ".....lm.........",
+      "......lm........",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+    ],
+    2: [
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....lm.........",
+      "....lmm.........",
+      ".....lmm........",
+      ".....lm.........",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+    ],
+    3: [
       "................",
       "................",
       "................",
@@ -400,23 +528,47 @@
       ".....lmm........",
       "......lmm.......",
       ".......lm.......",
-      "........l.......",
+      ".......l........",
       "................",
       "................",
       "................",
       "................",
       "................",
       "................",
-    ], oreColors, x, y);
-    if (cycles <= 1) {
-      ctx.fillStyle = "rgba(5, 6, 10, 0.55)";
-      ctx.fillRect(x + 2, y + 5, 1, 1);
-      ctx.fillRect(x + 3, y + 6, 1, 1);
-      ctx.fillRect(x + 4, y + 5, 1, 1);
-      ctx.fillRect(x + 10, y + 9, 1, 1);
-      ctx.fillRect(x + 11, y + 10, 1, 1);
-      ctx.fillRect(x + 12, y + 9, 1, 1);
+    ],
+    4: [
+      "................",
+      "................",
+      "................",
+      "................",
+      ".....ll.........",
+      "....lmm.........",
+      ".....lmm........",
+      "......lmm.......",
+      ".......lm.......",
+      ".......l........",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+    ],
+  };
+
+  // Mineable debris: rock with a gold mineral seam. state 0 is the intact
+  // sprite; 1-4 pick the hand-drawn damaged mask for that many hits left.
+  function drawMineableDebris(x, y, variant, state) {
+    ctx.fillStyle = palette.debris;
+    ctx.fillRect(x, y, 15, 15);
+    var st = state || 0;
+    if (st >= 1 && st <= 4) {
+      drawMask(damagedDebrisMasks[st], rockColors, x, y);
+      drawMask(damagedOreMasks[st], oreColors, x, y);
+      return;
     }
+    drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
+    drawMask(oreSeamMask, oreColors, x, y);
   }
 
   var iceColors = {
@@ -445,19 +597,94 @@
     "................",
   ];
 
-  // Ice: cool crystalline cluster; cracks show fewer cycles.
-  function drawIce(x, y, cycles) {
+  // Damaged ice, keyed by remaining hits: 4 lightly chipped, 1 a lone shard
+  // with debris. Hand-drawn, never scaled copies.
+  var damagedIceMasks = {
+    1: [
+      "................",
+      "................",
+      "................",
+      "........oo......",
+      ".......ollo.....",
+      ".......omdo.....",
+      "........oo......",
+      "................",
+      "................",
+      "...oo...........",
+      "..oddo..........",
+      "...oo...........",
+      "................",
+      "..........o.....",
+      ".........odo....",
+      "..........o.....",
+    ],
+    2: [
+      "................",
+      "................",
+      ".......oo.......",
+      "......ollo......",
+      ".....olmo.......",
+      "....olmmo.......",
+      "....omdo........",
+      "....omdo........",
+      ".....oo.........",
+      "................",
+      "................",
+      "...oo...oo......",
+      "..oddo.oddo.....",
+      "...oo...oo......",
+      "................",
+      "................",
+    ],
+    3: [
+      "................",
+      ".......oo.......",
+      "......ollo......",
+      ".....olmo.......",
+      "....olmmo.......",
+      "...olmmdo.......",
+      "...olmmdo.......",
+      "...ommdo........",
+      "...omddo........",
+      "....odo.........",
+      "....oo..........",
+      ".......oo.......",
+      "......odo.......",
+      ".......oo.......",
+      "................",
+      "................",
+    ],
+    4: [
+      "................",
+      ".......oo.......",
+      "......ollo......",
+      ".....olmo.......",
+      "....olmmo.......",
+      "...olmmdo.......",
+      "...olmmdo.......",
+      "..olmmddo.......",
+      "..olmmddo.......",
+      "..ommdddo.......",
+      "..ommdddo.......",
+      "...omddddo......",
+      "...omddddo......",
+      "....oddo........",
+      ".....oo.........",
+      "................",
+    ],
+  };
+
+  // Ice: cool crystalline cluster. state 0 is the intact sprite; 1-4 pick the
+  // hand-drawn damaged mask for that many hits left.
+  function drawIce(x, y, state) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
-    drawMask(iceMask, iceColors, x, y);
-    if (cycles <= 1) {
-      ctx.fillStyle = "rgba(5, 6, 10, 0.55)";
-      ctx.fillRect(x + 4, y + 6, 1, 1);
-      ctx.fillRect(x + 5, y + 7, 1, 1);
-      ctx.fillRect(x + 6, y + 6, 1, 1);
-      ctx.fillRect(x + 11, y + 7, 1, 1);
-      ctx.fillRect(x + 12, y + 8, 1, 1);
+    var st = state || 0;
+    if (st >= 1 && st <= 4) {
+      drawMask(damagedIceMasks[st], iceColors, x, y);
+      return;
     }
+    drawMask(iceMask, iceColors, x, y);
   }
 
   function drawStation(x, y, quadrant) {
@@ -2284,7 +2511,7 @@
   // Tile string codes (two chars per tile, row-major): kind/visibility code
   // 0 unseen, 1 empty, 2 debris, 5 station, 6 mineable debris, 7 ice;
   // followed by the rock variant digit (0-2) or, for mineable tiles, the
-  // remaining cycle count.
+  // damage state (0 unhit, 1-4 remaining hits).
   function renderTileLayer(world, frame) {
     var s = world.tileSize;
     var worldH = world.height - frame.hudHeight;
