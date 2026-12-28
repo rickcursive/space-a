@@ -371,8 +371,8 @@ The fuel and oxygen gauges SHALL fill proportionally to the ship's current resou
 - **THEN** its gauge has no filled cells
 
 #### Scenario: Upgraded tank rescales the gauge
-- **WHEN** a fuel tank upgrade raises maximum fuel from 42 to 46 while current fuel is 30
-- **THEN** the fuel gauge is drawn filled proportionally to 30 of 46
+- **WHEN** a fuel tank upgrade raises maximum fuel from 42 to 46 while current fuel is 30, taking current fuel to 34
+- **THEN** the fuel gauge is drawn filled proportionally to 34 of 46
 
 ### Requirement: HUD queue progress during execution
 While a turn executes, the HUD queue SHALL show the remaining actions draining slot by slot as each action completes, with the currently executing action highlighted. Completed actions SHALL disappear from the queue display as they finish.

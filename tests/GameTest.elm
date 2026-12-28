@@ -2406,20 +2406,27 @@ upgradeTests =
                         stepMsg (ScreenAction "undock") upgraded
                 in
                 Expect.equal ( 1, tankOxygen undocked ) ( undocked.upgrades.oxygenTank, tankOxygen undocked )
-        , test "fuel tank level raises maximum fuel by 4 without changing current fuel" <|
+        , test "fuel tank level raises maximum fuel by 4 and fills the new slots" <|
             \_ ->
                 let
                     after =
                         buy "upgrade:fuel-tank" docked
                 in
-                Expect.equal ( 46, 20, 197 ) ( tankFuel after, after.fuel, after.parts )
-        , test "oxygen tank level raises maximum oxygen by 2 without changing current oxygen" <|
+                Expect.equal ( ( 46, 24 ), ( 197, stationCoord ) ) ( ( tankFuel after, after.fuel ), ( after.parts, after.ship ) )
+        , test "oxygen tank level raises maximum oxygen by 2 and fills the new slots" <|
             \_ ->
                 let
                     after =
-                        buy "upgrade:oxygen-tank" { docked | oxygen = 8 }
+                        buy "upgrade:oxygen-tank" { docked | oxygen = 4 }
                 in
-                Expect.equal ( 10, ( 8, 197, 0 ) ) ( tankOxygen after, ( after.oxygen, after.parts, after.turn ) )
+                Expect.equal ( 10, ( ( 6, 197 ), ( 0, stationCoord ) ) ) ( tankOxygen after, ( ( after.oxygen, after.parts ), ( after.turn, after.ship ) ) )
+        , test "a full tank stays full after a tank upgrade" <|
+            \_ ->
+                let
+                    after =
+                        buy "upgrade:fuel-tank" { docked | fuel = startFuel }
+                in
+                Expect.equal ( 46, 46 ) ( tankFuel after, after.fuel )
         , test "fuel tank reaches 62 at level 5 and cannot be bought again" <|
             \_ ->
                 let
@@ -2502,8 +2509,12 @@ upgradeTests =
                 let
                     after =
                         buy "upgrade:action-slots" docked
+
+                    scanned =
+                        buy "upgrade:scanner" docked
                 in
-                Expect.equal ( ( 20, 4 ), ( 0, stationCoord ) ) ( ( after.fuel, after.oxygen ), ( after.turn, after.ship ) )
+                Expect.equal ( ( ( 20, 4 ), ( 0, stationCoord ) ), ( ( 20, 4 ), ( 0, stationCoord ) ) )
+                    ( ( ( after.fuel, after.oxygen ), ( after.turn, after.ship ) ), ( ( scanned.fuel, scanned.oxygen ), ( scanned.turn, scanned.ship ) ) )
         , test "upgrade row shows level, max and enabled buy price" <|
             \_ ->
                 let
