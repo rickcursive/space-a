@@ -9350,7 +9350,10 @@ freighterBuildTests =
             go m
 
         enter m =
-            step BuildToggle m
+            step (Tab "build") m
+
+        exit m =
+            step (Tab "ship") m
 
         placeAt coord m =
             step (PlacePart (worldToViewport m coord)) m
@@ -9590,20 +9593,20 @@ freighterBuildTests =
                 in
                 Expect.equal ( ( True, False ), ( False, False ) )
                     ( ( entered.buildMode, queued.buildMode ), ( dialogue.buildMode, tutorial.buildMode ) )
-        , test "B toggles build mode and EXIT leaves it" <|
+        , test "tabs switch views and only the ship tab leaves build mode" <|
             \_ ->
                 let
                     entered =
-                        step (KeyAction "build") base
+                        step (Tab "build") base
 
-                    toggled =
-                        step (KeyAction "build") entered
+                    buildAgain =
+                        step (Tab "build") entered
 
                     exited =
-                        step ExitBuild entered
+                        step (Tab "ship") entered
                 in
-                Expect.equal ( True, False, False )
-                    ( entered.buildMode, toggled.buildMode, exited.buildMode )
+                Expect.equal ( True, True, False )
+                    ( entered.buildMode, buildAgain.buildMode, exited.buildMode )
         , test "entering build mode clears armed and hovered, leaving clears armedPart" <|
             \_ ->
                 let
@@ -9617,7 +9620,7 @@ freighterBuildTests =
                         step (SelectPart 2) entered
 
                     exited =
-                        step ExitBuild selected
+                        step (Tab "ship") selected
                 in
                 Expect.equal ( ( Nothing, Nothing ), ( Nothing, Nothing ) )
                     ( ( entered.armed, entered.hovered ), ( exited.armedPart, exited.hovered ) )
@@ -9848,22 +9851,39 @@ freighterBuildTests =
                 in
                 Expect.equal ( ( False, True ), ( 4, [ "cockpit", "hull", "engine", "cargo" ] ) )
                     ( ( cockpitHud.buildMode, buildHudFull.buildMode ), ( List.length buildHudFull.buildParts, List.map .kind buildHudFull.buildParts ) )
-        , test "the cockpit BUILD control is enabled only when buildable" <|
+        , test "the cockpit build tab is enabled only when buildable" <|
             \_ ->
                 let
                     enabledOf m =
-                        (drawView m).frame.hud.buildEnabled
+                        (drawView m).frame.cockpit.buildTabEnabled
                 in
-                Expect.equal ( True, False, False )
-                    ( enabledOf base, enabledOf { base | queue = [ North ] }, enabledOf (enter base) )
-        , test "HUD labels route to build messages" <|
+                Expect.all
+                    [ \_ -> Expect.equal ( True, False, False ) ( enabledOf base, enabledOf { base | queue = [ North ] }, enabledOf (enter base) )
+                    , \_ -> Expect.equal ( False, False ) ( enabledOf { base | tutorial = Just initialTutorial }, enabledOf { base | dialogue = Just initialDialogue } )
+                    ]
+                    ()
+        , test "tutorial hides the cockpit tabs until the full cockpit" <|
             \_ ->
                 let
-                    after label =
-                        step (HudAction label) base
+                    staged =
+                        { base | tutorial = Just initialTutorial }
+
+                    full =
+                        { base | tutorial = Just { initialTutorial | scanQueued = True } }
+
+                    viewOf m =
+                        (drawView m).frame.cockpit
                 in
-                Expect.equal ( Just BuildToggle, ( Just (SelectPart 2), Just ExitBuild ) )
-                    ( hudMessage "Build", ( hudMessage "part:hull", hudMessage "Exit" ) )
+                Expect.equal ( ( True, False ), ( True, False ) )
+                    ( ( (viewOf base).tabs, (viewOf staged).tabs ), ( (viewOf full).tabs, (viewOf full).buildTabEnabled ) )
+        , test "HUD labels route to build messages" <|
+            \_ ->
+                Expect.equal ( Just (Tab "build"), ( Just (SelectPart 2), Just (Tab "ship") ) )
+                    ( hudMessage "tab:build", ( hudMessage "part:hull", hudMessage "tab:ship" ) )
+        , test "the B key no longer toggles build mode" <|
+            \_ ->
+                Expect.equal ( False, False )
+                    ( (step (KeyAction "build") base).buildMode, (step (KeyAction "B") base).buildMode )
         , test "digit keys select catalogue parts in build mode" <|
             \_ ->
                 let
