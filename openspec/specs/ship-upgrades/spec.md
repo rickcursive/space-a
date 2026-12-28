@@ -17,16 +17,20 @@ The ship SHALL have four upgrade tracks bought with salvage parts at the station
 - **WHEN** the player owns every level of a track
 - **THEN** the buy option for that track is disabled and activating it changes nothing
 
-### Requirement: Tank upgrades raise the maximum only
-Each fuel tank level SHALL raise the maximum fuel by 4, taking it from 42 to 62 at level 5. Each oxygen tank level SHALL raise the maximum oxygen by 2, taking it from 8 to 18 at level 5. Buying a tank level SHALL NOT change the current fuel or oxygen.
+### Requirement: Tank upgrades raise the maximum and fill the new slots
+Each fuel tank level SHALL raise the maximum fuel by 4, taking it from 42 to 62 at level 5. Each oxygen tank level SHALL raise the maximum oxygen by 2, taking it from 8 to 18 at level 5. Buying a fuel tank or oxygen tank level SHALL also raise current fuel or oxygen, respectively, by the same gain, so the new gap between maximum and current is zero: the tank lands at its new maximum.
 
 #### Scenario: Fuel tank level raises the cap
 - **WHEN** the player buys a fuel tank level while fuel is 30 of 42
-- **THEN** maximum fuel becomes 46 and current fuel stays 30
+- **THEN** maximum fuel becomes 46 and current fuel becomes 34
 
 #### Scenario: Oxygen tank level raises the cap
-- **WHEN** the player buys an oxygen tank level while oxygen is 8 of 8
-- **THEN** maximum oxygen becomes 10 and current oxygen stays 8
+- **WHEN** the player buys an oxygen tank level while oxygen is 4 of 8
+- **THEN** maximum oxygen becomes 10 and current oxygen becomes 6
+
+#### Scenario: Full tank stays full after an upgrade
+- **WHEN** the player buys a fuel tank level while fuel is 42 of 42
+- **THEN** maximum fuel becomes 46 and current fuel becomes 46
 
 #### Scenario: Fuel tank at maximum level
 - **WHEN** the player owns all 5 fuel tank levels
@@ -52,7 +56,7 @@ Each action slots level SHALL raise the turn action limit by 1, from the base of
 - **THEN** tiles up to 5 cardinal moves away are highlighted as reachable
 
 ### Requirement: Upgrade price doubles per level
-The price of the next level of the fuel tank, oxygen tank and action slots tracks SHALL be 3 salvage parts at level 0 and SHALL double for each level already owned: 3, 6, 12, 24, 48. Buying a level SHALL deduct its price from salvage parts and raise that track's level by one. Buying an upgrade SHALL NOT change fuel, oxygen, the turn counter or the ship position.
+The price of the next level of the fuel tank, oxygen tank and action slots tracks SHALL be 3 salvage parts at level 0 and SHALL double for each level already owned: 3, 6, 12, 24, 48. Buying a level SHALL deduct its price from salvage parts and raise that track's level by one. Buying an upgrade SHALL NOT change the turn counter or ship position; only a tank upgrade changes current fuel or oxygen.
 
 #### Scenario: First level costs 3 parts
 - **WHEN** the player buys a level-0 fuel tank, oxygen tank or action slots upgrade with at least 3 parts
@@ -67,8 +71,12 @@ The price of the next level of the fuel tank, oxygen tank and action slots track
 - **THEN** that track's buy option is disabled and activating it does not change the run state
 
 #### Scenario: Buying leaves the run untouched
-- **WHEN** the player buys an upgrade
+- **WHEN** the player buys an action slots or scanner upgrade
 - **THEN** fuel, oxygen, turn counter and ship position are unchanged
+
+#### Scenario: Buying a tank upgrade fills the new slots
+- **WHEN** the player buys a fuel tank or oxygen tank upgrade
+- **THEN** fuel or oxygen respectively rises by that level's gain, and the turn counter and ship position are unchanged
 
 ### Requirement: Upgrades reset on a new run
 All upgrade tracks SHALL reset to their starting levels when a new run starts from `START` or `PLAY AGAIN`: fuel tank, oxygen tank, action slots and scanner to level 0. Upgrades SHALL persist across docking and undocking within the same run.

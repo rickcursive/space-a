@@ -1315,10 +1315,25 @@ buyUpgrade track model =
             upgradeLevel track model.upgrades
     in
     if canBuyUpgrade track model then
-        { model
-            | upgrades = setUpgradeLevel track (level + 1) model.upgrades
-            , parts = model.parts - upgradeCost track level
-        }
+        let
+            upgraded =
+                { model
+                    | upgrades = setUpgradeLevel track (level + 1) model.upgrades
+                    , parts = model.parts - upgradeCost track level
+                }
+        in
+        case track of
+            FuelTank ->
+                { upgraded | fuel = upgraded.fuel + fuelTankGain }
+
+            OxygenTank ->
+                { upgraded | oxygen = upgraded.oxygen + oxygenTankGain }
+
+            ActionSlots ->
+                upgraded
+
+            Scanner ->
+                upgraded
 
     else
         model
