@@ -1026,6 +1026,72 @@
     }
   }
 
+  // 9x9 wrench icon for the build tab.
+  var wrenchIcon = [
+    "..##...#.",
+    ".#..#..#.",
+    ".#..#.#..",
+    "..#..#...",
+    "...#.#...",
+    "....#....",
+    "...#.#...",
+    "..#...#..",
+    ".#.....#.",
+  ];
+
+  function drawWrenchIcon(x, y, color) {
+    ctx.fillStyle = color;
+    for (var row = 0; row < wrenchIcon.length; row++) {
+      var line = wrenchIcon[row];
+      for (var col = 0; col < line.length; col++) {
+        if (line[col] === "#") {
+          ctx.fillRect(x + col, y + row, 1, 1);
+        }
+      }
+    }
+  }
+
+  function drawTab(tab) {
+    var active = tab.active;
+    var bg = active ? hudColors.bg : hudColors.panelBg;
+    var border = active ? hudColors.accent : hudColors.gaugeBorder;
+    var y = active ? tab.y : tab.y + 1;
+    var h = tab.h - (active ? 0 : 1);
+    ctx.fillStyle = bg;
+    ctx.fillRect(tab.x, y, tab.w, h);
+    ctx.fillStyle = border;
+    ctx.fillRect(tab.x, y, tab.w, 1);
+    ctx.fillRect(tab.x, y, 1, h);
+    ctx.fillRect(tab.x + tab.w - 1, y, 1, h);
+    if (!active) {
+      ctx.fillRect(tab.x, y + h - 1, tab.w, 1);
+    }
+    var iconY = y + Math.floor((h - 9) / 2);
+    var iconX = tab.x + Math.floor((tab.w - 9) / 2);
+    if (tab.tab === "ship") {
+      var shipW = mapShipMaskN[0].length;
+      var shipH = mapShipMaskN.length;
+      ctx.save();
+      if (!active) {
+        ctx.globalAlpha = 0.5;
+      }
+      drawMask(
+        mapShipMaskN,
+        shipColors,
+        tab.x + Math.floor((tab.w - shipW) / 2),
+        y + Math.floor((h - shipH) / 2)
+      );
+      ctx.restore();
+    } else {
+      var buildColor = active
+        ? hudColors.text
+        : tab.enabled
+          ? hudColors.muted
+          : hudColors.buttonDisabledText;
+      drawWrenchIcon(iconX, iconY, buildColor);
+    }
+  }
+
   // 15x15 round red Submit button, pixel-art mask drawn at the button's scale.
   var submitMask = [
     "......ooo......",
@@ -1563,28 +1629,24 @@
     var submitH = Math.max(bh * 2 + rowGap, actionRowH + (tall ? 2 : 3) + queueH);
     var submitW = submitH;
 
-    // Queue row: Q, queue slots, Undo button, Build button, status text (relative to block left).
-    // In build mode: placed counter and Exit button instead.
+    // Queue row: Q, queue slots, Undo button, status text (relative to block left).
+    // In build mode: placed counter instead.
     var slotStart = textWidth("Q") + 4;
     var qSlotW = tall ? 14 : 12;
     var qSlotH = tall ? 12 : 10;
     var qSlotGap = 2;
     var slotsW = !buildMode && ck.queue ? slotStart + f.hud.maxActions * (qSlotW + qSlotGap) - qSlotGap : 0;
     var undoW = Math.max(tall ? 40 : 30, textWidth("UNDO") + 6);
-    var buildW = Math.max(tall ? 40 : 30, textWidth("BUILD") + 6);
     var placedLabel = "PLACED " + (f.hud.placed || 0) + "/" + (f.hud.maxActions || 0);
-    var exitW = Math.max(tall ? 40 : 30, textWidth("EXIT") + 6);
     var undoX = slotsW + 4;
-    var buildX = undoX + undoW + 4;
-    var exitX = textWidth(placedLabel) + 6;
-    var statusX = buildMode ? exitX + exitW + 8 : buildX + buildW + 8;
+    var statusX = buildMode ? textWidth(placedLabel) + 8 : undoX + undoW + 8;
     var statusW = textWidth(f.hud.status || "");
-    var slotsRowW = buildMode
-      ? (statusW > 0 ? statusX + statusW : exitX + exitW)
-      : statusW > 0
-        ? statusX + statusW
+    var slotsRowW = statusW > 0
+      ? statusX + statusW
+      : buildMode
+        ? textWidth(placedLabel)
         : ck.queue
-          ? buildX + buildW
+          ? undoX + undoW
           : 0;
 
     var actionTotalW = ck.submit ? Math.max(actionW, slotsRowW) + gap + submitW : Math.max(actionW, slotsRowW);
@@ -1624,24 +1686,44 @@
       w: undoW,
       h: queueH,
     };
-    var buildButton = {
-      kind: "build",
-      label: "Build",
-      enabled: !!f.hud.buildEnabled,
-      x: left + buildX,
-      y: queueY,
-      w: buildW,
-      h: queueH,
-    };
-    var exitButton = {
-      kind: "exit",
-      label: "Exit",
-      enabled: true,
-      x: left + exitX,
-      y: queueY,
-      w: exitW,
-      h: queueH,
-    };
+
+    // Cockpit tabs: two icon-only tabs attached to the HUD top edge, centred
+    // on the canvas so they never shift with the HUD content width. The active
+    // tab merges into the bar (no bottom border); the inactive one sits 1 px
+    // lower.
+    var tabsShown = !!ck.tabs;
+    var tabW = tall ? 22 : 18;
+    var tabH = tall ? 16 : 14;
+    var tabGap = 1;
+    var tabY = barY - tabH + 1;
+    var tabX = Math.floor((w.width - (tabW * 2 + tabGap)) / 2);
+    var tabButtons = [];
+    if (tabsShown) {
+      var shipTab = {
+        kind: "tab",
+        tab: "ship",
+        label: "tab:ship",
+        active: !buildMode,
+        enabled: true,
+        x: tabX,
+        y: tabY,
+        w: tabW,
+        h: tabH,
+      };
+      var buildTab = {
+        kind: "tab",
+        tab: "build",
+        label: "tab:build",
+        active: buildMode,
+        enabled: !!ck.buildTabEnabled,
+        x: tabX + tabW + tabGap,
+        y: tabY,
+        w: tabW,
+        h: tabH,
+      };
+      tabButtons.push(shipTab);
+      tabButtons.push(buildTab);
+    }
 
     var buttons = [];
     for (var k = 0; k < items.length; k++) {
@@ -1650,11 +1732,11 @@
     if (submitButton) {
       buttons.push(submitButton);
     }
-    if (buildMode) {
-      buttons.push(exitButton);
-    } else if (ck.queue) {
+    if (!buildMode && ck.queue) {
       buttons.push(undoButton);
-      buttons.push(buildButton);
+    }
+    for (var tb = 0; tb < tabButtons.length; tb++) {
+      buttons.push(tabButtons[tb]);
     }
 
     return {
@@ -1665,6 +1747,7 @@
       blockY: topY - 3,
       blockH: queueY + queueH - topY + 6,
       buttons: buttons,
+      tabs: tabButtons,
       topY: topY,
       cells: cells,
       fuelShown: fuelShown,
@@ -2749,6 +2832,10 @@
       app.ports.tileHover.send(null);
       return;
     }
+    if (lastHud && lastHud.tabs && hitButton(lastHud.tabs, pos.x, pos.y)) {
+      app.ports.tileHover.send(null);
+      return;
+    }
     if (lastHud && pos.y >= lastHud.barY) {
       app.ports.tileHover.send(null);
       return;
@@ -2829,6 +2916,14 @@
     if (!lastHud) {
       return;
     }
+    var tabBtn = hitButton(lastHud.tabs || [], pos.x, pos.y);
+    if (tabBtn) {
+      if (tabBtn.enabled) {
+        app.ports.hudAction.send(tabBtn.label);
+      }
+      app.ports.tileHover.send(null);
+      return;
+    }
     if (pos.y >= lastHud.barY) {
       var btn = hitButton(lastHud.buttons, pos.x, pos.y);
       if (btn && btn.enabled) {
@@ -2865,8 +2960,6 @@
       app.ports.keyAction.send("submit");
     } else if (key === "KeyM") {
       app.ports.keyAction.send("map");
-    } else if (key === "KeyB") {
-      app.ports.keyAction.send("build");
     } else if (key === "Escape") {
       app.ports.keyAction.send("escape");
     }
@@ -3114,6 +3207,8 @@
         drawSubmitButton(button);
       } else if (button.kind === "part") {
         drawPartButton(button);
+      } else if (button.kind === "tab") {
+        drawTab(button);
       } else {
         drawButton(button, buttonColors());
       }

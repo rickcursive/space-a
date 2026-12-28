@@ -6,28 +6,28 @@ Defines the freighter under construction in the open world: entering and leaving
 
 ## Requirements
 
-### Requirement: Build mode toggles from the cockpit HUD
-While the game is playing, no turn is executing, the starting dialogue is finished, the tutorial is not running and the action queue is empty, the cockpit HUD SHALL offer a `BUILD` control that switches the cockpit HUD into the builder HUD, and pressing `B` SHALL do the same. In any other situation `BUILD` SHALL be drawn disabled and SHALL NOT change state. Activating `EXIT` in the builder HUD, or pressing `B` again, SHALL leave build mode and restore the cockpit HUD.
+### Requirement: Cockpit tabs switch between the ship view and the build view
+The cockpit HUD SHALL carry two icon-only tabs on its top edge: a spaceship tab showing the ship view and a wrench tab showing the build view. Activating the wrench tab SHALL enter build mode when the game is playing, no turn is executing, the dialogue is finished, the tutorial is not running and the queue is empty; otherwise it SHALL be dimmed and inert. Activating the spaceship tab SHALL be the only way to leave build mode. No `BUILD`/`EXIT` control or build key SHALL exist.
 
-#### Scenario: BUILD enters build mode
-- **WHEN** the game is playing, the queue is empty, nothing is executing and the tutorial is not running, and the player activates the cockpit `BUILD` control
-- **THEN** build mode is entered, the builder HUD is shown in place of the cockpit HUD, and the ship, queue, resources, turn and world are unchanged
+#### Scenario: Wrench tab enters build mode
+- **WHEN** the game is playing, the queue is empty, nothing is executing and the tutorial is not running, and the player activates the wrench tab
+- **THEN** the build view is shown in place of the ship view and the ship, queue, resources, turn and world are unchanged
 
-#### Scenario: B toggles build mode
-- **WHEN** the game is playing with an empty queue and the player presses `B`
-- **THEN** build mode is entered, and pressing `B` again leaves build mode
+#### Scenario: Spaceship tab leaves build mode
+- **WHEN** build mode is active and the player activates the spaceship tab
+- **THEN** build mode ends, the ship view is shown again and the ship, resources, turn and placed parts are unchanged
 
-#### Scenario: BUILD is disabled with a queued turn or an executing turn
-- **WHEN** the queue holds at least one action, or a turn is executing, and the player activates `BUILD` or presses `B`
+#### Scenario: Wrench tab is dimmed with a queued or executing turn
+- **WHEN** the queue holds at least one action, or a turn is executing, and the player activates the wrench tab
 - **THEN** build mode is not entered and the game state is unchanged
 
-#### Scenario: BUILD is unavailable during dialogue, tutorial and other screens
-- **WHEN** the starting dialogue is active, the guided tutorial is running, or a screen other than the playing screen is shown, and the player activates `BUILD` or presses `B`
+#### Scenario: Wrench tab is dimmed during dialogue, tutorial and other screens
+- **WHEN** the starting dialogue is active, the guided tutorial is running, or a screen other than the playing screen is shown, and the player activates the wrench tab
 - **THEN** build mode is not entered and the state does not change
 
-#### Scenario: EXIT leaves build mode
-- **WHEN** build mode is active and the player activates `EXIT` in the builder HUD
-- **THEN** build mode ends, the cockpit HUD is shown again and the ship, resources, turn and placed parts are unchanged
+#### Scenario: No build button or build key
+- **WHEN** the playing cockpit HUD is drawn
+- **THEN** no `BUILD` or `EXIT` control is drawn and pressing `B` does not change the cockpit view
 
 ### Requirement: Entering and leaving build mode change only HUD state
 Entering build mode SHALL clear any armed ability and any hovered tile, and leaving it SHALL clear any armed part kind. Neither entering nor leaving SHALL change the ship, queue, resources, turn, visibility or world state.
@@ -41,11 +41,11 @@ Entering build mode SHALL clear any armed ability and any hovered tile, and leav
 - **THEN** the armed part kind is cleared and no placement is pending
 
 ### Requirement: Builder HUD swaps the ability row for the part catalogue
-While build mode is active the bottom HUD SHALL keep the fuel, oxygen, scrap and turn row and the Submit button, and SHALL replace the ability slot row with the part catalogue: one control per freighter part showing its sprite and scrap price, plus a placed counter showing the placements used this turn against the action limit and an `EXIT` control. A control SHALL be disabled when the part's price exceeds the held scrap or the budget is exhausted.
+While build mode is active the bottom HUD SHALL keep the fuel, oxygen, scrap and turn row, the two cockpit tabs and the Submit button, and SHALL replace the ability slot row with the part catalogue: one control per freighter part showing its sprite and scrap price, plus a placed counter showing the placements used this turn against the action limit. A control SHALL be disabled when the part's price exceeds the held scrap or the budget is exhausted. There SHALL be no `EXIT` control: the spaceship tab is the only way back to the ship view.
 
 #### Scenario: Builder HUD replaces the ability slots with the catalogue
 - **WHEN** build mode is active
-- **THEN** the HUD shows the fuel, oxygen, scrap, turn row, the four catalogue controls with sprites and scrap prices, the placed counter, `SUBMIT` and `EXIT`, and no ability slot icons
+- **THEN** the HUD shows the fuel, oxygen, scrap, turn row, the two tabs, the four catalogue controls with sprites and scrap prices, the placed counter and `SUBMIT`, and no ability slot icons or `EXIT` control
 
 #### Scenario: Selecting a catalogue part arms it
 - **WHEN** build mode is active, the part is affordable and the budget is not exhausted, and the player taps its catalogue control or presses its digit key
@@ -64,7 +64,7 @@ The catalogue controls SHALL be numbered `1` to `4` and the digit keys and HUD t
 
 #### Scenario: Builder HUD works on narrow windows
 - **WHEN** build mode is active in a window narrower than 720 px
-- **THEN** the catalogue controls, placed counter, `SUBMIT` and `EXIT` wrap and grow with the narrow HUD rules so every control is drawn inside the HUD bar and is hit-testable
+- **THEN** the catalogue controls, placed counter and `SUBMIT` wrap and grow with the narrow HUD rules so every control is drawn inside the HUD bar and is hit-testable
 
 ### Requirement: Part catalogue and scrap pricing
 The part catalogue SHALL contain four freighter parts: Cockpit priced 8 scrap, Hull priced 3 scrap, Engine priced 12 scrap and Cargo priced 5 scrap. Placing a part SHALL deduct its price from the held scrap at placement time. A placement SHALL NOT occur when the held scrap is less than the part's price.

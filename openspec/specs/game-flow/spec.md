@@ -69,15 +69,19 @@ Activating `START` on the title screen SHALL begin a new run with a fresh seed d
 - **THEN** the starting dialogue still plays and is dismissed the same way, and afterwards the playing screen shows the full cockpit with no tutorial step, cue, highlight or input gating
 
 ### Requirement: How-to-play panel
-Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station before fuel or oxygen runs out), the two clocks (oxygen drains per turn, fuel per move), how to get fuel and oxygen (mine ice with Laser; mine debris for scrap) and the basic controls. It SHALL show a legend row of the fuel, oxygen and scrap icons with their words, and a `BACK` control that returns to the title screen without starting a run.
+Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station before fuel or oxygen runs out), the two clocks (oxygen drains per turn, fuel per move), how to get fuel and oxygen (mine ice with Laser; mine debris for scrap) and the basic controls. It SHALL show a legend row of the fuel, oxygen and scrap icons with their words, and a `BACK` control that returns to the title screen without starting a run. It SHALL explain that the two cockpit tabs switch between the ship view and the build view, and SHALL NOT mention a `B` key.
 
 #### Scenario: How to play opens the panel
 - **WHEN** the player activates `HOW TO PLAY` on the title screen
-- **THEN** a help panel is drawn on the canvas with the goal, the two clocks, how to obtain fuel and oxygen, and the controls, and the game is still not in a run
+- **THEN** a help panel is drawn on the canvas with the goal, the two clocks, how to obtain fuel and oxygen, the controls and the cockpit tabs explanation, and the game is still not in a run
 
 #### Scenario: Help panel shows the resource legend
 - **WHEN** the how-to-play panel is shown
 - **THEN** it draws the fuel, oxygen and scrap icons each next to its word `FUEL`, `OXYGEN` and `SCRAP`
+
+#### Scenario: Help panel explains the cockpit tabs
+- **WHEN** the how-to-play panel is shown
+- **THEN** its controls text mentions the cockpit tabs for switching to build mode and contains no `B` key shortcut
 
 #### Scenario: Back returns to the title
 - **WHEN** the help panel is shown and the player activates `BACK`

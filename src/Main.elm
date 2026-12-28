@@ -205,7 +205,6 @@ type alias HudView =
     , oxygenFlash : Bool
     , flashProgress : Float
     , buildMode : Bool
-    , buildEnabled : Bool
     , buildParts : List PartView
     , placed : Int
     }
@@ -312,6 +311,8 @@ type alias CockpitView =
     , fuel : Bool
     , oxygen : Bool
     , stats : Bool
+    , tabs : Bool
+    , buildTabEnabled : Bool
     , blink : String
     , blinkOn : Bool
     , dim : Bool
@@ -326,6 +327,8 @@ fullCockpit =
     , fuel = True
     , oxygen = True
     , stats = True
+    , tabs = True
+    , buildTabEnabled = True
     , blink = ""
     , blinkOn = True
     , dim = False
@@ -5602,8 +5605,7 @@ type Msg
     | PanMove { x : Float, y : Float }
     | PanEnd
     | MapAction String
-    | BuildToggle
-    | ExitBuild
+    | Tab String
     | SelectPart Int
     | PlacePart TilePos
 
@@ -6032,14 +6034,7 @@ gameCase msg model =
                 model
 
         KeyAction label ->
-            if label == "build" then
-                if model.screen /= ScreenPlaying || (model.dialogue /= Nothing) then
-                    model
-
-                else
-                    toggleBuildMode model
-
-            else if label == "map" then
+            if label == "map" then
                 if model.screen /= ScreenPlaying then
                     model
 
@@ -6057,9 +6052,6 @@ gameCase msg model =
 
             else if model.screen /= ScreenPlaying then
                 model
-
-            else if label == "build" then
-                toggleBuildMode model
 
             else if label == "submit" then
                 if model.dialogue /= Nothing then
@@ -6089,16 +6081,15 @@ gameCase msg model =
                     Nothing ->
                         model
 
-        BuildToggle ->
-            if playing then
-                toggleBuildMode model
-
-            else
+        Tab label ->
+            if not playing then
                 model
 
-        ExitBuild ->
-            if playing then
+            else if label == "ship" then
                 exitBuildMode model
+
+            else if label == "build" then
+                enterBuildMode model
 
             else
                 model
@@ -6210,24 +6201,22 @@ hudMessage label =
         "Submit" ->
             Just Submit
 
-        "Build" ->
-            Just BuildToggle
-
-        "Exit" ->
-            Just ExitBuild
-
         _ ->
-            case String.toInt label of
-                Just slot ->
-                    Just (AbilitySlot slot)
+            if String.startsWith "tab:" label then
+                Just (Tab (String.dropLeft 4 label))
 
-                Nothing ->
-                    if String.startsWith "part:" label then
-                        partKindFromId (String.dropLeft 5 label)
-                            |> Maybe.map (partKindKey >> SelectPart)
+            else
+                case String.toInt label of
+                    Just slot ->
+                        Just (AbilitySlot slot)
 
-                    else
-                        Nothing
+                    Nothing ->
+                        if String.startsWith "part:" label then
+                            partKindFromId (String.dropLeft 5 label)
+                                |> Maybe.map (partKindKey >> SelectPart)
+
+                        else
+                            Nothing
 
 canBuild : Model -> Bool
 canBuild model =
@@ -6239,12 +6228,9 @@ canBuild model =
         && not model.buildMode
 
 
-toggleBuildMode : Model -> Model
-toggleBuildMode model =
-    if model.buildMode then
-        { model | buildMode = False, armedPart = Nothing, hovered = Nothing }
-
-    else if canBuild model then
+enterBuildMode : Model -> Model
+enterBuildMode model =
+    if canBuild model then
         { model | buildMode = True, armed = Nothing, hovered = Nothing }
 
     else
@@ -7404,7 +7390,6 @@ drawView model =
                 , oxygenFlash = oxygenFlash
                 , flashProgress = phaseProgressValue
                 , buildMode = model.buildMode
-                , buildEnabled = canBuild model
                 , buildParts = buildPartViews model
                 , placed = model.placedThisTurn
                 }
@@ -7488,9 +7473,9 @@ drawView model =
                                 , "SPACE OR SUBMIT ENDS"
                                 , "THE TURN."
                                 , ""
-                                , "B OPENS BUILD MODE TO"
-                                , "PLACE FREIGHTER PARTS"
-                                , "ON KNOWN TILES."
+                                , "THE HUD TABS SWITCH"
+                                , "BETWEEN SHIP VIEW AND"
+                                , "BUILD VIEW."
                                 ]
                             , turns = 0
                             , buttons = [ { id = "back", label = "Back", enabled = True } ]
@@ -7597,13 +7582,17 @@ drawView model =
                 case model.tutorial of
                     Just state ->
                         if model.screen /= ScreenPlaying then
-                            fullCockpit
+                            { fullCockpit | buildTabEnabled = canBuild model }
 
                         else
-                            tutorialCockpit state
+                            let
+                                staged =
+                                    tutorialCockpit state
+                            in
+                            { staged | buildTabEnabled = False }
 
                     Nothing ->
-                        fullCockpit
+                        { fullCockpit | buildTabEnabled = canBuild model }
 
             debug =
                 if model.debug && (model.screen == ScreenPlaying || model.screen == ScreenResult) then
@@ -7891,6 +7880,8 @@ tutorialCockpit state =
     , fuel = state.fuelShown
     , oxygen = state.oxygenShown
     , stats = state.scanQueued || state.scrapCued
+    , tabs = state.scanQueued
+    , buildTabEnabled = False
     , blink = blinkName
     , blinkOn = modBy 1000 (floor state.elapsed) < 500
     , dim = dim
