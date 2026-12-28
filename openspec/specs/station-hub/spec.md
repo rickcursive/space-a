@@ -281,7 +281,7 @@ On the station screen the currency SHALL be named scrap and shown with the scrap
 - **THEN** the panel title is `STATION` and no text stat strip (turns, parts, fuel and oxygen maxima) is drawn
 
 ### Requirement: Scrap from mining
-Every run SHALL start with zero scrap. A laser hit on a mineable debris tile SHALL add exactly one scrap with a 50% chance (the static tutorial debris at `(-1,-1)` always adds one). Scrap SHALL only be spent at the station on refuel and upgrades. Moving onto any passable tile SHALL NOT change scrap, fuel or oxygen. The cockpit SHALL label the counter `SCR` and the tutorial highlights it with the scrap cue.
+Every run SHALL start with zero scrap. A laser hit on a mineable debris tile SHALL add exactly one scrap with a 50% chance (the static tutorial debris at `(-1,-1)` always adds one). Scrap SHALL only be spent at the station on refuel and upgrades. Moving onto any passable tile SHALL NOT change scrap, fuel or oxygen. The cockpit SHALL show the scrap counter as the scrap icon followed by its number, and the tutorial highlights it with the scrap cue.
 
 #### Scenario: Run starts with no scrap
 - **WHEN** a new run starts from `START` or `PLAY AGAIN`

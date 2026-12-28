@@ -215,7 +215,7 @@ A laser hit on ice SHALL add only as much fuel and oxygen as the remaining room 
 
 #### Scenario: Partial room caps the logged amount
 - **WHEN** a laser hit on ice rolls 4 fuel while fuel is 2 below its maximum
-- **THEN** fuel increases by 2 and the floating gain and pickup log entry show `+2 FUEL`
+- **THEN** fuel increases by 2, the floating gain shows `+2` in the fuel colour and the pickup log entry shows the fuel icon followed by `+2`
 
 #### Scenario: Only the resource with room is reported
 - **WHEN** a laser hit on ice has room for oxygen but fuel is at its maximum

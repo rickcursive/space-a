@@ -569,6 +569,10 @@ When a tutorial cue is active the canvas SHALL dim the whole frame except the hi
 - **WHEN** the player dismisses the cue's dialogue
 - **THEN** the dimming disappears and the tutorial view returns with the revealed cockpit parts
 
+#### Scenario: Resource cue outline covers the icon and value
+- **WHEN** the O2, fuel or scrap cue is active
+- **THEN** the highlighted rectangle spans that resource's icon, its gauge (for fuel and oxygen) and its number, and not the neighbouring controls
+
 ### Requirement: Minimap and map overlay are drawn on the canvas
 The world area SHALL draw the minimap over the world tiles in its top-right corner, as a square panel with a border, the minimap tile grid, a ship marker drawn as the heading-facing rocket sprite and a view-window outline. When the full map is open, the canvas SHALL draw a dim overlay over the world, the map panel with its tile grid, the heading-facing rocket ship marker and title, and a `CLOSE` button, in the same pixel-art style and bitmap font as the HUD. Neither the minimap nor the map overlay SHALL change the HUD bar layout or be drawn below the HUD bar.
 
@@ -654,19 +658,19 @@ Each ping flash SHALL draw a square border around the ship whose four edges use 
 - **THEN** the left edge (station to the left, or level with the ship) or right edge (station to the right) flashes the next-hotter colour
 
 ### Requirement: Pickup log overlay on the left of the world
-While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent mining yields newest first, each as a gain and resource: `+<amount> FUEL` in the fuel colour, `+<amount> O2` in the oxygen colour or `+<amount> SCR` in the scrap colour, where the amount is the scrap, fuel or oxygen the hit granted (a debris hit can grant 2 scrap). A hit that yields both fuel and oxygen SHALL log both entries. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
+While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent mining yields newest first, each as a resource icon followed by its gain: `<fuel icon> +<amount>` in the fuel colour, `<oxygen icon> +<amount>` in the oxygen colour or `<scrap icon> +<amount>` in the scrap colour, where the amount is the scrap, fuel or oxygen the hit granted (a debris hit can grant 2 scrap). A hit that yields both fuel and oxygen SHALL log both entries. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
 
 #### Scenario: Fuel yield appears in the log
 - **WHEN** a laser hit on ice yields fuel and the world is drawn
-- **THEN** the log panel in the bottom-left corner of the world area, just above the HUD bar, shows a `+<amount> FUEL` entry in the fuel colour
+- **THEN** the log panel in the bottom-left corner of the world area, just above the HUD bar, shows a fuel entry drawn as the fuel icon followed by `+<amount>` in the fuel colour
 
 #### Scenario: Oxygen yield appears in the log
 - **WHEN** a laser hit on ice yields at least 1 oxygen and the world is drawn
-- **THEN** the log panel shows a `+<amount> O2` entry in the oxygen colour
+- **THEN** the log panel shows an oxygen entry drawn as the oxygen icon followed by `+<amount>` in the oxygen colour
 
 #### Scenario: An ice hit yielding both logs two entries
 - **WHEN** a laser hit on ice yields both fuel and oxygen and the world is drawn
-- **THEN** the log panel shows a fuel entry and an oxygen entry for that hit, both with their own amounts, and an exhausting ice hit also logs a `+1 SCR` entry
+- **THEN** the log panel shows a fuel entry and an oxygen entry for that hit, both with their own amounts, and an exhausting ice hit also logs a scrap entry with `+1`
 
 #### Scenario: A zero oxygen roll is not logged
 - **WHEN** a laser hit on ice has no room for oxygen in the tank (oxygen already at its maximum)
@@ -674,11 +678,11 @@ While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom
 
 #### Scenario: Scrap yield appears in the log
 - **WHEN** a laser hit on mineable debris yields scrap, or a laser hit exhausts an ice tile, and the world is drawn
-- **THEN** the log panel shows a `+<amount> SCR` entry in the scrap colour, with the amount the hit granted
+- **THEN** the log panel shows a scrap entry drawn as the scrap icon followed by `+<amount>` in the scrap colour, with the amount the hit granted
 
 #### Scenario: Exhausting a debris hit logs both scrap grants
 - **WHEN** a laser hit both rolls a scrap on a later hit and exhausts the mineable debris tile
-- **THEN** the log panel shows one `+2 SCR` entry for that hit
+- **THEN** the log panel shows one scrap entry with `+2` for that hit
 
 #### Scenario: A hit that yields nothing is not logged
 - **WHEN** a laser hit yields nothing and the world is drawn
@@ -876,3 +880,25 @@ While build mode is active, keys `1` to `4` SHALL select catalogue part kinds an
 #### Scenario: M opens the map during build mode
 - **WHEN** build mode is active and the player presses `M` or taps the minimap
 - **THEN** the full map overlay opens and the armed part kind is unchanged
+
+### Requirement: Resource quantities are drawn with their icons
+Every cockpit quantity of a resource SHALL be drawn as the resource's pixel-art icon followed by its number, matching the station screen, the price pills and the part catalogue: the fuel gauge is preceded by the fuel icon, the oxygen gauge by the oxygen icon, and the scrap count by the scrap icon, with no `FUEL`, `O2` or `SCR` label text in the cockpit. The turn counter SHALL keep the text label `TURN`. The icons SHALL use the same shapes and colour families as the world sprites, drawn small enough to fit the cockpit top row.
+
+#### Scenario: Cockpit shows resource icons instead of words
+- **WHEN** the playing cockpit HUD is drawn
+- **THEN** the fuel gauge, oxygen gauge and scrap count each have their resource icon beside the number and no `FUEL`, `O2` or `SCR` text label is drawn
+
+#### Scenario: Turn counter keeps its word
+- **WHEN** the playing cockpit HUD is drawn
+- **THEN** the turn counter is drawn as `TURN` followed by its number
+
+#### Scenario: Cockpit fits the narrow layout with icons
+- **WHEN** the window width is below 720 px and the playing cockpit HUD is drawn
+- **THEN** the resource icons, gauges and numbers stay inside the HUD bar without overlapping each other or the controls
+
+### Requirement: Prose surfaces name resources in words
+Prose surfaces (the starting dialogue, tutorial cue dialogues and the how-to-play panel) SHALL keep naming the resources in words and SHALL NOT place resource icons inline in sentences. The how-to-play panel's legend row is the only place icons and words sit side by side.
+
+#### Scenario: Dialogues keep the resource words
+- **WHEN** a tutorial cue dialogue or the starting dialogue is drawn
+- **THEN** the resource names are written in words with no resource icon inline in the sentence
