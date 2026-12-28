@@ -3006,6 +3006,9 @@ navigationTests =
         base =
             init 37
 
+        base42 =
+            init 42
+
         tapAt model coord =
             tapTile (worldToViewport model coord) model
 
@@ -3323,9 +3326,6 @@ navigationTests =
             \_ ->
                 let
                     -- seed 42: (-2,0) is debris outside the starting ring; make it known
-                    base42 =
-                        init 42
-
                     on =
                         { base42 | interactive = True, known = Set.insert ( -2, 0 ) base42.known }
 
@@ -3449,6 +3449,94 @@ navigationTests =
                             preview.frame.borders
                 in
                 Expect.equal True (hasBorder { x = 1, y = 0 } "bottom")
+        , test "queued Laser opens its mineable tile for routing" <|
+            \_ ->
+                let
+                    -- seed 42: (-1,-1) is the ring mineable; (-2,0) is known debris so
+                    -- the detour to (-2,-1) needs 4 moves (budget is 3 with the Laser)
+                    on =
+                        { base42
+                            | ship = { x = 0, y = -1 }
+                            , interactive = True
+                            , known = Set.insert ( -2, 0 ) base42.known
+                            , queue = [ Laser ringMineableCell ]
+                        }
+
+                    reach =
+                        Set.fromList (Dict.keys (reachableCells on))
+
+                    behind =
+                        { x = -2, y = -1 }
+
+                    borders =
+                        drawView { on | hovered = Just behind }
+                in
+                Expect.equal ( True, Just [ West, West ], 2 )
+                    ( Set.member (key ringMineableCell) reach
+                    , pathActions on behind
+                    , List.length borders.frame.hoverPath
+                    )
+        , test "armed Laser does not open its tile for routing" <|
+            \_ ->
+                let
+                    on =
+                        { base42
+                            | ship = { x = 0, y = -1 }
+                            , interactive = True
+                            , known = Set.insert ( -2, 0 ) base42.known
+                            , armed = Just (Laser ringMineableCell)
+                            , hovered = Just { x = -2, y = -1 }
+                        }
+
+                    preview =
+                        drawView on
+                in
+                Expect.equal ( False, Nothing, 0 )
+                    ( Set.member (key ringMineableCell) (Set.fromList (Dict.keys (reachableCells on)))
+                    , pathActions on { x = -2, y = -1 }
+                    , List.length preview.frame.hoverPath
+                    )
+        , test "the queued Laser exemption ends with the turn" <|
+            \_ ->
+                let
+                    -- one hit does not exhaust the 3-cycle ring debris
+                    before =
+                        { base42
+                            | ship = { x = 0, y = -1 }
+                            , interactive = True
+                            , known = Set.insert ( -2, 0 ) base42.known
+                            , queue = [ Laser ringMineableCell ]
+                        }
+
+                    after =
+                        submit before
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Just MineableDebris, MineableDebris )
+                        ( Just (tileInModelAt before ringMineableCell)
+                        , tileInModelAt after ringMineableCell
+                        )
+                    , \_ -> Expect.equal ( False, Just 4 )
+                        ( Set.member (key ringMineableCell) (Set.fromList (Dict.keys (reachableCells after)))
+                        , Maybe.map List.length (pathActions after { x = -2, y = -1 })
+                        )
+                    ]
+                    ()
+        , test "a move through a tile the queued Laser did not exhaust still bumps" <|
+            \_ ->
+                let
+                    on =
+                        { base42
+                            | ship = { x = 0, y = -1 }
+                            , known = Set.insert ( -2, 0 ) base42.known
+                            , queue = [ Laser ringMineableCell, West ]
+                        }
+
+                    resolved =
+                        resolve on
+                in
+                Expect.equal ( { x = 0, y = -1 }, MineableDebris )
+                    ( resolved.ship, tileInModelAt resolved ringMineableCell )
         , test "mineable tiles still block movement and selection behind them" <|
             \_ ->
                 let
