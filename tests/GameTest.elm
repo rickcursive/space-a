@@ -3836,6 +3836,140 @@ navigationTests =
                 in
                 Expect.equal ( 0, Just (worldToViewport on { x = 2 * maxActions, y = 0 }) )
                     ( List.length preview.frame.hoverPath, preview.frame.target )
+        , test "hovering an in-range mineable tile previews the firing-tile approach" <|
+            \_ ->
+                let
+                    target =
+                        ringMineableCell
+
+                    firingVp =
+                        worldToViewport base42 { x = 0, y = -1 }
+
+                    previewOn m =
+                        let
+                            hoveredModel =
+                                { m | interactive = True, hovered = Just target }
+
+                            preview =
+                                drawView hoveredModel
+
+                            clicked =
+                                tapAt m target
+                        in
+                        ( ( List.map .dir preview.frame.hoverPath
+                          , preview.frame.hoverPath
+                              |> List.any (\a -> { col = a.col, row = a.row } == firingVp)
+                          , preview.frame.hoverPath
+                              |> List.any (\a -> { col = a.col, row = a.row } == worldToViewport hoveredModel target)
+                          )
+                        , List.map (actionDirName >> Maybe.withDefault "") (clicked.queue)
+                        )
+
+                    actionDirName action =
+                        case action of
+                            North ->
+                                Just "N"
+
+                            East ->
+                                Just "E"
+
+                            South ->
+                                Just "S"
+
+                            West ->
+                                Just "W"
+
+                            _ ->
+                                Nothing
+
+                    unarmed =
+                        previewOn { base42 | ship = { x = 0, y = 0 } }
+
+                    armedLaser =
+                        previewOn { base42 | ship = { x = 0, y = 0 }, armed = Just (Laser { x = 0, y = 0 }) }
+                in
+                Expect.equal
+                    [ ( ( [ "N" ], True, False ), [ "N", "" ] ), ( ( [ "N" ], True, False ), [ "N", "" ] ) ]
+                    [ unarmed, armedLaser ]
+        , test "hovering an out-of-range mineable tile shows the target but no arrows" <|
+            \_ ->
+                let
+                    target =
+                        { x = -2, y = -1 }
+
+                    unarmed =
+                        { base | interactive = True, known = Set.insert ( -2, -1 ) base.known, queue = [ Scan, Scan ], hovered = Just target }
+
+                    armedLaser =
+                        { base
+                            | interactive = True
+                            , queue = [ Scan, Scan ]
+                            , ship = { x = 1, y = 0 }
+                            , armed = Just (Laser { x = 1, y = 0 })
+                            , hovered = Just ringMineableCell
+                        }
+
+                    unarmedView =
+                        drawView unarmed
+
+                    armedView =
+                        drawView armedLaser
+                in
+                Expect.equal
+                    ( ( 0, Just (worldToViewport unarmed target) ), ( 0, Just (worldToViewport armedLaser ringMineableCell) ) )
+                    ( ( List.length unarmedView.frame.hoverPath
+                      , unarmedView.frame.target
+                      )
+                    , ( List.length armedView.frame.hoverPath
+                      , armedView.frame.target
+                      )
+                    )
+        , test "hovering a non-mineable tile with Laser armed shows no arrows and no marker" <|
+            \_ ->
+                let
+                    on =
+                        { base | interactive = True, armed = Just (Laser { x = 0, y = 0 }), hovered = Just { x = 2, y = 0 } }
+
+                    preview =
+                        drawView on
+                in
+                Expect.equal ( 0, False, Just (worldToViewport on { x = 2, y = 0 }) )
+                    ( List.length preview.frame.hoverPath
+                    , List.any (\m -> m.kind == "laser") preview.frame.marks
+                    , preview.frame.target
+                    )
+        , test "hovering a queued-laser mineable tile previews the firing path, not a walk onto it" <|
+            \_ ->
+                let
+                    on =
+                        { base42
+                            | interactive = True
+                            , queue = [ Laser ringMineableCell ]
+                            , hovered = Just ringMineableCell
+                        }
+
+                    hoveredModel =
+                        { on | hovered = Just ringMineableCell }
+
+                    preview =
+                        drawView hoveredModel
+
+                    clickMoves =
+                        (tapAt { on | queue = [ Laser ringMineableCell ] } ringMineableCell).queue
+                            |> List.drop 1
+                            |> List.take 1
+                in
+                Expect.equal ( [ "N" ], [ "N" ], False )
+                    ( List.map .dir preview.frame.hoverPath
+                    , List.map (\a -> case a of
+                                        North -> "N"
+                                        East -> "E"
+                                        South -> "S"
+                                        West -> "W"
+                                        _ -> ""
+                           ) clickMoves
+                    , List.any (\a -> { col = a.col, row = a.row } == worldToViewport on ringMineableCell) preview.frame.hoverPath
+                    )
         , test "hover sets and clears the hovered tile while playing" <|
             \_ ->
                 let
