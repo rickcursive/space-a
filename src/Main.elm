@@ -2287,6 +2287,9 @@ nextCue model =
             else if state.step == TutorialSalvageTarget && state.fuelCued then
                 nextCue (setTutorialStep TutorialSalvageLaserSlot model)
 
+            else if state.step == TutorialLaserTarget && state.miningCued && not state.scrapCued && queuedDebrisLasers model > 0 then
+                startCue CueScrap { state | scrapCued = True } model
+
             else if state.step == TutorialLaserTarget && state.scrapCued then
                 nextCue (setTutorialStep TutorialLaserSlot model)
 
@@ -2309,6 +2312,23 @@ startCue cue state model =
         | tutorial = Just { state | cue = Just cue, elapsed = 0 }
         , interactive = False
         , hovered = Nothing
+    }
+
+
+openMiningDialogue : TutorialState -> Model -> Model
+openMiningDialogue state model =
+    { model
+        | dialogue = Just { lines = [ miningDialogue ], line = 0, elapsed = 0 }
+        , interactive = False
+        , hovered = Nothing
+        , tutorial =
+            Just
+                { state
+                    | step = TutorialLaserTarget
+                    , elapsed = 0
+                    , miningCued = True
+                    , cue = Just CueMining
+                }
     }
 
 
@@ -2382,24 +2402,35 @@ tutorialAfter msg before after =
                             else
                                 nextCue after
                         TutorialLaserSlot ->
-                            if laserArmed after then
+                            if lastQueuedLaser after && queuedDebrisLasers after > queuedDebrisLasers before then
+                                if queuedDebrisLasers after >= tutorialSalvageHits then
+                                    let
+                                        nextState =
+                                            { after
+                                                | tutorial =
+                                                    Just
+                                                        { state
+                                                            | laserDone = True
+                                                        }
+                                            }
+                                    in
+                                    nextCue (setTutorialStep TutorialSubmit nextState)
+
+                                else if not state.miningCued then
+                                    openMiningDialogue state after
+
+                                else if not state.scrapCued then
+                                    startCue CueScrap { state | scrapCued = True } after
+
+                                else
+                                    after
+
+                            else if laserArmed after then
                                 if state.miningCued then
                                     setTutorialStep TutorialLaserTarget after
 
                                 else
-                                    { after
-                                        | dialogue = Just { lines = [ miningDialogue ], line = 0, elapsed = 0 }
-                                        , interactive = False
-                                        , hovered = Nothing
-                                        , tutorial =
-                                            Just
-                                                { state
-                                                    | step = TutorialLaserTarget
-                                                    , elapsed = 0
-                                                    , miningCued = True
-                                                    , cue = Just CueMining
-                                                }
-                                    }
+                                    openMiningDialogue state after
 
                             else
                                 after
@@ -2443,7 +2474,30 @@ tutorialAfter msg before after =
                                 nextCue after
 
                         TutorialSalvageLaserSlot ->
-                            if laserArmed after then
+                            if lastQueuedLaser after && queuedIceLasers after > queuedIceLasers before then
+                                if queuedIceLasers after >= tutorialIceHits then
+                                    let
+                                        nextState =
+                                            { after
+                                                | tutorial =
+                                                    Just
+                                                        { state
+                                                            | salvageDone = True
+                                                        }
+                                            }
+                                    in
+                                    nextCue (setTutorialStep TutorialSubmit nextState)
+
+                                else if not state.oxygenCued then
+                                    startCue CueOxygen { state | step = TutorialSalvageTarget, oxygenCued = True, oxygenShown = True, fuelShown = True } after
+
+                                else if not state.fuelCued then
+                                    startCue CueFuel { state | step = TutorialSalvageTarget, fuelCued = True, fuelShown = True } after
+
+                                else
+                                    nextCue (setTutorialStep TutorialSalvageLaserSlot after)
+
+                            else if laserArmed after then
                                 setTutorialStep TutorialSalvageTarget after
 
                             else
@@ -2568,7 +2622,7 @@ tutorialAllows msg model =
                                     tapOnNextPathTile msg model
 
                                 TutorialLaserSlot ->
-                                    isSlotThreeMsg msg
+                                    isSlotThreeMsg msg || tapOnLaserTarget msg model
 
                                 TutorialLaserTarget ->
                                     tapOnLaserTarget msg model
@@ -2577,7 +2631,7 @@ tutorialAllows msg model =
                                     tapOnNextPathTile msg model
 
                                 TutorialSalvageLaserSlot ->
-                                    isSlotThreeMsg msg
+                                    isSlotThreeMsg msg || tapOnSalvageTarget msg model
 
                                 TutorialSalvageTarget ->
                                     tapOnSalvageTarget msg model
@@ -2680,7 +2734,7 @@ tapOnLaserTarget : Msg -> Model -> Bool
 tapOnLaserTarget msg model =
     case msg of
         TapTile pos ->
-            laserArmed model && viewportToWorld model pos == ringMineableCell
+            viewportToWorld model pos == ringMineableCell
 
         _ ->
             False
@@ -2761,20 +2815,6 @@ tutorialRoute model =
             else
                 []
 
-        Just TutorialSalvageLaserSlot ->
-            if List.length model.queue >= List.length salvagePath && model.ship == { x = 0, y = 1 } then
-                [ ringIceCell ]
-
-            else
-                []
-
-        Just TutorialSalvageTarget ->
-            if model.ship == { x = 0, y = 1 } then
-                [ ringIceCell ]
-
-            else
-                []
-
         _ ->
             if List.length model.queue == 0 && model.ship == startCoord then
                 [ { x = 0, y = -1 } ]
@@ -2800,7 +2840,7 @@ tapOnSalvageTarget : Msg -> Model -> Bool
 tapOnSalvageTarget msg model =
     case msg of
         TapTile pos ->
-            laserArmed model && viewportToWorld model pos == ringIceCell
+            viewportToWorld model pos == ringIceCell
 
         _ ->
             False
@@ -7432,19 +7472,11 @@ drawView model =
                                             Nothing ->
                                                 []
 
-                                    else if state.step == TutorialLaserTarget && laserArmed model then
+                                    else if state.step == TutorialLaserSlot || state.step == TutorialLaserTarget then
                                         [ worldToViewport model ringMineableCell ]
 
-                                    else if state.step == TutorialSalvageTarget && laserArmed model then
+                                    else if state.step == TutorialSalvageLaserSlot || state.step == TutorialSalvageTarget then
                                         [ worldToViewport model ringIceCell ]
-
-                                    else if state.step == TutorialSalvageLaserSlot then
-                                        case tutorialRoute model of
-                                            c :: _ ->
-                                                [ worldToViewport model c ]
-
-                                            [] ->
-                                                []
 
                                     else if state.step == TutorialScanTarget && model.armed == Just Scan then
                                         Dict.keys parents
