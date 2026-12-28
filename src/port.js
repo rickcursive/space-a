@@ -2118,10 +2118,14 @@
             ctx.fillRect(cx + cellW - 1, cy, 1, cellH);
           }
         }
-      } else if (r.kind === "scan" && r.sprite) {
+      } else if ((r.kind === "scan" || r.kind === "laser") && r.sprite) {
         var sx = r.sprite.x + Math.floor((r.sprite.w - 9) / 2);
         var sy = r.sprite.y + Math.floor((r.sprite.h - 9) / 2);
-        drawScanIcon(sx, sy, hudColors.text);
+        if (r.kind === "laser") {
+          drawLaserIcon(sx, sy, hudColors.text);
+        } else {
+          drawScanIcon(sx, sy, hudColors.text);
+        }
       }
       if (r.amount) {
         drawText(r.amount.text, r.amount.x, r.amount.y, hudColors.muted);

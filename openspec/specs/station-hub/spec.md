@@ -7,11 +7,11 @@ Defines the space station as the ship's home base: docking and the station menu,
 ## Requirements
 
 ### Requirement: Station screen on docking
-When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a header wallet showing the scrap held, the fuel, oxygen, action slots and scanner upgrade views, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy controls. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
+When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a header wallet showing the scrap held, the fuel, oxygen, action slots, scanner and mining laser upgrade views, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy controls. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
 
 #### Scenario: Docking opens the station screen
 - **WHEN** a turn's tick phase completes after the ship entered the station footprint from a non-station tile
-- **THEN** the station screen is shown with the title `STATION`, the header scrap wallet, the fuel, oxygen, action slots and scanner upgrade views, and the `REFUEL` and `UNDOCK` buttons
+- **THEN** the station screen is shown with the title `STATION`, the header scrap wallet, the fuel, oxygen, action slots, scanner and mining laser upgrade views, and the `REFUEL` and `UNDOCK` buttons
 
 #### Scenario: Each station tile triggers docking
 - **WHEN** the ship moves from a non-station tile onto any of the four station footprint tiles
@@ -236,7 +236,7 @@ The action slots upgrade view SHALL reuse the cockpit queue row: the `Q` label, 
 - **THEN** the action slots view shows the six slot cells, `2/2`, and its price pill is disabled and shows `MAX`
 
 ### Requirement: Ability upgrade station view
-The scanner upgrade view SHALL be a row like the tank and action slots views, drawn with the scan ring icon used by the ability bar, its level against the maximum and a scrap price pill. Any future ability upgrade (ping, mining laser) SHALL join the body as an additional row without changing the fuel, oxygen and action slots views.
+The scanner and mining laser upgrade views SHALL each be a row like the tank and action slots views, drawn with the icon used by the ability bar for that ability (the scan ring icon for the scanner, the laser icon for the mining laser), the track's level against the maximum and a scrap price pill. Both rows SHALL join the body as additional rows without changing the fuel, oxygen and action slots views.
 
 #### Scenario: Scanner row shows its level and price
 - **WHEN** the station screen is shown with the scanner at its starting level and 6 scrap
@@ -245,6 +245,18 @@ The scanner upgrade view SHALL be a row like the tank and action slots views, dr
 #### Scenario: Scanner row shows maximum level
 - **WHEN** the scanner is at level 4 and the station screen is shown
 - **THEN** the scanner row shows `4/4` and its price pill is disabled and shows `MAX`
+
+#### Scenario: Laser row shows its level and price
+- **WHEN** the station screen is shown with the mining laser at its starting level and 6 scrap
+- **THEN** the laser row shows the laser icon, the level `0/4` and an enabled price pill showing 5 scrap
+
+#### Scenario: Laser row shows maximum level
+- **WHEN** the mining laser is at level 4 and the station screen is shown
+- **THEN** the laser row shows `4/4` and its price pill is disabled and shows `MAX`
+
+#### Scenario: Laser row sits beside the scanner row
+- **WHEN** the station screen is shown
+- **THEN** the laser row shares the sprite, level and pill columns of the fuel, oxygen, action slots and scanner rows and shows no gauge
 
 ### Requirement: Upgrade buy controls
 Every station upgrade view SHALL show the next level's price as a scrap glyph with the number, and its buy control SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in scrap. Buying SHALL raise the level by one, deduct the price from scrap and update the view.
