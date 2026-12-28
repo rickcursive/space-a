@@ -78,14 +78,7 @@ The station SHALL occupy a 2x2 footprint of four tiles whose top-left anchor til
 - **THEN** its 2x2 footprint resolves to the station kind at the new anchor and the old footprint tiles no longer resolve to the station
 
 ### Requirement: Guaranteed corridor from start to station
-For every seed, the generated world SHALL contain a simple cardinal path of
-non-blocking tiles (the station corridor) connecting the ship's starting tile
-to the station anchor tile, the top-left tile of the station footprint. The
-corridor SHALL NOT pass through any non-anchor station footprint tile. No
-blocking tile kind, present or future, SHALL be
-generated on the corridor. The guarantee SHALL hold for any station distance
-and offset, and the corridor SHALL be derived from the seed and the start and
-station coordinates only.
+For every seed, the generated world SHALL contain a simple cardinal path of non-blocking tiles (the station corridor) from the ship's starting tile to the station anchor tile, the top-left footprint tile. The corridor SHALL NOT pass through any non-anchor station footprint tile. No blocking tile kind SHALL be generated on it. The guarantee SHALL hold for any station distance and offset, derived from the seed and the start and station coordinates only.
 
 #### Scenario: Every seed connects start to station
 - **WHEN** a world is generated for any seed

@@ -42,7 +42,7 @@ On page load the game SHALL show a title screen instead of the world. The title 
 - **THEN** the title screen is redrawn at the new logical size and its buttons remain hit-testable
 
 ### Requirement: Start begins a run with a fresh random seed
-Activating `START` on the title screen SHALL begin a new run on a fresh world seed drawn at random from the browser, leaving the title screen for the playing screen. Each new run (first start, play again) SHALL draw a new seed so maps differ between runs. World generation SHALL remain a pure function of the seed. The new run SHALL open with the starting dialogue active before the HUD controls become usable; once the dialogue is dismissed the guided tutorial SHALL run when the tutorial preference is enabled and SHALL NOT run when it is disabled.
+Activating `START` on the title screen SHALL begin a new run with a fresh seed drawn at random from the browser, leaving the title screen for the playing screen; `PLAY AGAIN` SHALL do the same so maps differ between runs. World generation SHALL remain a pure function of the seed. The run SHALL open with the starting dialogue active; once dismissed, the tutorial SHALL run when its preference is enabled and NOT when disabled.
 
 #### Scenario: Start begins playing
 - **WHEN** the player activates `START` on the title screen
@@ -69,7 +69,7 @@ Activating `START` on the title screen SHALL begin a new run on a fresh world se
 - **THEN** the starting dialogue still plays and is dismissed the same way, and afterwards the playing screen shows the full cockpit with no tutorial step, cue, highlight or input gating
 
 ### Requirement: How-to-play panel
-Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station to refuel before fuel or oxygen runs out, then keep exploring), the two clocks (oxygen drains on every turn, fuel drains on every move), how to obtain fuel and oxygen (mine ice with the Laser ability; mine debris for scrap), and the basic controls. The panel SHALL show a legend row of the three resource icons with their words (`<fuel icon> FUEL`, `<oxygen icon> OXYGEN`, `<scrap icon> SCRAP`) so the icon vocabulary used in the cockpit and the station screen is taught in words. The panel SHALL offer a `BACK` control that returns to the title screen and SHALL NOT start a run.
+Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canvas explaining the goal (reach the station before fuel or oxygen runs out), the two clocks (oxygen drains per turn, fuel per move), how to get fuel and oxygen (mine ice with Laser; mine debris for scrap) and the basic controls. It SHALL show a legend row of the fuel, oxygen and scrap icons with their words, and a `BACK` control that returns to the title screen without starting a run.
 
 #### Scenario: How to play opens the panel
 - **WHEN** the player activates `HOW TO PLAY` on the title screen
@@ -84,7 +84,7 @@ Activating `HOW TO PLAY` on the title screen SHALL show a help panel on the canv
 - **THEN** the title screen is shown again and no run has started
 
 ### Requirement: Escape menu on the playing screen
-While the game is on the playing screen, pressing `Escape` SHALL open an escape menu overlay drawn on the canvas over the frozen world: a centered panel titled `MENU` with `RESUME` and `QUIT TO TITLE` buttons. Opening the menu SHALL NOT change the ship, queue, armed ability, resources, turn, visibility, tutorial step or saved run. While the menu is open, only `RESUME`, `QUIT TO TITLE`, a pan or another `Escape` SHALL be accepted; tile taps, hover, HUD controls, ability keys, `Space`, `M` and the minimap SHALL be ignored. `RESUME` (or pressing `Escape` again) SHALL close the menu and return to the run exactly where it was. The menu SHALL NOT be open on any other screen.
+While on the playing screen, `Escape` SHALL open a `MENU` overlay over the frozen world with `RESUME` and `QUIT TO TITLE` buttons, changing no run state. While it is open, only those buttons, a pan or another `Escape` SHALL be accepted; all other input SHALL be ignored. `RESUME` or `Escape` SHALL close the menu and return to the run where it was. The menu SHALL NOT open on any other screen.
 
 #### Scenario: Escape opens the menu
 - **WHEN** the game is playing with no overlay open and the player presses `Escape`
@@ -114,7 +114,7 @@ Activating `QUIT TO TITLE` on the escape menu SHALL leave the run and show the t
 - **THEN** the stored save is unchanged and the title screen offers `CONTINUE`, which resumes the saved run
 
 ### Requirement: Escape precedence on the playing screen
-On the playing screen, `Escape` SHALL resolve in this order: during a turn or station glide execution it SHALL be ignored (no menu, no dialogue dismissal, no title); otherwise it closes an open escape menu; otherwise it closes an open full map; otherwise it dismisses a showing dialogue box entirely (all lines) as dismissing its last line would; otherwise, while a tutorial cue blink is active with no dialogue box, it SHALL be ignored; otherwise it SHALL open the escape menu. `Escape` SHALL leave the game state unchanged apart from those actions.
+On the playing screen, `Escape` SHALL resolve in order: ignored during a turn or station glide execution; else close an open escape menu; else close an open full map; else dismiss all lines of a showing dialogue box as dismissing its last line would; else ignored while a tutorial cue blink is active with no dialogue box; else open the escape menu. It SHALL change nothing else.
 
 #### Scenario: Escape is ignored during execution
 - **WHEN** a turn or station glide is executing and the player presses `Escape`

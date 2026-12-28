@@ -34,7 +34,7 @@ The cockpit SHALL provide four ability slots numbered `1` to `4`, each displayin
 - **THEN** the slot is drawn disabled and the Laser ability is not armed
 
 ### Requirement: Arming a targeted ability
-Arming an ability SHALL keep the current hovered tile, so the path and ability-marker preview stays visible while the pointer remains on a reachable tile, and SHALL enable interactive navigation mode. At most one ability SHALL be armed at a time. Arming SHALL NOT change the ship, queue or world state. Submitting the turn or turning interactive mode off SHALL disarm any armed ability. Arming SHALL be ignored while a turn is executing or while the starting dialogue is active. When the queue already holds `N - 1` actions and the skill has a valid action on the queue-end tile, activating its slot SHALL queue that action immediately instead of arming.
+Arming an ability SHALL keep the current hovered tile, keep the path and ability-marker preview for it, and enable interactive navigation mode. At most one ability SHALL be armed at a time, and arming SHALL NOT change the ship, queue or world state. Submitting the turn or turning interactive mode off SHALL disarm it. Arming SHALL be ignored while a turn is executing or the starting dialogue is active, and with `N - 1` actions queued it SHALL queue the skill's action instead.
 
 #### Scenario: Arming enables the preview
 - **WHEN** interactive mode is off and the player activates the Scan slot
@@ -175,7 +175,7 @@ While the game is playing and no turn is executing, pressing a digit key `1` to 
 - **THEN** the Laser slot is activated and Laser is armed or disarmed as a click would do
 
 ### Requirement: Committing an armed ability on a mineable tile
-Clicking or tapping a known mineable tile while Laser is armed SHALL append the shortest cardinal path from the queue end to a tile within laser range of it followed by `Laser` targeting that tile, never exceeding the action limit N, and SHALL disarm Laser. Laser range SHALL be the cross of radius `1 + laser level` around the ship: a tile within range shares the ship's row or column and is at most that many tiles away, so diagonal tiles are never within range. The appended actions SHALL be ordinary queue actions, removable with Undo and resolved in queue order on submit. Clicking a mineable tile already within laser range of the queue end SHALL append only `Laser`. A known mineable tile with no tile within laser range reachable within the reduced budget SHALL NOT be committable and SHALL leave Laser armed.
+With Laser armed, clicking a known mineable tile SHALL append the shortest cardinal path from the queue end to a tile within laser range of it, then `Laser` on it, never exceeding N, and disarm Laser. Laser range is the cross of radius `1 + laser level` (same row or column, no diagonal). These are ordinary queue actions. A tile already in range of the queue end appends only `Laser`; with no reachable firing tile, nothing is appended and Laser stays armed.
 
 #### Scenario: Clicking a distant mineable tile queues path plus laser
 - **WHEN** Laser is armed and the player clicks a known mineable tile whose firing tile is one move away within the reduced budget

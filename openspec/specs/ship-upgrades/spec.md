@@ -105,7 +105,7 @@ Current fuel and oxygen SHALL never exceed the ship's current tank maximum (the 
 - **THEN** the restored run's fuel or oxygen is clamped to the maximum
 
 ### Requirement: Scanner upgrades widen the scan radius from level 0
-The scanner track SHALL start at level 0 and have a maximum level of 4. Each scanner level SHALL increase the scanner's tile radius by 1, so a `Scan` action reveals a Manhattan diamond of radius `level + 2` around the ship: radius 2 (12 tiles) at level 0, radius 3 (24 tiles) at level 1, radius 4 (40 tiles) at level 2, radius 5 (60 tiles) at level 3 and radius 6 (84 tiles) at level 4. The scanner price table SHALL be 5 scrap to buy level 1, 15 scrap to buy level 2, 40 scrap to buy level 3 and 100 scrap to buy level 4; these prices SHALL NOT use the doubling formula of the other tracks. Buying a scanner level SHALL NOT change the ship, queue, fuel, oxygen or world visibility until a `Scan` executes.
+The scanner track SHALL start at level 0 up to a maximum of 4. Each level SHALL add 1 to the tile radius, so `Scan` reveals a Manhattan diamond of radius `level + 2` (12, 24, 40, 60 and 84 tiles at levels 0 to 4). Scanner prices SHALL be 5, 15, 40 and 100 scrap for levels 1 to 4, not the doubling formula. Buying a scanner level SHALL change nothing until a `Scan` executes.
 
 #### Scenario: Scanner starts at level 0
 - **WHEN** a run starts from `START` or `PLAY AGAIN`
@@ -128,7 +128,7 @@ The scanner track SHALL start at level 0 and have a maximum level of 4. Each sca
 - **THEN** fuel, oxygen, turn counter, ship position and visible tiles are unchanged
 
 ### Requirement: Mining laser upgrades widen the laser range from level 0
-The mining laser track SHALL start at level 0 and have a maximum level of 4. Each laser level SHALL increase the laser's range by 1, so the laser reaches a cross of radius `level + 1` around the ship: every tile on the ship's row or column at a distance of at most `level + 1`, and no diagonal tile. Range 1 (adjacent tiles only) at level 0, range 2 at level 1, range 3 at level 2, range 4 at level 3 and range 5 at level 4. The laser price table SHALL be 5 scrap to buy level 1, 15 scrap to buy level 2, 40 scrap to buy level 3 and 100 scrap to buy level 4, the same prices as the scanner. Buying a laser level SHALL NOT change the ship, queue, fuel, oxygen or world visibility; it widens the laser range for following turns.
+The mining laser track SHALL start at level 0 up to a maximum of 4. Each level SHALL add 1 to the laser range, a cross of radius `level + 1` around the ship (1 to 5), only on the ship's row or column and never diagonal. Laser prices SHALL be 5, 15, 40 and 100 scrap for levels 1 to 4, the same as the scanner. Buying a laser level SHALL change nothing until later turns, which use the wider range.
 
 #### Scenario: Laser starts at level 0
 - **WHEN** a run starts from `START` or `PLAY AGAIN`

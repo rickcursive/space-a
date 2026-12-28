@@ -64,7 +64,7 @@ The full map SHALL use square integer logical-pixel cells, choosing the largest 
 - **THEN** the map stays centred on the ship tile and draws only the known tiles that fall inside the world area
 
 ### Requirement: Map and world share fog-honest tile codes
-The minimap, the full map and the world tile view SHALL derive tile visibility and kind from one shared fog-honest rule, so a tile that is known has the same kind in all three views and a tile that is unseen in the world is unseen in the map. No separate map visibility state SHALL be stored or saved. Known freighter parts placed by the player SHALL be part of the shared tile kinds and SHALL be drawn on the minimap and full map with a freighter part tile kind distinct from empty, debris, mineable debris, ice, station and unseen space.
+The minimap, the full map and the world tile view SHALL derive tile visibility and kind from one shared fog-honest rule, so a known tile has the same kind in all three views and an unseen tile is unseen in all of them. No separate map visibility state SHALL be stored or saved. Placed freighter parts SHALL be shared tile kinds drawn on both maps as freighter part tiles, distinct from every other kind.
 
 #### Scenario: Known tile has the same kind everywhere
 - **WHEN** a tile is in the known set

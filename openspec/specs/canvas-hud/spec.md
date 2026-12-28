@@ -37,7 +37,7 @@ The canvas SHALL draw at a low-resolution logical pixel size and be CSS-upscaled
 - **THEN** the canvas covers the floor multiple of the scale and the remaining sub-scale strip shows only the background color
 
 ### Requirement: World area reserved above the HUD
-The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD bar SHALL occupy a fixed logical height at the bottom of the logical buffer (48 logical px, or 88 logical px when the window width is below 720 px). No world tile SHALL be drawn underneath the HUD bar. The world view SHALL be anchored to a camera tile (the tile shown at the centre of the world area) rather than pinned to the ship: the ship SHALL be free to move within a dead-zone margin around the centre and SHALL stay centred only when the camera re-centres.
+The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD bar SHALL occupy a fixed logical height at the bottom of the logical buffer (48 logical px, or 88 logical px when the window width is below 720 px). No world tile SHALL be drawn underneath the HUD bar. The world view SHALL be anchored to a camera tile rather than pinned to the ship.
 
 #### Scenario: Grid fits the world area
 - **WHEN** the canvas is laid out at the logical size
@@ -56,7 +56,7 @@ The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD b
 - **THEN** the camera tile does not change and the world tiles stay put while the ship moves across them
 
 ### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the scrap held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, a `BUILD` control and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden. While build mode is active the ability slot row SHALL be replaced by the builder HUD's part catalogue row and controls as defined by the freighter-build capability.
+A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing fuel, oxygen, scrap, turn, status, queue slots with remaining slots and Undo, the four ability slots, `BUILD` and a red Submit button, with a pixel bitmap font and no N/E/S/W/Scan buttons. Slots follow the action limit, and narrow layout controls are 24 px tall. A dialogue box replaces the controls while the starting dialogue is active, and build mode replaces the ability row with the builder HUD.
 
 #### Scenario: HUD shows current game state
 - **WHEN** the game state changes (resource change, scrap gained or spent, queued action, turn resolved, status change, upgrade bought)
@@ -114,7 +114,7 @@ Tapping or clicking a HUD control SHALL send the same semantic action to the gam
 - **THEN** interactive mode becomes enabled and the committed path arrows, reachable radius and hover preview are shown for that queue
 
 ### Requirement: Canvas pointer routing to cockpit and world
-Pointer events on the canvas SHALL be routed by screen region: over a HUD control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While the full map overlay is open, pointer input SHALL only reach the map: a click on the close button or outside the map panel closes the map and no world tile, HUD control or screen button is activated; hovering does not set a world tile. While a menu screen (title, help, result, station, escape menu) is shown, pointer input SHALL only reach that screen's controls. While the starting dialogue or a tutorial cue dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control or world tile.
+Pointer events on the canvas SHALL be routed by region: a HUD control activates, the world area acts as tile hover or tap, and the HUD bar outside a control does not act on the world. While a menu screen is shown, pointer input SHALL only reach its controls. While the full map is open it SHALL only reach the map: a click on the close button or outside the panel closes it, hovering sets no tile. While a dialogue is active, a click anywhere SHALL only advance it.
 
 #### Scenario: Pointer over the HUD does not tap a tile
 - **WHEN** the player clicks on the HUD bar outside any control
@@ -307,7 +307,7 @@ Two-finger touch input on the canvas SHALL NOT tap or preview tiles, activate HU
 - **THEN** the single-touch tap commits the tapped tile directly, as a click does, with no preview tap
 
 ### Requirement: Camera dead zone and smooth re-centring
-The camera SHALL remain fixed while the ship is inside a dead-zone margin of four tiles (clamped to at most half the visible grid in each axis, so narrow viewports still work). The dead zone SHALL be checked every frame against the ship's animated position. When the ship crosses the margin, the camera SHALL follow to the new centre with a continuous motion that starts from rest and settles softly; it SHALL NOT snap or re-centre on every move. While a player pan holds the view, ship-follow re-centring SHALL be suspended and SHALL resume when the ship next moves; the camera SHALL then follow the ship from the panned view.
+The camera SHALL stay fixed while the ship is inside a dead-zone margin of four tiles (clamped to at most half the visible grid per axis), checked every frame against the ship's animated position. Crossing the margin SHALL move the camera smoothly to the new centre, never snapping. A player pan suspends ship-follow re-centring; the next ship move resumes it from the panned view.
 
 #### Scenario: Crossing the margin pans the camera
 - **WHEN** the ship moves beyond the four-tile dead-zone margin
@@ -574,7 +574,7 @@ When a tutorial cue is active the canvas SHALL dim the whole frame except the hi
 - **THEN** the highlighted rectangle spans that resource's icon, its gauge (for fuel and oxygen) and its number, and not the neighbouring controls
 
 ### Requirement: Minimap and map overlay are drawn on the canvas
-The world area SHALL draw the minimap over the world tiles in its top-right corner, as a square panel with a border, the minimap tile grid, a ship marker drawn as the heading-facing rocket sprite and a view-window outline. When the full map is open, the canvas SHALL draw a dim overlay over the world, the map panel with its tile grid, the heading-facing rocket ship marker and title, and a `CLOSE` button, in the same pixel-art style and bitmap font as the HUD. Neither the minimap nor the map overlay SHALL change the HUD bar layout or be drawn below the HUD bar.
+The world area SHALL draw the minimap in its top-right corner: a bordered square panel with the tile grid, a heading-facing rocket ship marker and a view-window outline. When the full map is open the canvas SHALL draw a dim overlay and a map panel with the tile grid, rocket marker, title and a `CLOSE` button in the HUD's pixel-art style. Neither SHALL change the HUD bar layout or draw below it.
 
 #### Scenario: Minimap is drawn in the world area
 - **WHEN** the world is drawn on any screen that draws it
@@ -658,7 +658,7 @@ Each ping flash SHALL draw a square border around the ship whose four edges use 
 - **THEN** the left edge (station to the left, or level with the ship) or right edge (station to the right) flashes the next-hotter colour
 
 ### Requirement: Pickup log overlay on the left of the world
-While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent mining yields newest first, each as a resource icon followed by its gain: `<fuel icon> +<amount>` in the fuel colour, `<oxygen icon> +<amount>` in the oxygen colour or `<scrap icon> +<amount>` in the scrap colour, where the amount is the scrap, fuel or oxygen the hit granted (a debris hit can grant 2 scrap). A hit that yields both fuel and oxygen SHALL log both entries. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
+While the world is drawn, the canvas SHALL draw a display-only pickup log panel in the bottom-left corner of the world area, just above the HUD bar, in the minimap's pixel-art style, listing recent mining yields newest first as a resource icon in its colour followed by `+<amount>` (a debris hit can grant 2 scrap). A hit yielding both fuel and oxygen SHALL log both entries. The panel SHALL have no pointer hit area and SHALL NOT change the HUD bar layout.
 
 #### Scenario: Fuel yield appears in the log
 - **WHEN** a laser hit on ice yields fuel and the world is drawn
@@ -882,7 +882,7 @@ While build mode is active, keys `1` to `4` SHALL select catalogue part kinds an
 - **THEN** the full map overlay opens and the armed part kind is unchanged
 
 ### Requirement: Resource quantities are drawn with their icons
-Every cockpit quantity of a resource SHALL be drawn as the resource's pixel-art icon followed by its number, matching the station screen, the price pills and the part catalogue: the fuel gauge is preceded by the fuel icon, the oxygen gauge by the oxygen icon, and the scrap count by the scrap icon, with no `FUEL`, `O2` or `SCR` label text in the cockpit. The turn counter SHALL keep the text label `TURN`. The icons SHALL use the same shapes and colour families as the world sprites, drawn small enough to fit the cockpit top row.
+Every cockpit resource quantity SHALL be drawn as the resource's pixel-art icon followed by its number: the fuel gauge has the fuel icon, the oxygen gauge the oxygen icon and the scrap count the scrap icon, with no `FUEL`, `O2` or `SCR` label text. The turn counter SHALL keep the label `TURN`. Icons SHALL match the world sprites' shapes and colours and fit the cockpit top row.
 
 #### Scenario: Cockpit shows resource icons instead of words
 - **WHEN** the playing cockpit HUD is drawn

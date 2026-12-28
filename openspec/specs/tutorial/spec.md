@@ -7,7 +7,7 @@ Defines the guided tutorial that plays at the start of every new run after the s
 ## Requirements
 
 ### Requirement: Tutorial opens after the starting dialogue
-Every new run started from `START` or `PLAY AGAIN` SHALL run the tutorial once the starting dialogue is dismissed, when the tutorial preference is enabled. When the tutorial preference is disabled, dismissing the starting dialogue SHALL leave the tutorial inactive: the full cockpit is shown and no tutorial highlight, cue or input gating is active, and the run plays normally from its first turn. While the starting dialogue is active the tutorial SHALL NOT show highlights or cockpit controls. The tutorial SHALL NOT be active on the title, help or result screens, and SHALL replay on every new run when the preference is enabled.
+Every new run from `START` or `PLAY AGAIN` SHALL run the tutorial once the starting dialogue is dismissed when the tutorial preference is enabled. When the preference is disabled the tutorial SHALL stay inactive: the full cockpit is shown and the run plays normally from its first turn. The tutorial SHALL NOT show anything while the starting dialogue is active, SHALL NOT be active on the title, help or result screens, and SHALL replay on every new run.
 
 #### Scenario: Tutorial starts after the dialogue closes
 - **WHEN** the tutorial preference is enabled and the player dismisses the last starting dialogue line of a new run
@@ -30,7 +30,7 @@ Every new run started from `START` or `PLAY AGAIN` SHALL run the tutorial once t
 - **THEN** no tutorial highlight is drawn and the full cockpit is shown
 
 ### Requirement: Escape menu during the tutorial
-During tutorial steps, the escape menu SHALL be available as on any other playing-screen moment: pressing `Escape` with no map, dialogue, cue blink or execution active SHALL open the escape menu without changing the tutorial step, revealed cockpit controls, queue or cue, and `RESUME` SHALL return to the same tutorial view. While a tutorial cue dialogue is showing, `Escape` SHALL dismiss the dialogue box completely in the same way as dismissing its last line; while a tutorial cue is blinking with no dialogue box, `Escape` SHALL be ignored. Return to the title from the escape menu SHALL end the tutorial.
+During tutorial steps, `Escape` SHALL open the escape menu as in normal play when no map, dialogue, cue blink or execution is active, leaving the step, shown cockpit controls, queue and cue unchanged, and `RESUME` SHALL return to the same view. With a tutorial cue dialogue showing, `Escape` SHALL dismiss the box as dismissing its last line does; during a cue blink it SHALL be ignored. Quitting to the title SHALL end the tutorial.
 
 #### Scenario: Escape opens the menu during a tutorial step
 - **WHEN** a tutorial step is active and the player presses `Escape`
@@ -49,7 +49,7 @@ During tutorial steps, the escape menu SHALL be available as on any other playin
 - **THEN** the cue keeps blinking and no escape menu opens
 
 ### Requirement: Tutorial allows only the next action
-While a tutorial step is active on the playing screen, only the input that performs the step's next action SHALL be accepted; any other game input (taps on other tiles, other HUD controls, ability keys, submit, undo) SHALL be ignored without changing the game state. On a tile-targeting tutorial step (path, laser slot, laser target, scan target and their salvage steps) a tap on the accepted tile SHALL perform the step's action on that tap, on any device and without any prior hover. On the laser slot and laser target steps the accepted tile is the phase's resource tile and the tap SHALL be accepted whether or not the laser is armed. A tap on any other tile during those steps SHALL NOT set or move the hovered target, SHALL NOT show a path preview or target marker, and SHALL NOT change the queue. Mouse hover previews as usual. Window resize and frame ticks SHALL continue to work. While a tutorial cue (blink phase or dialogue) is active, game input SHALL be ignored, except that `Escape` dismisses the cue dialogue box and `Space` advances it as before.
+While a tutorial step is active on the playing screen, only the input that performs the step's next action SHALL be accepted; any other game input SHALL be ignored without changing the state. On a tile-targeting step a tap on the accepted tile SHALL perform the step's action on that tap, on any device and without any prior hover, and a tap on any other tile SHALL NOT set the hovered target, show a preview or change the queue. While a tutorial cue is active, game input SHALL be ignored.
 
 #### Scenario: Touch tap commits the guided tile on the first tap
 - **WHEN** a path, laser slot, laser target or scan target step is active and the player taps the highlighted tile, on a touch device or with a mouse and with no prior hover
@@ -165,7 +165,7 @@ If the run ends (lost) while the tutorial is still active, the tutorial SHALL en
 - **THEN** the result screen is shown and no tutorial overlay is drawn
 
 ### Requirement: Scripted tutorial turn 1 (mine scrap debris)
-The tutorial SHALL follow a fixed script on the static starting block. Turn 1: the path step highlights `(0,-1)`; after the click the laser slot step blinks ability slot `3`; arming the laser opens the mining dialogue once, then the laser target step highlights the mineable debris at `(-1,-1)`; each click of the debris, whether the laser was armed first or clicked directly, queues one `Laser` on it (three hits total). After the first hit the scrap cue and scrap counter highlight play; after the third hit the Submit step opens.
+The tutorial SHALL follow a fixed script on the static starting block. Turn 1: the path step highlights `(0,-1)`; the click opens the laser slot step blinking ability slot `3`; arming the laser opens the mining dialogue once and the laser target step highlights the debris at `(-1,-1)`; each click of the debris queues one `Laser` on it (three hits total); the first hit shows the scrap cue and counter, and the third opens the Submit step.
 
 #### Scenario: Turn 1 path highlights (0,-1)
 - **WHEN** the tutorial opens after the starting dialogue

@@ -7,7 +7,7 @@ Defines the space station as the ship's home base: docking and the station menu,
 ## Requirements
 
 ### Requirement: Station screen on docking
-When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a header wallet showing the scrap held, the fuel, oxygen, action slots, scanner and mining laser upgrade views, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy controls. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
+A move from a non-station tile onto any station footprint tile SHALL dock: stop the queue, run one tick, and show the station screen with the title `STATION`, the scrap wallet, the fuel, oxygen, action slots, scanner and laser upgrade views and the `REFUEL` and `UNDOCK` buttons. Game input SHALL be ignored except for those controls. A move between station tiles SHALL NOT dock. This SHALL hold for instantaneous and frame-driven turns.
 
 #### Scenario: Docking opens the station screen
 - **WHEN** a turn's tick phase completes after the ship entered the station footprint from a non-station tile
@@ -142,7 +142,7 @@ Every `UNDOCK` of a run SHALL glide the station to a new footprint, with the rea
 - **THEN** the updated run state, including the moved station anchor, cleared footprint and hop count, is saved immediately rather than waiting for the glide to finish
 
 ### Requirement: Station destination and path rule on the hop frontier
-The station's destination SHALL be chosen deterministically from the world seed and the turn counter at undock, on the BFS frontier at the current hop's reach (or on the deepest reachable layer when that frontier is empty). Its path SHALL be the shortest cardinal path found by the player's bounded BFS, with unseen tiles passable and only known obstacle clusters of 3+ connected tiles blocking. Tiles holding a placed freighter part SHALL block the station's path and SHALL NOT be chosen as its destination.
+The station's destination SHALL be chosen deterministically from the world seed and the turn counter at undock, on the BFS frontier at the current hop's reach, or on the deepest reachable layer when that frontier is empty. Its path SHALL be the shortest cardinal path from the player's bounded BFS, with unseen tiles passable and only known obstacle clusters of 3+ tiles blocking. Tiles holding a placed freighter part SHALL block the path and SHALL NOT be a destination.
 
 #### Scenario: Destination is seed and turn deterministic
 - **WHEN** the same seed and turn counter undock the station on the same hop

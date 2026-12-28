@@ -45,7 +45,7 @@ Ability slot `3` SHALL hold the `Laser` ability and show its icon. Arming, disar
 - **THEN** the Laser slot is activated and Laser is armed or disarmed as a click would do
 
 ### Requirement: Laser targets a mineable tile within laser range
-While Laser is armed, selecting a known mineable tile that has at least one tile within laser range reachable within the reduced budget SHALL append the shortest path to such a firing tile followed by `Laser`, targeting the mineable tile. A mineable tile with no reachable firing tile SHALL NOT be committable. The marker SHALL be drawn on the targeted mineable tile. When the queue already holds `N - 1` actions, activating the Laser slot SHALL queue one `Laser` targeting the nearest known mineable tile within laser range of the queue-end tile instead of arming, and SHALL arm Laser as before when no known mineable tile is within laser range of the queue-end tile. Laser range SHALL be the cross of radius `1 + laser level` around the ship: a tile within range shares the ship's row or column and is at most that many tiles away, so diagonal tiles are never within range and a level-0 laser reaches only adjacent tiles.
+While Laser is armed, selecting a known mineable tile with a firing tile reachable within the reduced budget SHALL append the shortest path to it followed by `Laser` on the mineable tile, else the tile SHALL NOT be committable. The marker SHALL be drawn on the targeted mineable tile. The laser range is the cross of radius `1 + laser level` around the ship: tiles on the ship's row or column only, no diagonal.
 
 #### Scenario: Mining an adjacent tile queues path and laser
 - **WHEN** Laser is armed and the player clicks a known mineable tile with a reachable adjacent tile
@@ -91,7 +91,7 @@ Executing a `Laser` action SHALL only fire when the targeted tile is a mineable 
 - **THEN** no laser cue plays, the tile keeps its remaining cycles, resources are unchanged and the ship stays in place
 
 ### Requirement: Laser yields from mineable tiles
-A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 scrap, later hits give 1 with 50% chance, the exhausting hit gives 1 extra. An ice hit SHALL grant oxygen and fuel: every ice hit gives exactly 1 oxygen, hits 1-2 give 4 fuel and later hits give 1-4 fuel; the exhausting hit also gives 1 scrap. Non-mineable debris yields nothing. Outcomes are deterministic per seed, coordinate and hit index. Ring debris `(-1,-1)` (3 cycles) and ring ice `(1,1)` (2 cycles) follow these rules.
+A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 scrap, later hits 1 with 50% chance, the exhausting hit 1 extra. An ice hit SHALL grant 1 oxygen always, 4 fuel on hits 1-2 and 1-4 on later hits, plus 1 scrap on the exhausting hit. Non-mineable debris yields nothing. Outcomes SHALL be deterministic per seed, coordinate and hit index. Ring debris `(-1,-1)` and ring ice `(1,1)` follow these rules.
 
 #### Scenario: Mineable debris first two hits grant a scrap
 - **WHEN** a laser hit is the first or the second hit on a mineable debris tile

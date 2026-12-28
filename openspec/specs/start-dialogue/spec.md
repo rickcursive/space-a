@@ -45,7 +45,7 @@ Each dialogue line SHALL reveal its letters one at a time with a Game Boy style 
 - **THEN** the same number of characters is revealed
 
 ### Requirement: Tap to complete and advance
-A tap on the canvas while the dialogue is active SHALL complete the current line instantly if it is still revealing; a tap on a fully revealed line SHALL advance to the next line, or end the dialogue and return to the normal HUD when the last line is dismissed. Pressing `Space` while the dialogue is active SHALL behave as a tap on the canvas. Pressing `Escape` while the dialogue is active SHALL dismiss the whole dialogue box at once, as when its last line is dismissed, leaving the run where it was. A blinking prompt indicator SHALL be shown while a revealed line waits for the next tap.
+A canvas tap while the dialogue is active SHALL complete the current line if still revealing, else advance to the next line, ending the dialogue and restoring the normal HUD when the last line is dismissed. `Space` SHALL behave as a tap. `Escape` SHALL dismiss the whole dialogue box at once, as dismissing its last line does, leaving the run where it was. A blinking prompt SHALL be shown while a revealed line waits for a tap.
 
 #### Scenario: Tap during reveal completes the line
 - **WHEN** a dialogue line is still revealing and the player taps the canvas

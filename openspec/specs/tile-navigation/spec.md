@@ -7,7 +7,7 @@ Defines pointer-driven tile navigation: toggling an interactive mode on the canv
 ## Requirements
 
 ### Requirement: Interactive movement mode is always on
-Interactive navigation mode SHALL be enabled whenever the player is playing a turn and no starting dialogue is active: at run start once the dialogue ends, and after each turn finishes while the game is still playing. Tapping the ship's tile SHALL NOT disable it: with an empty queue the tap commits an armed ability in place and otherwise changes nothing; with a non-empty queue it selects the ship tile as a destination. It SHALL be off during the dialogue, during execution, and after the run ends.
+Interactive navigation mode SHALL be enabled whenever the player is playing a turn and no starting dialogue is active: at run start once the dialogue ends and after each turn ends while playing. Tapping the ship's tile SHALL NOT disable it. It SHALL be off during the dialogue, during execution and after the run ends.
 
 #### Scenario: Mode is on when a run starts
 - **WHEN** a run starts and the starting dialogue ends
@@ -56,7 +56,7 @@ While interactive mode is on, every tile reachable from the end of the current q
 - **THEN** only the position at the end of the queue is highlighted
 
 ### Requirement: Path preview
-While interactive mode is on, the game SHALL preview the path the ship would take: the moves already committed by the queue, plus, when the hovered tile is reachable, the extra moves needed to reach it. The preview SHALL be rendered as directional arrows, each indicating the direction of the move that enters its tile; an arrow SHALL NOT be drawn on a tile that carries an ability marker. A hovered tile outside the reachable radius SHALL still be marked as a target but SHALL NOT show an appended path. Preview overlays SHALL be positioned relative to the camera tile.
+While interactive mode is on, the game SHALL preview the path the ship would take: the moves already committed by the queue plus, when the hovered tile is reachable, the moves to reach it, drawn as directional arrows entering each tile and never on a tile with an ability marker. A hovered tile outside the reachable radius SHALL be marked as a target but show no extra path. Overlays SHALL be positioned relative to the camera tile.
 
 #### Scenario: Hovering a reachable tile previews the path
 - **WHEN** the player hovers a tile within the reachable radius with the mouse
@@ -109,7 +109,7 @@ Path selection SHALL route around debris tiles that are already visited, and SHA
 - **THEN** that tile is not highlighted as reachable and cannot be selected
 
 ### Requirement: Tile tap commits the tapped tile
-A tap on the world (touch tap or mouse click) SHALL commit the tapped tile directly on the first tap, with no preview tap and no prior hover. A tap SHALL NOT set or move the hovered target and SHALL NOT show a hover-only preview; the hover preview comes from a mouse pointer moving over a tile only. Moving over a tile with a mouse SHALL set that tile as the hovered target and preview its path, and clicking a tile SHALL commit it. A tap on a tile that cannot be committed SHALL change nothing. Pointing outside the world area, onto the HUD bar, over the minimap, or leaving the canvas SHALL clear the hovered target. Tile coordinates SHALL be derived from the camera tile, and tile input SHALL be ignored while a turn is executing. Middle-button dragging SHALL NOT set the hovered target, commit a path or open the tile menu; the hovered target SHALL be cleared when a middle-button drag starts and SHALL NOT be updated while the drag continues. While the full map overlay is open, pointing or tapping anywhere SHALL NOT set a hovered tile or commit a path, and SHALL NOT open the tile menu.
+A tap on the world SHALL commit the tapped tile directly on the first tap, with no preview tap or prior hover, without setting or moving the hovered target. A hover preview comes from mouse movement only. A tap on a tile that cannot be committed SHALL change nothing. Pointing outside the world area, onto the HUD bar, over the minimap or off the canvas SHALL clear the hover. Tile input SHALL be ignored during execution and while the full map is open.
 
 #### Scenario: Mouse hover then click commits
 - **WHEN** the player hovers a reachable tile and clicks it
@@ -196,7 +196,7 @@ With a non-empty queue and no ability armed, tapping the tile where the queue cu
 - **THEN** the ship moves east twice, then scans from the destination tile, then the world ticks
 
 ### Requirement: Reachable outline closes around obstacles
-While interactive mode is on, the reachable outline SHALL be the boundary of the region formed by the reachable tiles together with every known mineable tile that can be mined with the remaining slots (a tile within laser range of it reachable within the remaining movement budget plus one slot for `Laser`). Known blocked tiles that take no action (debris rocks) SHALL NOT join the outline region, even when connected to each other or to the reachable tiles. Only the outer face of that region SHALL be outlined: a tile outside the region but enclosed by it joins the outline region for boundary computation and SHALL NOT receive an outline of its own or cut a hole in the surface. An edge SHALL be drawn on each side of a tile in the (filled) region whose orthogonal neighbour is outside it, so the line runs along the outer face of the region and along the face of any obstacle that borders open space. The outline SHALL be drawn as grid-aligned segments.
+While interactive mode is on, the reachable outline SHALL be the boundary of the region formed by the reachable tiles plus each known mineable tile that can be mined with the remaining slots; known rocks SHALL NOT join it. Only the outer face SHALL be outlined: enclosed tiles join the region for boundary computation and get no outline of their own. An edge SHALL be drawn on each side of a region tile whose orthogonal neighbour is outside it, as grid-aligned segments.
 
 #### Scenario: Outline closes onto a rock
 - **WHEN** interactive mode is on and a known rock lies next to a reachable tile at the outer face of the reachable region
@@ -215,7 +215,7 @@ While interactive mode is on, the reachable outline SHALL be the boundary of the
 - **THEN** the outline closes around the obstacle so those tiles lie outside it, not highlighted as reachable
 
 ### Requirement: Clicking a reachable mineable tile queues path and mining
-Clicking or tapping a known mineable tile while interactive mode is on and no ability is armed SHALL append the shortest cardinal path from the queue end to a tile within laser range of the mineable tile followed by `Laser` targeting that tile, never exceeding the action limit N, and SHALL resolve as ordinary queue actions. Laser range SHALL be the cross of radius `1 + laser level` around the ship: a tile within range shares the ship's row or column and is at most that many tiles away, so diagonal tiles are never within range. A mineable tile with no tile within laser range reachable within the remaining slots minus one SHALL NOT be committable this way.
+Clicking a known mineable tile while interactive mode is on and no ability is armed SHALL append the shortest cardinal path from the queue end to a tile within laser range of it followed by `Laser` on that tile, never exceeding N, as ordinary queue actions. Laser range is the cross of radius `1 + laser level` around the ship (same row or column, no diagonal). A mineable tile with no firing tile reachable within the remaining slots minus one SHALL NOT be committable this way.
 
 #### Scenario: Clicking a distant mineable tile queues path plus laser
 - **WHEN** no ability is armed and the player clicks a known mineable tile whose firing tile is reachable within the remaining slots minus one
