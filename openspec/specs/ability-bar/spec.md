@@ -175,7 +175,7 @@ While the game is playing and no turn is executing, pressing a digit key `1` to 
 - **THEN** the Laser slot is activated and Laser is armed or disarmed as a click would do
 
 ### Requirement: Committing an armed ability on a mineable tile
-Clicking or tapping a known mineable tile while Laser is armed SHALL append the shortest cardinal path from the queue end to a tile within laser range of it followed by `Laser` targeting that tile, never exceeding the action limit N, and SHALL disarm Laser. Laser range SHALL be the Manhattan diamond of radius `1 + laser level` around the ship. The appended actions SHALL be ordinary queue actions, removable with Undo and resolved in queue order on submit. Clicking a mineable tile already within laser range of the queue end SHALL append only `Laser`. A known mineable tile with no tile within laser range reachable within the reduced budget SHALL NOT be committable and SHALL leave Laser armed.
+Clicking or tapping a known mineable tile while Laser is armed SHALL append the shortest cardinal path from the queue end to a tile within laser range of it followed by `Laser` targeting that tile, never exceeding the action limit N, and SHALL disarm Laser. Laser range SHALL be the cross of radius `1 + laser level` around the ship: a tile within range shares the ship's row or column and is at most that many tiles away, so diagonal tiles are never within range. The appended actions SHALL be ordinary queue actions, removable with Undo and resolved in queue order on submit. Clicking a mineable tile already within laser range of the queue end SHALL append only `Laser`. A known mineable tile with no tile within laser range reachable within the reduced budget SHALL NOT be committable and SHALL leave Laser armed.
 
 #### Scenario: Clicking a distant mineable tile queues path plus laser
 - **WHEN** Laser is armed and the player clicks a known mineable tile whose firing tile is one move away within the reduced budget
@@ -195,6 +195,10 @@ Clicking or tapping a known mineable tile while Laser is armed SHALL append the 
 
 #### Scenario: Unreachable mineable tile leaves Laser armed
 - **WHEN** Laser is armed and the player clicks a known mineable tile with no tile within laser range reachable within the reduced budget
+- **THEN** nothing is appended to the queue and Laser stays armed
+
+#### Scenario: A diagonal mineable tile leaves Laser armed
+- **WHEN** Laser is armed at level 1 (range 2) and the player clicks a known mineable tile whose only reachable neighbours are diagonal to it
 - **THEN** nothing is appended to the queue and Laser stays armed
 
 ### Requirement: Queued ability icon flight

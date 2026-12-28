@@ -29,9 +29,9 @@ See proposal.md - Why. Current state that shapes the approach:
 **No new range function.** `laserRange` keeps returning `1 + model.upgrades.laser`; only the shape of the reach changes.
 
 **Tests.** The existing diagonal fixtures that assumed in-range shots become cross-case tests:
-- `the range is a Manhattan diamond` (tests/GameTest.elm:8536) checks the cross: at level 1 `(2,0)` is in range, `(1,1)`, `(2,1)` and `(3,0)` are not.
+- `the range is a Manhattan diamond` (tests/GameTest.elm:8536) checks the cross: at level 1 `(2,0)` is in range, `(1,1)`, `(2,1)` and `(3,0)` are not, and at level 2 `(3,0)` is in range while `(2,1)` is not.
 - `a level-1 laser fires from two tiles away` (:8571) moves the ship to a tile two steps along the ring debris's column, plus a diagonal case that does not fire.
-- `a level-1 laser commits from two tiles away with no move` (:3679) and `an armed laser hover mark only shows for a committable target` (:8581) use the same column fixture instead of the diagonal ship position.
+- `a level-1 laser commits from two tiles away with no move` (:3679) and `an armed laser hover mark only shows for a committable target` (:8581) use the same column fixture instead of the diagonal ship position; a companion commit test covers a diagonal target with no reachable cross firing tile, both armed and unarmed.
 - `a level-1 laser keeps a mineable tile in range inside the outline` (:3533) uses a ship position two tiles along the column from the ring debris; the diagonal `(1,1)` from `(0,0)` is now cut out.
 - `Laser queues immediately from range with a level-1 laser` (:9243) uses a queue end on the ring debris's column at distance 2, with level 0 arming and level 1 queueing.
 

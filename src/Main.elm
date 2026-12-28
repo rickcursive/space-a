@@ -1482,17 +1482,18 @@ laserRange model =
 
 withinLaserRange : Model -> Coord -> Coord -> Bool
 withinLaserRange model a b =
-    abs (a.x - b.x) + abs (a.y - b.y) <= laserRange model
+    (a.x == b.x || a.y == b.y)
+        && abs (a.x - b.x) + abs (a.y - b.y) <= laserRange model
 
 
--- Offsets of the Manhattan diamond around a target, nearest ring first so the
--- last-slot shortcut picks the closest known mineable tile.
+-- Offsets of the cross around a target (same row or column only), nearest
+-- ring first so the last-slot shortcut picks the closest known mineable tile.
 laserReachOffsets : Int -> List Coord
 laserReachOffsets radius =
     List.concatMap
         (\dy -> List.map (\dx -> { x = dx, y = dy }) (List.range -radius radius))
         (List.range -radius radius)
-        |> List.filter (\d -> abs d.x + abs d.y <= radius)
+        |> List.filter (\d -> (d.x == 0 || d.y == 0) && abs d.x + abs d.y <= radius)
         |> List.sortBy (\d -> abs d.x + abs d.y)
 
 
