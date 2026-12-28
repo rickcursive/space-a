@@ -4854,8 +4854,28 @@ unkey pair =
 
 blocked : Model -> Coord -> Bool
 blocked model c =
+    let
+        tile =
+            tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c
+    in
     Set.member (key c) model.known
-        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c)
+        && blocksMovement tile
+        && not (isMineableTile tile && Set.member (key c) (queuedLaserTargets model))
+
+
+queuedLaserTargets : Model -> Set ( Int, Int )
+queuedLaserTargets model =
+    List.filterMap
+        (\action ->
+            case action of
+                Laser target ->
+                    Just (key target)
+
+                _ ->
+                    Nothing
+        )
+        model.queue
+        |> Set.fromList
 
 
 previewMove : Coord -> Model -> Model
