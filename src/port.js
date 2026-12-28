@@ -805,7 +805,7 @@
         var gainEntry = gains[gi];
         var gain = "+" + gainEntry.amount;
         var gy = Math.floor(cue.y) - riseAmt;
-        var gcolor = gainEntry.resource === "fuel" ? "#7fc48f" : gainEntry.resource === "oxygen" ? "#a6ecff" : "#d8c46a";
+        var gcolor = gainEntry.resource === "fuel" ? "#7fc48f" : gainEntry.resource === "oxygen" ? "#a6ecff" : "#c2ccda";
         var gx;
         if (gains.length > 1) {
           // stack multiple gains side by side so each stays centred on the tile
@@ -1263,7 +1263,14 @@
     drawText(coordLine, x + pad, y + pad + lineH, hudColors.text);
   }
 
-  // Scrap pile for a mined part yield.
+  // Scrap pile for a mined part yield. Scrap is dull metal, not gold.
+  var scrapColors = {
+    o: "#1a2130",
+    l: "#c2ccda",
+    m: "#8d99ab",
+    d: "#566173",
+  };
+
   var scrapMask = [
     "................",
     "................",
@@ -1300,7 +1307,7 @@
     if (entry.resource === "oxygen") {
       return "#a6ecff";
     }
-    return "#d8c46a";
+    return "#c2ccda";
   }
 
   function logMask(entry) {
@@ -1310,7 +1317,7 @@
     if (entry.resource === "oxygen") {
       return { mask: oxygenMask, colors: oxygenColors };
     }
-    return { mask: scrapMask, colors: oreColors };
+    return { mask: scrapMask, colors: scrapColors };
   }
 
   // Shared log panel geometry: bottom-left of the world area, just above the HUD bar.
@@ -1479,6 +1486,144 @@
     drawButton(m.close, buttonColors());
   }
 
+  // Price pill: cropped scrap glyph (rows 2-12, cols 2-13 of scrapMask) plus
+  // the price text, or MAX. Disabled pills draw dimmed.
+  var pillGlyphRows = 11;
+  var pillGlyphCols = 11;
+
+  function drawScrapMini(x, y, dim) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, pillGlyphCols, pillGlyphRows);
+    ctx.clip();
+    if (dim) {
+      ctx.globalAlpha = 0.45;
+    }
+    drawMask(scrapMask, scrapColors, x - 2, y - 2);
+    ctx.restore();
+  }
+
+  function drawPill(pill, bg) {
+    var colors = bg || buttonColors();
+    ctx.fillStyle = pill.enabled ? colors.bg : colors.bgDisabled;
+    ctx.fillRect(pill.x, pill.y, pill.w, pill.h);
+    ctx.fillStyle = pill.enabled ? colors.border : colors.borderDisabled;
+    ctx.fillRect(pill.x, pill.y, pill.w, 1);
+    ctx.fillRect(pill.x, pill.y + pill.h - 1, pill.w, 1);
+    ctx.fillRect(pill.x, pill.y, 1, pill.h);
+    ctx.fillRect(pill.x + pill.w - 1, pill.y, 1, pill.h);
+    var hasPrice = pill.price !== null && pill.price !== undefined;
+    var label = hasPrice ? String(pill.price) : "MAX";
+    var glyphW = hasPrice ? pillGlyphCols + 2 : 0;
+    var labelW = textWidth(label);
+    var tx = pill.x + Math.floor((pill.w - (glyphW + labelW)) / 2);
+    var ty = pill.y + Math.floor((pill.h - CHAR_H) / 2);
+    if (hasPrice) {
+      drawScrapMini(tx, ty - Math.floor((pillGlyphRows - CHAR_H) / 2), !pill.enabled);
+    }
+    drawText(label, tx + glyphW, ty, pill.enabled ? colors.text : colors.textDisabled);
+  }
+
+  function drawStationScreen(s, l, titleColor, frame) {
+    var hud = (frame && frame.hud) || {};
+    drawText(s.title || "", l.title.x, l.title.y, titleColor);
+    if (l.wallet) {
+      var countText = String(l.wallet.count);
+      drawScrapMini(l.wallet.x, l.wallet.y - 2, false);
+      drawText(countText, l.wallet.x + pillGlyphCols + 3, l.wallet.y, hudColors.text);
+    }
+    var seps = l.separators || [];
+    for (var sp = 0; sp < seps.length; sp++) {
+      ctx.fillStyle = hudColors.gaugeBorder;
+      ctx.fillRect(seps[sp].x, seps[sp].y, seps[sp].w, seps[sp].h);
+    }
+    var rows = l.rows || [];
+    for (var ri = 0; ri < rows.length; ri++) {
+      var r = rows[ri];
+      if (r.kind === "fuel" || r.kind === "oxygen") {
+        if (r.sprite) {
+          if (r.kind === "fuel") {
+            drawMask(fuelMask, fuelColors, r.sprite.x, r.sprite.y);
+          } else {
+            drawMask(oxygenMask, oxygenColors, r.sprite.x, r.sprite.y);
+          }
+        }
+        if (r.gauge) {
+          drawGauge(
+            r.gauge.x,
+            r.gauge.y,
+            r.kind === "fuel" ? hud.fuel : hud.oxygen,
+            r.kind === "fuel" ? hud.maxFuel : hud.maxOxygen,
+            r.kind === "fuel" ? hudColors.fuelFill : hudColors.oxygenFill,
+            r.gauge.cells
+          );
+        }
+      } else if (r.kind === "slots") {
+        if (r.sprite) {
+          var qw = textWidth("Q");
+          var qx = r.sprite.x + Math.floor((r.sprite.w - qw) / 2);
+          var qy = r.sprite.y + Math.floor((r.sprite.h - CHAR_H) / 2);
+          drawText("Q", qx, qy, hudColors.text);
+        }
+        if (r.gauge) {
+          var cellW = 12;
+          var cellH = 10;
+          var gap = 2;
+          var unlocked = 4;
+          for (var ci = 0; ci < r.gauge.cells; ci++) {
+            var cx = r.gauge.x + ci * (cellW + gap);
+            var cy = r.gauge.y;
+            var extra = ci >= unlocked;
+            ctx.fillStyle = extra ? hudColors.slotArmedBg : hudColors.gaugeEmpty;
+            ctx.fillRect(cx, cy, cellW, cellH);
+            ctx.fillStyle = extra ? hudColors.accent : hudColors.gaugeBorder;
+            ctx.fillRect(cx, cy, cellW, 1);
+            ctx.fillRect(cx, cy + cellH - 1, cellW, 1);
+            ctx.fillRect(cx, cy, 1, cellH);
+            ctx.fillRect(cx + cellW - 1, cy, 1, cellH);
+          }
+        }
+      } else if (r.kind === "scan" && r.sprite) {
+        var sx = r.sprite.x + Math.floor((r.sprite.w - 9) / 2);
+        var sy = r.sprite.y + Math.floor((r.sprite.h - 9) / 2);
+        drawScanIcon(sx, sy, hudColors.text);
+      }
+      if (r.amount) {
+        drawText(r.amount.text, r.amount.x, r.amount.y, hudColors.muted);
+      }
+      drawText(r.level.text, r.level.x, r.level.y, hudColors.accent);
+      drawPill(r.pill);
+    }
+    var buttons = l.buttons || [];
+    for (var bi = 0; bi < buttons.length; bi++) {
+      var b = buttons[bi];
+      if (String(b.id).indexOf("upgrade:") === 0) {
+        continue;
+      }
+      if (b.price !== null && b.price !== undefined) {
+        // footer button with a scrap price (REFUEL)
+        var bc = buttonColors();
+        ctx.fillStyle = b.enabled ? bc.bg : bc.bgDisabled;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = b.enabled ? bc.border : bc.borderDisabled;
+        ctx.fillRect(b.x, b.y, b.w, 1);
+        ctx.fillRect(b.x, b.y + b.h - 1, b.w, 1);
+        ctx.fillRect(b.x, b.y, 1, b.h);
+        ctx.fillRect(b.x + b.w - 1, b.y, 1, b.h);
+        var priceStr = String(b.price);
+        var contentW = textWidth(b.label) + 4 + pillGlyphCols + 2 + textWidth(priceStr);
+        var startX = b.x + Math.floor((b.w - contentW) / 2);
+        var by = b.y + Math.floor((b.h - CHAR_H) / 2);
+        var textCol = b.enabled ? bc.text : bc.textDisabled;
+        drawText(b.label, startX, by, textCol);
+        drawScrapMini(startX + textWidth(b.label) + 4, by - 2, !b.enabled);
+        drawText(priceStr, startX + textWidth(b.label) + 4 + pillGlyphCols + 2, by, textCol);
+      } else {
+        drawButton(b, buttonColors());
+      }
+    }
+  }
+
   function drawScreen(world, frame) {
     var s = frame.screen;
     var layout = screenLayout(world, frame);
@@ -1508,35 +1653,7 @@
           ? hudColors.statusWon
           : hudColors.accent;
     if (layout.kind === "station" && s.layout) {
-      var l = s.layout;
-      drawText(s.title || "", l.title.x, l.title.y, titleColor);
-      var stats = l.stats || [];
-      for (var sl = 0; sl < stats.length; sl++) {
-        drawText(stats[sl].text, stats[sl].x, stats[sl].y, hudColors.text);
-      }
-      var labels = l.rowLabels || [];
-      for (var rl = 0; rl < labels.length; rl++) {
-        drawText(labels[rl].text, labels[rl].x, labels[rl].y, hudColors.text);
-      }
-      var levels = l.rowLevels || [];
-      for (var lv = 0; lv < levels.length; lv++) {
-        drawText(levels[lv].text, levels[lv].x, levels[lv].y, hudColors.accent);
-      }
-      var effects = l.rowEffects || [];
-      for (var ef = 0; ef < effects.length; ef++) {
-        if (effects[ef].text) {
-          drawText(effects[ef].text, effects[ef].x, effects[ef].y, hudColors.muted);
-        }
-      }
-      var seps = l.separators || [];
-      for (var sp = 0; sp < seps.length; sp++) {
-        ctx.fillStyle = hudColors.gaugeBorder;
-        ctx.fillRect(seps[sp].x, seps[sp].y, seps[sp].w, seps[sp].h);
-      }
-      var sbtns = layout.buttons || [];
-      for (var sb = 0; sb < sbtns.length; sb++) {
-        drawButton(sbtns[sb], buttonColors());
-      }
+      drawStationScreen(s, s.layout, titleColor, frame);
       return;
     }
     drawText(s.title || "", layout.titleX, layout.titleY, titleColor);
