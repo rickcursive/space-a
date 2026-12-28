@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Laser yields from mineable tiles
-A mineable debris hit SHALL grant scrap according to its hit index: the first two hits on a mineable debris tile SHALL each grant exactly 1 scrap; every later hit SHALL have a 50% chance to grant 1 scrap and otherwise grant nothing. The hit that exhausts a mineable debris tile (brings its remaining cycles to zero) SHALL also grant 1 scrap, in addition to that hit's roll. A laser hit on an ice tile SHALL always yield (100% loot chance) and SHALL grant both oxygen and fuel: the first two hits on an ice tile SHALL each grant exactly 1 oxygen and 4 fuel; every later hit SHALL grant a varied 1 to 4 fuel and 0 to 1 oxygen. The hit that exhausts an ice tile SHALL also grant 1 scrap. A laser hit on non-mineable debris SHALL grant nothing. Every outcome SHALL be deterministic from the world seed, the tile coordinate and the hit index. The ring mineable debris at `(-1,-1)` follows the general debris rule (3 cycles, so 1 scrap on its first two hits and its exhausting third hit rolls for a scrap in addition to the 1 exhaust scrap); the ring ice at `(1,1)` follows the general ice rule (2 cycles, so its first two hits each grant 1 oxygen and 4 fuel and its second, exhausting hit also grants 1 scrap).
+A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 scrap, later hits give 1 with 50% chance, the exhausting hit gives 1 extra. An ice hit SHALL grant oxygen and fuel: hits 1-2 give exactly 1 oxygen and 4 fuel, later hits 1-4 fuel and 0-1 oxygen, the exhausting hit also gives 1 scrap. Non-mineable debris yields nothing. Outcomes are deterministic per seed, coordinate and hit index. Ring debris `(-1,-1)` (3 cycles) and ring ice `(1,1)` (2 cycles) follow these rules.
 
 #### Scenario: Mineable debris first two hits grant a scrap
 - **WHEN** a laser hit is the first or the second hit on a mineable debris tile
@@ -66,7 +66,7 @@ A mineable debris hit SHALL grant scrap according to its hit index: the first tw
 - **THEN** each yields 1 oxygen and 4 fuel for any seed, and the second, exhausting hit also grants 1 scrap
 
 ### Requirement: Mineable tiles have finite hit cycles
-Each mineable tile SHALL have an initial hit-cycle count derived deterministically from the world seed and the tile coordinate, between 2 and 5 for both mineable debris and ice. The static tutorial ring debris at `(-1,-1)` SHALL have 3 cycles and the ring ice at `(1,1)` SHALL have 2 cycles. Every laser hit on a mineable tile, whether it yields or not, SHALL reduce the remaining count by one. When the count reaches zero the tile SHALL become empty space and no longer block movement or be mineable.
+Each mineable tile SHALL have an initial hit-cycle count derived deterministically from the world seed and the tile coordinate, between 2 and 5 for both mineable debris and ice. The tutorial ring debris at `(-1,-1)` SHALL have 3 cycles and the ring ice at `(1,1)` SHALL have 2 cycles. Every laser hit reduces the count by one; at zero the tile becomes empty space and no longer blocks movement or can be mined.
 
 #### Scenario: A whiff still consumes a cycle
 - **WHEN** a laser hit on a mineable tile yields nothing
