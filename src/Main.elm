@@ -3715,9 +3715,6 @@ yieldFor seed c hitIndex tile =
         fuelRoll =
             1 + roll
 
-        oxygenRoll =
-            modBy 2 (hash seed (c.x * 17 + hitIndex) (c.y * 31 + 13))
-
         exhausts =
             hitIndex + 1 >= initialCycles seed c tile
     in
@@ -3741,7 +3738,7 @@ yieldFor seed c hitIndex tile =
                 { part = exhaustsPart exhausts, oxygen = oxygenPickupAmount, fuel = fuelPickupAmount }
 
             else
-                { part = exhaustsPart exhausts, oxygen = oxygenRoll, fuel = fuelRoll }
+                { part = exhaustsPart exhausts, oxygen = oxygenPickupAmount, fuel = fuelRoll }
 
         _ ->
             noYield

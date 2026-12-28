@@ -665,7 +665,7 @@ While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom
 - **THEN** the log panel shows a fuel entry and an oxygen entry for that hit, both with their own amounts, and an exhausting ice hit also logs a `+1 SCR` entry
 
 #### Scenario: A zero oxygen roll is not logged
-- **WHEN** a laser hit on ice rolls 0 oxygen
+- **WHEN** a laser hit on ice has no room for oxygen in the tank (oxygen already at its maximum)
 - **THEN** only the fuel entry is added for that hit and no oxygen entry appears
 
 #### Scenario: Scrap yield appears in the log

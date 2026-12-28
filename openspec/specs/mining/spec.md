@@ -68,7 +68,7 @@ While Laser is armed, selecting a known mineable tile that is adjacent to a tile
 - **THEN** Laser becomes armed and the queue is unchanged
 
 ### Requirement: Laser yields from mineable tiles
-A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 scrap, later hits give 1 with 50% chance, the exhausting hit gives 1 extra. An ice hit SHALL grant oxygen and fuel: hits 1-2 give exactly 1 oxygen and 4 fuel, later hits 1-4 fuel and 0-1 oxygen, the exhausting hit also gives 1 scrap. Non-mineable debris yields nothing. Outcomes are deterministic per seed, coordinate and hit index. Ring debris `(-1,-1)` (3 cycles) and ring ice `(1,1)` (2 cycles) follow these rules.
+A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 scrap, later hits give 1 with 50% chance, the exhausting hit gives 1 extra. An ice hit SHALL grant oxygen and fuel: every ice hit gives exactly 1 oxygen, hits 1-2 give 4 fuel and later hits give 1-4 fuel; the exhausting hit also gives 1 scrap. Non-mineable debris yields nothing. Outcomes are deterministic per seed, coordinate and hit index. Ring debris `(-1,-1)` (3 cycles) and ring ice `(1,1)` (2 cycles) follow these rules.
 
 #### Scenario: Mineable debris first two hits grant a scrap
 - **WHEN** a laser hit is the first or the second hit on a mineable debris tile
@@ -100,11 +100,11 @@ A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 sc
 
 #### Scenario: Ice yields fuel
 - **WHEN** a laser hit is the third or a later hit on an ice tile
-- **THEN** fuel increases by a deterministic amount between 1 and 4 and oxygen increases by a deterministic amount between 0 and 1
+- **THEN** fuel increases by a deterministic amount between 1 and 4 and oxygen increases by 1
 
 #### Scenario: Ice never yields nothing
 - **WHEN** any laser hit resolves on an ice tile
-- **THEN** fuel increases by at least 1 and oxygen increases by 0 or more
+- **THEN** fuel increases by at least 1 and oxygen increases by 1
 
 #### Scenario: Exhausting an ice tile yields a scrap
 - **WHEN** a laser hit brings an ice tile's remaining cycles to zero
