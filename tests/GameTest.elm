@@ -8204,7 +8204,7 @@ miningTests =
                 in
                 Expect.equal True
                     (List.all (\( a, b ) -> a >= 2 && a <= 5 && a == b) results)
-        , test "later non-exhausting ice hits roll fuel 1-4 and oxygen 0-1 with no scrap" <|
+        , test "later non-exhausting ice hits roll fuel 1-4 and oxygen 1 with no scrap" <|
             \_ ->
                 let
                     coord =
@@ -8217,7 +8217,7 @@ miningTests =
                         List.map (\hit -> yieldFor 7 coord hit Ice) nonExhausting
                 in
                 Expect.equal True
-                    (List.all (\o -> o.fuel >= 1 && o.fuel <= 4 && o.oxygen >= 0 && o.oxygen <= 1 && o.part == 0) yields)
+                    (not (List.isEmpty yields) && List.all (\o -> o.fuel >= 1 && o.fuel <= 4 && o.oxygen == 1 && o.part == 0) yields)
         , test "ice never yields zero fuel and later debris hits roll a part or nothing" <|
             \_ ->
                 let
@@ -8273,10 +8273,10 @@ miningTests =
                     , remainingCycles 42 before ringIceCell Ice
                     , ( Dict.get ( key ringIceCell ) after.mined, ( after.oxygen - m.oxygen, after.fuel - m.fuel ) )
                     )
-        , test "an ice hit with zero oxygen logs only the other resources" <|
+        , test "a later ice hit logs fuel, oxygen and the exhaust scrap" <|
             \_ ->
                 let
-                    -- seed 42: the ice at (8,2) has 3 cycles and its third hit rolls no oxygen
+                    -- seed 42: the ice at (8,2) has 3 cycles and its third hit is the exhausting one
                     coord =
                         { x = 8, y = 2 }
 
@@ -8286,7 +8286,7 @@ miningTests =
                     after =
                         resolve { base | ship = { x = 7, y = 2 }, fuel = startFuel - 10, oxygen = startOxygen - 4, queue = [ Laser coord ], mined = Dict.fromList [ ( key coord, hit ) ] }
                 in
-                Expect.equal ( Just [ YieldFuel, YieldPart ] )
+                Expect.equal ( Just [ YieldFuel, YieldOxygen, YieldPart ] )
                     ( Just (List.map .resource after.log) )
         , test "non-mineable and unmined outcomes are all zeros" <|
             \_ ->
