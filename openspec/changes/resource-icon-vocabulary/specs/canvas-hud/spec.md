@@ -2,45 +2,6 @@
 
 ## MODIFIED Requirements
 
-### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the scrap held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, a `BUILD` control and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden. While build mode is active the ability slot row SHALL be replaced by the builder HUD's part catalogue row and controls as defined by the freighter-build capability.
-
-#### Scenario: HUD shows current game state
-- **WHEN** the game state changes (resource change, scrap gained or spent, queued action, turn resolved, status change, upgrade bought)
-- **THEN** the HUD reflects the new fuel, oxygen, their maxima, scrap, turn, status, queue and remaining slots
-
-#### Scenario: HUD shows the ability bar and round red Submit button
-- **WHEN** the playing HUD is drawn
-- **THEN** the ability slots `1` to `4` are drawn with slot `1` showing the Scan icon, the Submit button is drawn as a round red button with a submit arrow symbol instead of text, and the Undo button sits beside the queue slots
-
-#### Scenario: HUD shows the BUILD control
-- **WHEN** the playing cockpit HUD is drawn
-- **THEN** a `BUILD` control is drawn in the HUD, enabled when the queue is empty, nothing is executing, the dialogue is finished and the tutorial is not running, and drawn disabled otherwise
-
-#### Scenario: HUD shows upgraded queue slots
-- **WHEN** the ship's action limit is 5 or 6 because of action slots upgrades
-- **THEN** the HUD queue draws 5 or 6 slots respectively and the remaining slot count matches the upgraded limit
-
-#### Scenario: Status is visible when the game ends
-- **WHEN** the game status becomes lost
-- **THEN** the HUD displays the corresponding end status text
-
-#### Scenario: Narrow layout uses larger touch controls
-- **WHEN** the window width is below 720 px
-- **THEN** the HUD bar is 88 logical px tall and its ability slots, Undo and Submit buttons are 24 logical px tall, wrapping onto another row if they do not fit the width
-
-#### Scenario: Dialogue replaces the HUD controls
-- **WHEN** the starting dialogue is active
-- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, scrap, turn, queue, ability bar and Submit button
-
-#### Scenario: Dialogue text fits the bar
-- **WHEN** the dialogue is drawn in the wide or the narrow HUD bar
-- **THEN** the dialogue lines and prompt are drawn inside the HUD bar with the pixel bitmap font, including the punctuation glyphs used by the dialogue text
-
-#### Scenario: HUD controls return after the dialogue
-- **WHEN** the starting dialogue ends
-- **THEN** the HUD bar draws the normal fuel, oxygen, scrap, turn, queue, ability slots, Undo, Submit and BUILD controls again
-
 ### Requirement: Pickup log overlay on the left of the world
 While the world is drawn, the canvas SHALL draw a pickup log panel in the bottom-left corner of the world area, sitting just above the HUD bar, in the same pixel-art panel style and bitmap font as the minimap, listing recent mining yields newest first, each as a resource icon followed by its gain: `<fuel icon> +<amount>` in the fuel colour, `<oxygen icon> +<amount>` in the oxygen colour or `<scrap icon> +<amount>` in the scrap colour, where the amount is the scrap, fuel or oxygen the hit granted (a debris hit can grant 2 scrap). A hit that yields both fuel and oxygen SHALL log both entries. The panel SHALL be display only, with no pointer hit area, and SHALL NOT change the HUD bar layout.
 

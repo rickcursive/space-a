@@ -51,12 +51,15 @@ anyway, loses the sprite link); icons everywhere including prose (no words to
 learn from, needs a token text pipeline).
 
 ### Mini icon set at ~9 px, oxygen redrawn
-Fuel and oxygen get small masks/draw helpers sized for the 9 px cockpit band;
-scrap keeps using the existing `drawScrapMini` clip. Oxygen is redrawn as a
-compact 9x9 mask rather than cropped from the 16x16 because its thin diagonal
-bubbles turn to noise at that size; fuel is a solid canister and crops well.
+All three resource icons get 9x9 mini masks drawn by `drawResourceMini`,
+shared by the cockpit top row, the pickup log and the how-to-play legend;
+`drawScrapMini` (the 11x11 clip of the 16x16 `scrapMask`) stays for the price
+pills and the station wallet. Oxygen is redrawn as a compact 9x9 mask rather
+than cropped from the 16x16 because its thin diagonal bubbles turn to noise at
+that size; fuel and scrap are solid shapes and redraw cleanly at 9x9.
 Alternative: crop all three like `drawScrapMini` - rejected for oxygen after
-checking the mask's stroke width.
+checking the mask's stroke width, and rejected for the cockpit because a
+cropped 11x11 clip would not fit the 9 px band.
 
 ### Log entry: icon first, then `+<amount>`
 `<icon> +3` so the flying sprite lands on its own glyph, matching the icon +
