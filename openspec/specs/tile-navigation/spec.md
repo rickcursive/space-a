@@ -196,15 +196,19 @@ With a non-empty queue and no ability armed, tapping the tile where the queue cu
 - **THEN** the ship moves east twice, then scans from the destination tile, then the world ticks
 
 ### Requirement: Reachable outline closes around obstacles
-While interactive mode is on, the reachable outline SHALL be the boundary of the region formed by the reachable tiles together with every known blocked tile connected to them through blocked tiles. An edge SHALL be drawn on each side of a tile in that region whose orthogonal neighbour is outside it, so the line runs along the outer face of an obstacle cluster and cuts out tiles behind it that cannot be reached. The outline SHALL be drawn as grid-aligned segments.
+While interactive mode is on, the reachable outline SHALL be the boundary of the region formed by the reachable tiles together with every known mineable tile that can be mined with the remaining slots (an adjacent tile reachable within the remaining movement budget plus one slot for `Laser`). Known blocked tiles that take no action (debris rocks) SHALL NOT join the outline region, even when connected to each other or to the reachable tiles. Only the outer face of that region SHALL be outlined: a tile outside the region but enclosed by it joins the outline region for boundary computation and SHALL NOT receive an outline of its own or cut a hole in the surface. An edge SHALL be drawn on each side of a tile in the (filled) region whose orthogonal neighbour is outside it, so the line runs along the outer face of the region and along the face of any obstacle that borders open space. The outline SHALL be drawn as grid-aligned segments.
 
 #### Scenario: Outline closes onto a rock
-- **WHEN** interactive mode is on and a known rock lies next to a reachable tile
+- **WHEN** interactive mode is on and a known rock lies next to a reachable tile at the outer face of the reachable region
 - **THEN** the outline edge between that reachable tile and the rock is drawn, so the contour is closed at the rock
 
 #### Scenario: Whole connected rock cluster joins the outline
-- **WHEN** a connected cluster of known blocked tiles touches the reachable region
-- **THEN** the outline runs along the outer face of the whole cluster, with no line drawn between rocks and reachable tiles
+- **WHEN** a connected cluster of known debris rock tiles touches the outer face of the reachable region
+- **THEN** the outline runs along the cluster face next to the reachable tiles only, with no line drawn on the cluster's outer face and no rock tile inside the contour
+
+#### Scenario: Enclosed rock inside the surface draws no inner contour
+- **WHEN** a known rock lies inside the reachable region, with reachable tiles on all four sides
+- **THEN** the rock is treated as part of the surface and no outline edge is drawn on any of its sides
 
 #### Scenario: Unreachable tiles behind a rock are cut out
 - **WHEN** tiles behind a known obstacle cannot be reached within the remaining slots

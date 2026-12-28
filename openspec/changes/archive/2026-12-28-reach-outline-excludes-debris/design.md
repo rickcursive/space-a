@@ -37,6 +37,10 @@ _Alternative rejected:_ keep the flood but stop it at debris (`joins` false for 
 
 The existing `clickable` computation is preserved unchanged, so the "Reachable mineable tiles stay inside the outline" requirement keeps holding: a mineable tile that can be mined right now stays inside; one out of range is cut out like any other obstacle (it is not in `clickable`, and `bordersForCells` draws the edge on the adjacent reachable tile's side).
 
+### Enclosed tiles draw no inner contour (hole fill)
+
+`reachableBorders` wraps the region in `fillHoles`: flood the complement of the region from the bounding box edge, then add every box cell the exterior flood did not reach to the boundary set before calling `bordersForCells`. The outline is then the outer face of the region (plus any inner holes that touch the region only through non-orthogonal corners); an enclosed rock or unreachable pocket inside the surface gets no outline edges of its own. Coordinates are integer tuples `( x, y )` in this helper, unkeyed inside the box flood and re-keyed naturally because `key` is the identity for integer pairs.
+
 ## Risks / Trade-offs
 
 - The flood-fill was the only reason the outline closed around obstacle clusters; tests that assert the old cluster face behaviour (`outline closes around known debris`, `outline runs along a whole connected rock cluster ...`) now contradict the new rule and must be rewritten to assert the obstacle is outside the contour (edge on the reachable tile's side only).

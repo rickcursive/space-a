@@ -3337,12 +3337,12 @@ navigationTests =
                             )
                             preview.frame.borders
                 in
-                Expect.equal [ True, False, False ]
+                Expect.equal [ False, False, True ]
                     [ hasBorder { x = -2, y = 0 } "left"
                     , hasBorder { x = -2, y = 0 } "right"
                     , hasBorder { x = -1, y = 0 } "left"
                     ]
-        , test "outline runs along a whole connected rock cluster and cuts out the tiles behind it" <|
+        , test "outline cuts out a whole connected rock cluster" <|
             \_ ->
                 let
                     -- seed 2: (-2,-2) and (-1,-2) are a two-tile debris cluster
@@ -3367,10 +3367,43 @@ navigationTests =
                             )
                             preview.frame.borders
                 in
-                Expect.equal [ True, False, False ]
+                Expect.equal [ False, False, False, True, True ]
                     [ hasBorder { x = -2, y = -2 } "left"
-                    , hasBorder { x = -2, y = -2 } "right"
-                    , hasBorder { x = -1, y = -2 } "left"
+                    , hasBorder { x = -1, y = -2 } "right"
+                    , hasBorder { x = -2, y = -2 } "bottom"
+                    , hasBorder { x = -2, y = -1 } "top"
+                    , hasBorder { x = -1, y = -1 } "top"
+                    ]
+        , test "outline leaves an enclosed rock inside the surface with no inner contour" <|
+            \_ ->
+                let
+                    -- seed 4: (1,-2) is a known rock inside the reachable diamond
+                    base4 =
+                        init 4
+
+                    on =
+                        { base4 | interactive = True, known = Set.insert ( 1, -2 ) base4.known }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.frame.borders
+                in
+                Expect.equal [ False, False, False, False, False, False, True ]
+                    [ hasBorder { x = 1, y = -2 } "top"
+                    , hasBorder { x = 1, y = -2 } "bottom"
+                    , hasBorder { x = 1, y = -2 } "left"
+                    , hasBorder { x = 1, y = -2 } "right"
+                    , hasBorder { x = 1, y = -3 } "bottom"
+                    , hasBorder { x = 2, y = -2 } "left"
+                    , hasBorder { x = 0, y = -4 } "top"
                     ]
         , test "outline keeps a mineable tile in range inside" <|
             \_ ->

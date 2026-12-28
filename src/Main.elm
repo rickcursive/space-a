@@ -6345,7 +6345,79 @@ reachableBorders : Model -> Parents -> List BorderView
 reachableBorders model parents =
     bordersForCells
         model
-        (outlineCells model parents)
+        (fillHoles (outlineCells model parents))
+
+
+-- The outline is the outer face of the region: every non-region tile enclosed
+-- by it lies inside the surface, so it joins the boundary set and gets no
+-- inner contour of its own.
+fillHoles : Set ( Int, Int ) -> Set ( Int, Int )
+fillHoles cells =
+    if Set.isEmpty cells then
+        cells
+
+    else
+        let
+            list =
+                Set.toList cells
+
+            xs =
+                List.map Tuple.first list
+
+            ys =
+                List.map Tuple.second list
+
+            minX =
+                Maybe.withDefault 0 (List.minimum xs) - 1
+
+            maxX =
+                Maybe.withDefault 0 (List.maximum xs) + 1
+
+            minY =
+                Maybe.withDefault 0 (List.minimum ys) - 1
+
+            maxY =
+                Maybe.withDefault 0 (List.maximum ys) + 1
+
+            box =
+                Set.fromList
+                    (List.concatMap
+                        (\y -> List.map (\x -> ( x, y )) (List.range minX maxX))
+                        (List.range minY maxY)
+                    )
+
+            onEdge p =
+                Tuple.first p == minX || Tuple.first p == maxX || Tuple.second p == minY || Tuple.second p == maxY
+
+            open p =
+                Set.member p box && not (Set.member p cells)
+
+            seeds =
+                Set.filter (\p -> onEdge p && open p) box
+
+            flood frontier seen =
+                if Set.isEmpty frontier then
+                    seen
+
+                else
+                    let
+                        next =
+                            List.concatMap
+                                (\p -> List.map (\d -> ( Tuple.first p + d.x, Tuple.second p + d.y )) cardinalDeltas)
+                                (Set.toList frontier)
+                                |> Set.fromList
+                                |> Set.filter open
+                                |> (\s -> Set.diff s seen)
+                    in
+                    flood next (Set.union seen next)
+
+            exterior =
+                flood seeds seeds
+
+            holes =
+                Set.diff (Set.diff box exterior) cells
+        in
+        Set.union cells holes
 
 
 outlineCells : Model -> Parents -> Set ( Int, Int )
@@ -6361,29 +6433,8 @@ outlineCells model parents =
 
         clickable =
             Set.filter (\k -> isKnownMineable model (unkey k) && laserCommit model (unkey k) parents /= Nothing) ring
-
-        joins k =
-            blocked model (unkey k)
-                && (Set.member k clickable || not (isKnownMineable model (unkey k)))
-
-        seeds =
-            Set.filter joins ring
-
-        flood frontier seen =
-            if Set.isEmpty frontier then
-                seen
-
-            else
-                let
-                    next =
-                        List.concatMap (\k -> List.map (\d -> key (add (unkey k) d)) cardinalDeltas) (Set.toList frontier)
-                            |> Set.fromList
-                            |> Set.filter joins
-                            |> (\s -> Set.diff s seen)
-                in
-                flood next (Set.union seen next)
     in
-    Set.union reachable (flood seeds seeds)
+    Set.union reachable clickable
 
 
 bordersForCells : Model -> Set ( Int, Int ) -> List BorderView
