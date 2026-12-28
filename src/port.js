@@ -1461,20 +1461,20 @@
     var fuelShown = ck.fuel;
     var oxygenShown = ck.oxygen;
     var statsShown = ck.stats;
-    var fuelLabelW = fuelShown ? textWidth("FUEL") + labelGap : 0;
+    var fuelLabelW = fuelShown ? miniIcon + labelGap : 0;
     topW += fuelLabelW;
     var fuelGauge = topW;
     topW += fuelShown ? gaugeW + labelGap : 0;
     var fuelValue = topW;
     topW += fuelShown ? textWidth(String(f.hud.fuel)) + valueGap : 0;
     var o2Label = topW;
-    topW += oxygenShown ? textWidth("O2") + labelGap : 0;
+    topW += oxygenShown ? miniIcon + labelGap : 0;
     var o2Gauge = topW;
     topW += oxygenShown ? gaugeW + labelGap : 0;
     var o2Value = topW;
     topW += oxygenShown ? textWidth(String(f.hud.oxygen)) + valueGap : 0;
     var partsLabel = topW;
-    topW += statsShown ? textWidth("SCR") + labelGap : 0;
+    topW += statsShown ? miniIcon + labelGap : 0;
     var partsValue = topW;
     topW += statsShown ? textWidth(String(f.hud.parts)) + valueGap : 0;
     var turnLabel = topW;
@@ -1731,8 +1731,20 @@
     }
     widest = Math.max(widest, minW);
     var lineH = CHAR_H + 2;
-    var innerW = Math.max(titleW, lineW, widest);
-    var contentH = CHAR_H + 6 + lines.length * lineH;
+    var legend = s.kind === "help";
+    var legendEntries = [
+      ["fuel", "FUEL"],
+      ["oxygen", "OXYGEN"],
+      ["scrap", "SCRAP"],
+    ];
+    var legendGap = 8;
+    var legendW = 0;
+    for (var lg = 0; lg < legendEntries.length; lg++) {
+      legendW += miniIcon + 2 + textWidth(legendEntries[lg][1]) + (lg > 0 ? legendGap : 0);
+    }
+    var legendH = legend ? miniIcon + 6 : 0;
+    var innerW = Math.max(titleW, lineW, widest, legend ? legendW : 0);
+    var contentH = CHAR_H + 6 + legendH + lines.length * lineH;
     if (opts.length > 0) {
       contentH += gap + opts.length * (bh + gap);
     }
@@ -1741,7 +1753,8 @@
     var x = Math.max(0, Math.floor((world.width - boxW) / 2));
     var y = Math.max(0, Math.floor((world.height - boxH) / 2));
     var buttons = [];
-    var lineY = y + pad + CHAR_H + 6;
+    var legendY = y + pad + CHAR_H + 6;
+    var lineY = legendY + legendH;
     var by = lineY + lines.length * lineH;
     if (opts.length > 0) {
       by += gap;
@@ -1764,6 +1777,9 @@
       h: boxH,
       titleX: x + pad + Math.floor((innerW - titleW) / 2),
       titleY: y + pad,
+      legendX: x + pad + Math.floor((innerW - legendW) / 2),
+      legendY: legendY,
+      legend: legend ? legendEntries : null,
       lineX: x + pad + Math.floor((innerW - lineW) / 2),
       lineY: lineY,
       lineH: lineH,
@@ -1823,14 +1839,64 @@
     "................",
   ];
 
+  // 9x9 HUD resource icons, matching the world sprites in shape and colour.
+  // Fuel is the canister body, oxygen the bubble cluster, scrap the pile.
+  var miniIcon = 9;
+
+  var fuelMiniMask = [
+    "...oooo...",
+    "...olmo...",
+    "..oooooo..",
+    ".olllmmdo.",
+    ".oddddddo.",
+    ".olllmmdo.",
+    ".olllmmdo.",
+    ".olllmmdo.",
+    ".oooooooo.",
+  ];
+
+  var oxygenMiniMask = [
+    "...ooo....",
+    "..ollmo...",
+    "..olmmo.oo",
+    "..omdo.olo",
+    "...oo..omo",
+    ".ooo...oo.",
+    "ollmo.....",
+    "olmmo.....",
+    ".ooo......",
+  ];
+
+  var scrapMiniMask = [
+    ".........",
+    "..oooo...",
+    ".olllmo..",
+    "olllmmmo.",
+    "ollmmmmdo",
+    ".olmmmdo.",
+    "..ommdo..",
+    "...odo...",
+    ".........",
+  ];
+
+  var miniMasks = {
+    fuel: { mask: fuelMiniMask, colors: fuelColors },
+    oxygen: { mask: oxygenMiniMask, colors: oxygenColors },
+    scrap: { mask: scrapMiniMask, colors: scrapColors },
+  };
+
+  function drawResourceMini(resource, x, y, dim) {
+    var sprite = miniMasks[resource] || miniMasks.scrap;
+    ctx.save();
+    if (dim) {
+      ctx.globalAlpha = 0.45;
+    }
+    drawMask(sprite.mask, sprite.colors, x, y);
+    ctx.restore();
+  }
+
   function logText(entry) {
-    if (entry.resource === "fuel") {
-      return "+" + entry.amount + " FUEL";
-    }
-    if (entry.resource === "oxygen") {
-      return "+" + entry.amount + " O2";
-    }
-    return "+" + entry.amount + " SCR";
+    return "+" + entry.amount;
   }
 
   function logColor(entry) {
@@ -1853,12 +1919,22 @@
     return { mask: scrapMask, colors: scrapColors };
   }
 
+  function logIcon(entry) {
+    if (entry.resource === "fuel") {
+      return "fuel";
+    }
+    if (entry.resource === "oxygen") {
+      return "oxygen";
+    }
+    return "scrap";
+  }
+
   // Shared log panel geometry: bottom-left of the world area, just above the HUD bar.
   function logLayout(world, frame) {
     var entries = frame.log || [];
     var pad = 3;
     var lineH = CHAR_H + 3;
-    var boxW = textWidth("+8 FUEL") + pad * 2;
+    var boxW = miniIcon + 2 + textWidth("+8") + pad * 2;
     var maxH = 5 * lineH - 3 + pad * 2;
     var boxH = entries.length > 0 ? entries.length * lineH - 3 + pad * 2 : maxH;
     return { x: 2, y: world.height - frame.hudHeight - boxH - 2, w: boxW, h: boxH, pad: pad, lineH: lineH };
@@ -1880,7 +1956,9 @@
     for (var j = 0; j < entries.length; j++) {
       var entry = entries[j];
       ctx.globalAlpha = Math.max(0, Math.min(1, entry.alpha));
-      drawText(logText(entry), l.x + l.pad, l.y + l.pad + j * l.lineH, logColor(entry));
+      var rowY = l.y + l.pad + j * l.lineH;
+      drawResourceMini(logIcon(entry), l.x + l.pad, rowY - Math.floor((miniIcon - CHAR_H) / 2), false);
+      drawText(logText(entry), l.x + l.pad + miniIcon + 2, rowY, logColor(entry));
     }
     ctx.globalAlpha = 1;
   }
@@ -2196,6 +2274,15 @@
       return;
     }
     drawText(s.title || "", layout.titleX, layout.titleY, titleColor);
+    if (layout.legend) {
+      var lx = layout.legendX;
+      for (var li = 0; li < layout.legend.length; li++) {
+        var lentry = layout.legend[li];
+        drawResourceMini(lentry[0], lx, layout.legendY, false);
+        drawText(lentry[1], lx + miniIcon + 2, layout.legendY + 1, hudColors.text);
+        lx += miniIcon + 2 + textWidth(lentry[1]) + 8;
+      }
+    }
     var lines = s.lines || [];
     for (var i = 0; i < lines.length; i++) {
       drawText(lines[i], layout.lineX, layout.lineY + i * layout.lineH, hudColors.text);
@@ -2998,20 +3085,21 @@
     }
 
     var topY = layout.topY;
+    var iconY = topY - Math.floor((miniIcon - CHAR_H) / 2);
     if (layout.fuelShown) {
-      drawText("FUEL", layout.fuelLabelX, topY, hudColors.text);
+      drawResourceMini("fuel", layout.fuelLabelX, iconY, false);
       drawGauge(layout.fuelGaugeX, topY, frame.hud.fuel, frame.hud.maxFuel, frame.hud.fuelFlash ? flashColor(hudColors.fuelFill, frame.hud.flashProgress) : hudColors.fuelFill, layout.cells);
       drawText(String(frame.hud.fuel), layout.fuelValueX, topY, hudColors.text);
     }
 
     if (layout.oxygenShown) {
-      drawText("O2", layout.o2LabelX, topY, hudColors.text);
+      drawResourceMini("oxygen", layout.o2LabelX, iconY, false);
       drawGauge(layout.o2GaugeX, topY, frame.hud.oxygen, frame.hud.maxOxygen, frame.hud.oxygenFlash ? flashColor(hudColors.oxygenFill, frame.hud.flashProgress) : hudColors.oxygenFill, layout.cells);
       drawText(String(frame.hud.oxygen), layout.o2ValueX, topY, hudColors.text);
     }
 
     if (layout.statsShown) {
-      drawText("SCR", layout.partsLabelX, topY, hudColors.text);
+      drawResourceMini("scrap", layout.partsLabelX, iconY, false);
       drawText(String(frame.hud.parts), layout.partsValueX, topY, hudColors.text);
 
       drawText("TURN", layout.turnLabelX, topY, hudColors.text);

@@ -5501,6 +5501,12 @@ gameFlowTests =
                             , String.contains "1-4" joined
                             , String.contains "SPACE" joined
                             )
+                    , \_ ->
+                        Expect.equal ( True, True, True )
+                            ( String.contains "FUEL" joined
+                            , String.contains "OXYGEN" joined
+                            , String.contains "SCRAP" joined
+                            )
                     ]
                     ()
         , test "game input is ignored on the title screen" <|
