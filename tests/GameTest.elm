@@ -36,6 +36,7 @@ suite =
         , stationArrowTests
         , iconFlightTests
         , singleSlotSkillTests
+        , freighterBuildTests
         ]
 
 
@@ -1032,6 +1033,9 @@ worldGridTests =
 
                             Station ->
                                 True
+
+                            FreighterPart _ ->
+                                True
                 in
                 Expect.equal True (List.all known sample)
         , test "corridor is a simple cardinal path from start to station" <|
@@ -1938,7 +1942,7 @@ stationTests =
                         { base | stationAnchor = { x = 30, y = 5 }, cleared = Set.fromList (List.map key stationCells) }
 
                     tileAtModel c =
-                        tileAtWithIndexAt moved.stationAnchor moved.cleared moved.mined moved.corridorIndex moved.seed c
+                        tileAtWithIndexAt moved.stationAnchor moved.cleared moved.mined moved.placed moved.corridorIndex moved.seed c
                 in
                 Expect.equal ( True, ( True, True ) )
                     ( List.all (\c -> tileAtModel c == Station) (stationCellsAt moved.stationAnchor)
@@ -1976,7 +1980,7 @@ stationTests =
                         init 42
 
                     debrisAt c =
-                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.corridorIndex seedBase.seed c)
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.placed seedBase.corridorIndex seedBase.seed c)
 
                     coords =
                         List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -30 30)) (List.range -30 30)
@@ -1998,7 +2002,7 @@ stationTests =
                         init 42
 
                     debrisAt c =
-                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.corridorIndex seedBase.seed c)
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.placed seedBase.corridorIndex seedBase.seed c)
 
                     coords =
                         List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -30 30)) (List.range -30 30)
@@ -2027,7 +2031,7 @@ stationTests =
                         init 42
 
                     debrisAt c =
-                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.corridorIndex seedBase.seed c)
+                        blocksMovement (tileAtWithIndexAt seedBase.stationAnchor seedBase.cleared seedBase.mined seedBase.placed seedBase.corridorIndex seedBase.seed c)
 
                     coords =
                         List.concatMap (\x -> List.map (\y -> { x = x, y = y }) (List.range -40 40)) (List.range -40 40)
@@ -8222,7 +8226,7 @@ miningTests =
                         Dict.fromList [ ( key coord, debrisCycles ) ]
                 in
                 Expect.equal ( True, True, Empty )
-                    ( debrisCycles >= 2 && debrisCycles <= 5, iceCycles >= 2 && iceCycles <= 5, tileAtWithIndexAt stationCoord Set.empty exhausted base.corridorIndex 42 coord )
+                    ( debrisCycles >= 2 && debrisCycles <= 5, iceCycles >= 2 && iceCycles <= 5, tileAtWithIndexAt stationCoord Set.empty exhausted Dict.empty base.corridorIndex 42 coord )
         , test "mineable debris cycles stay within 2 to 5 and are seed-deterministic" <|
             \_ ->
                 let
@@ -8780,4 +8784,557 @@ singleSlotSkillTests =
                 in
                 Expect.equal ( List.repeat (maxActions - 1) North, True )
                     ( after.queue, laserArmed after )
+        ]
+
+
+freighterBuildTests : Test
+freighterBuildTests =
+    let
+        base =
+            init 42
+
+        step msg m =
+            update msg m |> Tuple.first
+
+        runUntilExecEnd m =
+            let
+                go x =
+                    if x.exec /= Nothing || not (cameraSettled x) then
+                        go (stepFrame (x.prevFrame + 16) x)
+
+                    else
+                        x
+            in
+            go m
+
+        enter m =
+            step BuildToggle m
+
+        placeAt coord m =
+            step (PlacePart (worldToViewport m coord)) m
+
+        withScrap n m =
+            { m | parts = n }
+
+        arm kind m =
+            step (SelectPart (partKindKey kind)) m
+
+        ready scrap kind m =
+            m
+                |> withScrap scrap
+                |> enter
+                |> arm kind
+
+        startAdjacent =
+            { x = 1, y = 0 }
+
+        place kind coord m =
+            placeAt coord (arm kind m)
+
+        cockpit = drawView base
+
+        buildHud m =
+            (drawView m).frame.hud
+    in
+    describe "freighter build"
+        [ test "PartKind ids, digits and prices are stable" <|
+            \_ ->
+                Expect.equal [ ( "cockpit", "0", 8 ), ( "hull", "1", 3 ), ( "engine", "2", 12 ), ( "cargo", "3", 5 ) ]
+                    (List.map (\k -> ( partKindId k, partKindDigit k, partPrice k )) partKinds)
+        , test "a fresh run has an empty placed map and partAt reads it back" <|
+            \_ ->
+                let
+                    placed =
+                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+                in
+                Expect.equal ( True, Nothing, Just Cockpit )
+                    ( Dict.isEmpty base.placed, partAt base startCoord, partAt placed ringMineableCell )
+        , test "a placed part overrides seeded debris" <|
+            \_ ->
+                let
+                    debris =
+                        firstTile 42 (\t -> t == Debris)
+
+                    m =
+                        place Hull debris (ready 20 Hull { base | known = Set.insert (key debris) base.known })
+
+                    known =
+                        { m | known = Set.insert (key debris) m.known }
+                in
+                Expect.equal ( Just Hull, FreighterPart Hull )
+                    ( partAt known debris, tileInModelAt known debris )
+        , test "cleared beats a placed part and the station beats both" <|
+            \_ ->
+                let
+                    m =
+                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+
+                    cleared =
+                        { m | cleared = Set.insert (key ringMineableCell) m.cleared }
+
+                    stationHit =
+                        { m | placed = Dict.insert (key stationCoord) Hull Dict.empty }
+                in
+                Expect.equal ( Empty, Station )
+                    ( tileInModelAt cleared ringMineableCell, tileInModelAt stationHit stationCoord )
+        , test "freighter parts block movement and are not mineable" <|
+            \_ ->
+                Expect.equal ( True, True )
+                    ( blocksMovement (FreighterPart Cockpit), not (isMineableTile (FreighterPart Hull)) )
+        , test "a move into a freighter part is blocked and paths route around it" <|
+            \_ ->
+                let
+                    placed =
+                        place Hull startAdjacent (ready 20 Hull { base | known = Set.insert (key startAdjacent) base.known })
+
+                    moved =
+                        resolve { placed | queue = [ East ] }
+
+                    reachable =
+                        reachableCells placed
+                in
+                Expect.equal ( startCoord, False )
+                    ( moved.ship, Dict.member (key startAdjacent) reachable )
+        , test "a placed part encodes on the minimap and map tile string too" <|
+            \_ ->
+                let
+                    placed =
+                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+
+                    minimap =
+                        (drawView placed).frame.minimap
+
+                    mapTiles =
+                        case (drawView placed).frame.map of
+                            Just mv ->
+                                mv.tiles
+
+                            Nothing ->
+                                ""
+
+                    mapTilesOpen =
+                        (drawView { placed | mapOpen = True }).frame.map
+                            |> Maybe.map .tiles
+                            |> Maybe.withDefault ""
+                in
+                Expect.equal ( True, True )
+                    ( minimap /= Nothing, String.contains "80" mapTilesOpen )
+        , test "a placed part encodes as code 8 plus its kind digit" <|
+            \_ ->
+                let
+                    m =
+                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+
+                    tiled =
+                        { m | known = Set.insert (key ringMineableCell) m.known }
+
+                    ( cols, _ ) =
+                        gridSize tiled.viewport
+
+                    vp =
+                        worldToViewport tiled ringMineableCell
+
+                    tiles =
+                        (drawView tiled).world.tiles
+
+                    code =
+                        String.slice (2 * (vp.row * cols + vp.col)) (2 * (vp.row * cols + vp.col) + 2) tiles
+                in
+                Expect.equal "80" code
+        , test "the tile string changes when a part is placed" <|
+            \_ ->
+                let
+                    before =
+                        (drawView base).world.tiles
+
+                    after =
+                        (drawView (place Cockpit ringMineableCell (ready 20 Cockpit base))).world.tiles
+                in
+                Expect.notEqual before after
+        , test "station glide avoids placed freighter parts" <|
+            \_ ->
+                let
+                    dest =
+                        stationDestination base
+
+                    blockedModel =
+                        case dest of
+                            Just d ->
+                                { base | placed = Dict.singleton (key d) Hull, known = Set.insert (key d) base.known }
+
+                            Nothing ->
+                                base
+
+                    chosen =
+                        stationDestination blockedModel
+
+                    path =
+                        stationGlidePath blockedModel
+                in
+                Expect.equal ( True, False )
+                    ( chosen /= dest, List.member (Maybe.withDefault { x = 0, y = 0 } dest) path && chosen == dest )
+        , test "a save round-trip preserves placed parts and an old version is ignored" <|
+            \_ ->
+                let
+                    m =
+                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+
+                    saved =
+                        snapshot m
+
+                    restored =
+                        Maybe.andThen decodeSave (Maybe.map encodeSave saved)
+                            |> Maybe.map (\s -> restoreRun s base)
+
+                    old =
+                        Maybe.map encodeSave saved
+                            |> Maybe.map (String.replace "\"version\":5" "\"version\":4")
+                            |> Maybe.andThen decodeSave
+                in
+                Expect.equal ( Just (Dict.singleton (key ringMineableCell) Cockpit), Nothing, True )
+                    ( Maybe.map .placed restored, old, String.contains "\"placed\"" (Maybe.withDefault "" (Maybe.map encodeSave saved)) )
+        , test "a restored run never comes back in build mode" <|
+            \_ ->
+                let
+                    m =
+                        place Cockpit ringMineableCell (ready 20 Cockpit base)
+
+                    restored =
+                        Maybe.andThen decodeSave (Maybe.map encodeSave (snapshot m))
+                            |> Maybe.map (\s -> restoreRun s base)
+                in
+                Expect.equal ( Just False, Just Nothing )
+                    ( Maybe.map .buildMode restored, Maybe.map .armedPart restored )
+        , test "the map opens and closes with M during build mode" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    opened =
+                        step (KeyAction "map") m
+
+                    closed =
+                        step (KeyAction "map") opened
+                in
+                Expect.equal ( True, False, Just Hull )
+                    ( opened.mapOpen, closed.mapOpen, closed.armedPart )
+        , test "unknown placed part names are dropped on decode" <|
+            \_ ->
+                let
+                    payload =
+                        Maybe.map encodeSave (snapshot (place Cockpit ringMineableCell (ready 20 Cockpit base)))
+                            |> Maybe.withDefault ""
+
+                    bad =
+                        String.replace "\"cockpit\"" "\"bogus\"" payload
+                in
+                Expect.equal ( Just Dict.empty )
+                    (decodeSave bad |> Maybe.map .placed)
+        , test "BUILD enters build mode only with an empty queue and playing" <|
+            \_ ->
+                let
+                    entered =
+                        enter base
+
+                    queued =
+                        enter { base | queue = [ North ] }
+
+                    dialogue =
+                        enter { base | dialogue = Just initialDialogue }
+
+                    tutorial =
+                        enter { base | tutorial = Just initialTutorial }
+                in
+                Expect.equal ( ( True, False ), ( False, False ) )
+                    ( ( entered.buildMode, queued.buildMode ), ( dialogue.buildMode, tutorial.buildMode ) )
+        , test "B toggles build mode and EXIT leaves it" <|
+            \_ ->
+                let
+                    entered =
+                        step (KeyAction "build") base
+
+                    toggled =
+                        step (KeyAction "build") entered
+
+                    exited =
+                        step ExitBuild entered
+                in
+                Expect.equal ( True, False, False )
+                    ( entered.buildMode, toggled.buildMode, exited.buildMode )
+        , test "entering build mode clears armed and hovered, leaving clears armedPart" <|
+            \_ ->
+                let
+                    armed =
+                        { base | armed = Just Scan, hovered = Just ringIceCell }
+
+                    entered =
+                        enter armed
+
+                    selected =
+                        step (SelectPart 2) entered
+
+                    exited =
+                        step ExitBuild selected
+                in
+                Expect.equal ( ( Nothing, Nothing ), ( Nothing, Nothing ) )
+                    ( ( entered.armed, entered.hovered ), ( exited.armedPart, exited.hovered ) )
+        , test "entering and leaving build mode change no game state" <|
+            \_ ->
+                let
+                    entered =
+                        enter base
+                in
+                Expect.equal ( ( base.ship, base.parts ), ( ( base.turn, base.fuel ), base.oxygen ) )
+                    ( ( entered.ship, entered.parts ), ( ( entered.turn, entered.fuel ), entered.oxygen ) )
+        , test "a valid tap places the armed part and pays its price" <|
+            \_ ->
+                let
+                    m =
+                        ready 10 Cockpit base
+
+                    placed =
+                        placeAt ringMineableCell m
+                in
+                Expect.equal ( ( 2, Just Cockpit ), 10 )
+                    ( ( placed.parts, partAt placed ringMineableCell ), m.parts )
+        , test "placing overwrites known debris or ice and costs no fuel or turn" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    placed =
+                        placeAt ringIceCell m
+                in
+                Expect.equal ( ( Just Hull, m.fuel ), ( base.turn, True ) )
+                    ( ( partAt placed ringIceCell, placed.fuel ), ( placed.turn, m.known == placed.known ) )
+        , test "the ship tile, station tiles and unseen tiles reject placement" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    ship =
+                        placeAt startCoord m
+
+                    station =
+                        placeAt stationCoord m
+
+                    unseen =
+                        placeAt { x = 100, y = 100 } m
+                in
+                Expect.equal ( ( True, True ), ( True, 30 ) )
+                    ( ( Dict.isEmpty ship.placed, Dict.isEmpty station.placed ), ( Dict.isEmpty unseen.placed, unseen.parts ) )
+        , test "an occupied freighter tile rejects placement" <|
+            \_ ->
+                let
+                    m =
+                        placeAt ringIceCell (ready 30 Hull base)
+
+                    again =
+                        placeAt ringIceCell m
+                in
+                Expect.equal ( 27, 27 ) ( m.parts, again.parts )
+        , test "the first part can go anywhere known and later parts must be adjacent" <|
+            \_ ->
+                let
+                    m =
+                        ready 40 Hull base
+
+                    first =
+                        placeAt ringMineableCell m
+
+                    far =
+                        { x = 2, y = 0 }
+
+                    farKnown =
+                        { first | known = Set.insert (key far) first.known }
+
+                    farTap =
+                        placeAt far farKnown
+
+                    adjacent =
+                        placeAt { x = ringMineableCell.x + 1, y = ringMineableCell.y } first
+                in
+                Expect.equal ( ( 37, False ), ( 34, Just Hull ) )
+                    ( ( farTap.parts, Dict.member (key far) farTap.placed ), ( adjacent.parts, partAt adjacent { x = ringMineableCell.x + 1, y = ringMineableCell.y } ) )
+        , test "the placement budget is the action limit" <|
+            \_ ->
+                let
+                    m =
+                        ready 100 Hull base
+
+                    placedAll =
+                        List.foldl placeAt m [ ringMineableCell, { x = ringMineableCell.x + 1, y = ringMineableCell.y }, { x = ringMineableCell.x, y = ringMineableCell.y + 1 }, startCoord ]
+
+                    full =
+                        { m | placedThisTurn = actionLimit m }
+
+                    blocked =
+                        placeAt startAdjacent full
+
+                    enabledOf x =
+                        List.head (buildHud x).buildParts |> Maybe.map .enabled |> Maybe.withDefault False
+                in
+                Expect.equal ( ( 3, 4 ), False )
+                    ( ( placedAll.placedThisTurn, blocked.placedThisTurn ), enabledOf full )
+        , test "the placement budget follows the upgraded action limit" <|
+            \_ ->
+                let
+                    upgraded =
+                        { base | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1, scanner = 0 } }
+
+                    m =
+                        ready 100 Hull upgraded
+
+                    placedAll =
+                        List.foldl placeAt m [ ringMineableCell, { x = ringMineableCell.x + 1, y = ringMineableCell.y }, { x = ringMineableCell.x, y = ringMineableCell.y + 1 }, startCoord ]
+
+                    full =
+                        { m | placedThisTurn = actionLimit m }
+
+                    enabledOf x =
+                        List.head (buildHud x).buildParts |> Maybe.map .enabled |> Maybe.withDefault False
+
+                    blockedAt5 =
+                        placeAt { x = 0, y = -1 } full
+                in
+                Expect.equal ( ( 5, 3 ), ( False, 5 ) )
+                    ( ( actionLimit upgraded, placedAll.placedThisTurn ), ( enabledOf full, blockedAt5.placedThisTurn ) )
+        , test "a budget-exhausted or unaffordable part is disabled" <|
+            \_ ->
+                let
+                    full =
+                        { base | placedThisTurn = actionLimit base }
+
+                    poor =
+                        withScrap 1 base
+
+                    enabledOf m kind =
+                        List.filter (\p -> p.kind == kind) (buildHud m).buildParts |> List.head |> Maybe.map .enabled |> Maybe.withDefault False
+                in
+                Expect.equal ( False, False, True )
+                    ( enabledOf full "hull", enabledOf poor "cockpit", enabledOf (withScrap 30 base) "hull" )
+        , test "Submit in build mode ticks, resets the budget and stays in build mode" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    placed =
+                        placeAt ringIceCell m
+
+                    still =
+                        step (HoverTile (Just (worldToViewport placed startAdjacent))) placed
+
+                    submitted =
+                        step Submit still
+
+                    finished =
+                        runUntilExecEnd submitted
+                in
+                Expect.equal ( ( True, 1 ), ( startOxygen - 1, 0 ), ( True, Just startAdjacent ) )
+                    ( ( finished.buildMode, finished.turn ), ( finished.oxygen, finished.placedThisTurn ), ( (drawView finished).frame.buildPreview /= Nothing, finished.hovered ) )
+        , test "Submit with no placement still ends the turn" <|
+            \_ ->
+                let
+                    finished =
+                        runUntilExecEnd (step Submit (enter base))
+                in
+                Expect.equal ( True, 1 ) ( finished.buildMode, finished.turn )
+        , test "tapping a tile in build mode never appends to the queue" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    tapped =
+                        placeAt ringIceCell m
+
+                    blockedTap =
+                        placeAt startCoord m
+                in
+                Expect.equal ( [], [], Just Hull )
+                    ( tapped.queue, blockedTap.queue, partAt tapped ringIceCell )
+        , test "hovering a tile in build mode previews the armed part" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    hovered =
+                        step (HoverTile (Just (worldToViewport m ringMineableCell))) m
+
+                    view =
+                        (drawView hovered).frame.buildPreview
+
+                    bad =
+                        step (HoverTile (Just (worldToViewport m startCoord))) m
+                in
+                Expect.equal ( Just { col = worldToViewport m ringMineableCell |> .col, row = worldToViewport m ringMineableCell |> .row, kind = "hull", ok = True }, Just False )
+                    ( view, Maybe.map .ok (drawView bad).frame.buildPreview )
+        , test "hover preview is only shown in build mode with an armed part" <|
+            \_ ->
+                let
+                    hoveredPlain =
+                        step (HoverTile (Just (worldToViewport base ringMineableCell))) (enter base)
+                in
+                Expect.equal ( Nothing, Nothing )
+                    ( (drawView hoveredPlain).frame.buildPreview, (drawView base).frame.buildPreview )
+        , test "a placed part is saved immediately" <|
+            \_ ->
+                let
+                    m =
+                        ready 30 Hull base
+
+                    placed =
+                        placeAt ringMineableCell m
+
+                    payload =
+                        persistValue (PlacePart (worldToViewport placed ringIceCell)) m placed
+                in
+                Expect.equal True (payload /= Nothing && String.contains "hull" (Maybe.withDefault "" payload))
+        , test "HUD payload carries the build block only in build mode" <|
+            \_ ->
+                let
+                    cockpitHud =
+                        (drawView base).frame.hud
+
+                    buildHudFull =
+                        buildHud (enter base)
+                in
+                Expect.equal ( ( False, True ), ( 4, [ "cockpit", "hull", "engine", "cargo" ] ) )
+                    ( ( cockpitHud.buildMode, buildHudFull.buildMode ), ( List.length buildHudFull.buildParts, List.map .kind buildHudFull.buildParts ) )
+        , test "the cockpit BUILD control is enabled only when buildable" <|
+            \_ ->
+                let
+                    enabledOf m =
+                        (drawView m).frame.hud.buildEnabled
+                in
+                Expect.equal ( True, False, False )
+                    ( enabledOf base, enabledOf { base | queue = [ North ] }, enabledOf (enter base) )
+        , test "HUD labels route to build messages" <|
+            \_ ->
+                let
+                    after label =
+                        step (HudAction label) base
+                in
+                Expect.equal ( Just BuildToggle, ( Just (SelectPart 2), Just ExitBuild ) )
+                    ( hudMessage "Build", ( hudMessage "part:hull", hudMessage "Exit" ) )
+        , test "digit keys select catalogue parts in build mode" <|
+            \_ ->
+                let
+                    entered =
+                        enter (withScrap 30 base)
+
+                    afterTwo =
+                        step (KeyAction "2") entered
+
+                    afterFour =
+                        step (KeyAction "4") entered
+                in
+                Expect.equal ( Just Hull, Just Cargo )
+                    ( afterTwo.armedPart, afterFour.armedPart )
+
         ]
