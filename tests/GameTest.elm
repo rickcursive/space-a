@@ -3533,10 +3533,10 @@ navigationTests =
         , test "a level-1 laser keeps a mineable tile in range inside the outline" <|
             \_ ->
                 let
-                    -- seed 42: with one slot left, (1,1) is two tiles from the ship,
-                    -- so a level-1 laser can still fire at it from where it stands
+                    -- seed 42: with one slot left, (-1,-1) is two tiles west of the ship
+                    -- at (1,-1) on the same row, so a level-1 laser can still fire at it
                     on =
-                        { base | interactive = True, queue = [ Scan, Scan, Scan ], upgrades = { noUpgrades | laser = 1 } }
+                        { base | ship = { x = 1, y = -1 }, interactive = True, queue = [ Scan, Scan, Scan ], upgrades = { noUpgrades | laser = 1 } }
 
                     preview =
                         drawView on
@@ -3550,7 +3550,7 @@ navigationTests =
                             )
                             preview.frame.borders
                 in
-                Expect.equal False (hasBorder { x = 1, y = 0 } "bottom")
+                Expect.equal False (hasBorder { x = 0, y = -1 } "left")
         , test "queued Laser opens its mineable tile for routing" <|
             \_ ->
                 let
@@ -3679,14 +3679,52 @@ navigationTests =
         , test "a level-1 laser commits from two tiles away with no move" <|
             \_ ->
                 let
-                    -- seed 42: (-1,-1) is two tiles away from the ship at (0,0)
+                    -- seed 42: (-1,-1) is two tiles west of the ship at (1,-1), same row
                     on =
-                        { base | interactive = True, upgrades = { noUpgrades | laser = 1 } }
+                        { base | ship = { x = 1, y = -1 }, interactive = True, upgrades = { noUpgrades | laser = 1 } }
 
                     tapped =
                         tapAt on ringMineableCell
                 in
                 Expect.equal [ Laser ringMineableCell ] tapped.queue
+        , test "a diagonal mineable tile is not committable: Laser stays armed" <|
+            \_ ->
+                let
+                    -- seed 42: (1,1) is ring ice, diagonally adjacent to the ship at (0,0).
+                    -- Parts placed at its cardinal neighbours block the only firing tiles
+                    -- in reach with two actions already queued (budget one move).
+                    on =
+                        { base
+                            | interactive = True
+                            , queue = [ Scan, Scan ]
+                            , armed = Just (Laser { x = 0, y = 0 })
+                            , upgrades = { noUpgrades | laser = 1 }
+                            , placed = Dict.fromList [ ( key { x = 0, y = 1 }, Hull ), ( key { x = 1, y = 0 }, Hull ) ]
+                        }
+
+                    tapped =
+                        tapAt on ringIceCell
+                in
+                Expect.equal ( [ Scan, Scan ], Just ( Laser { x = 0, y = 0 } ) )
+                    ( tapped.queue, tapped.armed )
+        , test "a diagonal mineable tile is not committable when unarmed" <|
+            \_ ->
+                let
+                    -- seed 42: (1,1) is ring ice, diagonally adjacent to the ship at (0,0).
+                    -- With one move left and placed parts blocking its two reachable
+                    -- cardinal neighbours, no firing tile in range is reachable.
+                    on =
+                        { base
+                            | interactive = True
+                            , queue = [ Scan, Scan, Scan ]
+                            , upgrades = { noUpgrades | laser = 1 }
+                            , placed = Dict.fromList [ ( key { x = 0, y = 1 }, Hull ), ( key { x = 1, y = 0 }, Hull ) ]
+                        }
+
+                    tapped =
+                        tapAt on ringIceCell
+                in
+                Expect.equal [ Scan, Scan, Scan ] tapped.queue
         , test "tapping an out-of-range mineable tile appends nothing" <|
             \_ ->
                 let
@@ -8533,18 +8571,25 @@ miningTests =
             \_ ->
                 Expect.equal [ 1, 2, 3, 4, 5 ]
                     (List.map (\level -> laserRange { base | upgrades = { noUpgrades | laser = level } }) (List.range 0 4))
-        , test "the range is a Manhattan diamond" <|
+        , test "the range is a cross along the ship's row and column" <|
             \_ ->
                 let
                     levelOne =
                         { base | upgrades = { noUpgrades | laser = 1 } }
+
+                    levelTwo =
+                        { base | upgrades = { noUpgrades | laser = 2 } }
                 in
-                Expect.equal [ False, True, True, False, False ]
+                Expect.equal [ False, True, False, False, False, True, False, True, False ]
                     [ withinLaserRange base { x = 0, y = 0 } { x = 1, y = 1 }
-                    , withinLaserRange levelOne { x = 0, y = 0 } { x = 1, y = 1 }
                     , withinLaserRange levelOne { x = 0, y = 0 } { x = 2, y = 0 }
+                    , withinLaserRange levelOne { x = 0, y = 0 } { x = 1, y = 1 }
                     , withinLaserRange levelOne { x = 0, y = 0 } { x = 2, y = 1 }
                     , withinLaserRange levelOne { x = 0, y = 0 } { x = 3, y = 0 }
+                    , withinLaserRange base { x = 0, y = 0 } { x = 1, y = 0 }
+                    , withinLaserRange base { x = 0, y = 0 } { x = 0, y = 2 }
+                    , withinLaserRange levelTwo { x = 0, y = 0 } { x = 3, y = 0 }
+                    , withinLaserRange levelTwo { x = 0, y = 0 } { x = 2, y = 1 }
                     ]
         , test "an out-of-range laser does not fire: no event, no cycle, no yield" <|
             \_ ->
@@ -8572,12 +8617,23 @@ miningTests =
             \_ ->
                 let
                     m =
-                        { base | ship = { x = 0, y = 0 }, upgrades = { noUpgrades | laser = 1 }, queue = [ Laser ringMineableCell ] }
+                        { base | ship = { x = 1, y = -1 }, upgrades = { noUpgrades | laser = 1 }, queue = [ Laser ringMineableCell ] }
 
                     after =
                         resolve m
                 in
                 Expect.equal ( 1, 1 ) ( hitsOn after.mined ringMineableCell, after.parts )
+        , test "a level-1 laser does not fire diagonally" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = 0 }, upgrades = { noUpgrades | laser = 1 } }
+
+                    ( after, events ) =
+                        stepWithEvents (Laser ringIceCell) m
+                in
+                Expect.equal ( [], ( m.mined, m.parts ) )
+                    ( events, ( after.mined, after.parts ) )
         , test "an armed laser hover mark only shows for a committable target" <|
             \_ ->
                 let
@@ -8592,7 +8648,7 @@ miningTests =
                         { base | interactive = True, queue = [ Scan, Scan ], ship = { x = 1, y = 0 }, armed = Just (Laser { x = 1, y = 0 }), hovered = Just ringMineableCell }
 
                     levelOne =
-                        { base | interactive = True, upgrades = { noUpgrades | laser = 1 }, armed = Just (Laser { x = 0, y = 0 }), hovered = Just ringMineableCell }
+                        { base | interactive = True, upgrades = { noUpgrades | laser = 1 }, armed = Just (Laser { x = 1, y = -1 }), hovered = Just ringMineableCell }
                 in
                 Expect.equal [ True, False, True ] [ markOn inRange, markOn tooFar, markOn levelOne ]
         , test "an out-of-range laser leaves the queue action as a no-op" <|
@@ -9243,9 +9299,9 @@ singleSlotSkillTests =
         , test "Laser queues immediately from range with a level-1 laser" <|
             \_ ->
                 let
-                    -- queue end at (0,-3); ring debris (-1,-1) is 3 tiles away
+                    -- queue end at (-1,2); ring debris (-1,-1) is 3 tiles down its column
                     farQueue =
-                        { base | interactive = True, queue = [ North, North, North ] }
+                        { base | interactive = True, queue = [ South, West, South ] }
 
                     farKnown =
                         { farQueue | known = Set.insert (key ringMineableCell) farQueue.known }
@@ -9262,7 +9318,7 @@ singleSlotSkillTests =
                     afterOne =
                         step (AbilitySlot 3) levelOne
                 in
-                Expect.equal ( [ North, North, North, Laser ringMineableCell ], ( Nothing, ( [ North, North, North ], True ) ) )
+                Expect.equal ( [ South, West, South, Laser ringMineableCell ], ( Nothing, ( [ South, West, South ], True ) ) )
                     ( afterTwo.queue, ( afterTwo.armed, ( afterOne.queue, laserArmed afterOne ) ) )
         , test "more than one slot left arms instead of queueing" <|
             \_ ->
