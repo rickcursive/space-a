@@ -2432,9 +2432,9 @@ upgradeTests =
                     row =
                         rowById "upgrade:fuel-tank" (rowsOf maxed)
                 in
-                Expect.equal ( ( 62, 5 ), ( True, Just "MAX", Just False ) )
+                Expect.equal ( ( 62, 5 ), ( True, Just ( 0, False ) ) )
                     ( ( tankFuel maxed, maxed.upgrades.fuelTank )
-                    , ( after == maxed, Maybe.map .effect row, Maybe.map .enabled row )
+                    , ( after == maxed, Maybe.map (\r -> ( r.cost, r.enabled )) row )
                     )
         , test "oxygen tank reaches 18 at level 5" <|
             \_ ->
@@ -2504,7 +2504,7 @@ upgradeTests =
                         buy "upgrade:action-slots" docked
                 in
                 Expect.equal ( ( 20, 4 ), ( 0, stationCoord ) ) ( ( after.fuel, after.oxygen ), ( after.turn, after.ship ) )
-        , test "upgrade row shows level, next effect and enabled buy price" <|
+        , test "upgrade row shows level, max and enabled buy price" <|
             \_ ->
                 let
                     levelOne =
@@ -2523,13 +2523,13 @@ upgradeTests =
                         rowById "upgrade:action-slots" rows
                 in
                 Expect.equal
-                    ( Just ( 1, ( 5, "+4 FUEL" ) )
-                    , Just ( 0, ( 5, "+2 O2" ) )
-                    , Just ( 0, ( 2, "+1 ACTION" ) )
+                    ( Just ( 1, ( 5, 6 ) )
+                    , Just ( 0, ( 5, 3 ) )
+                    , Just ( 0, ( 2, 3 ) )
                     )
-                    ( Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) fuel
-                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) o2
-                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) actions
+                    ( Maybe.map (\r -> ( r.level, ( r.maxLevel, r.cost ) )) fuel
+                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, r.cost ) )) o2
+                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, r.cost ) )) actions
                     )
         , test "upgrade row buy step reports cost and enabled flag" <|
             \_ ->
@@ -2550,8 +2550,8 @@ upgradeTests =
                     row =
                         rowById "upgrade:action-slots" (rowsOf maxed)
                 in
-                Expect.equal ( Just ( 2, ( 2, "MAX" ) ) )
-                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, r.effect ) )) row)
+                Expect.equal ( Just ( 2, ( 2, 0 ) ) )
+                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, r.cost ) )) row)
         , test "max level buy button is disabled" <|
             \_ ->
                 let
@@ -2578,8 +2578,23 @@ upgradeTests =
                     row =
                         rowById "upgrade:scanner" (rowsOf docked)
                 in
-                Expect.equal ( Just ( 0, ( 4, ( 5, "+1 RADIUS" ) ) ) )
-                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, ( r.cost, r.effect ) ) )) row)
+                Expect.equal ( Just ( 0, ( 4, 5 ) ) )
+                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, r.cost ) )) row)
+        , test "scanner row keeps its 0/4 level and price pill on screen" <|
+            \_ ->
+                let
+                    layout =
+                        stationLayoutOf docked
+
+                    rows =
+                        Maybe.map .rows layout |> Maybe.withDefault []
+
+                    scanner =
+                        List.filter (\r -> r.id == "upgrade:scanner") rows
+                            |> List.head
+                in
+                Expect.equal ( Just ( "0/4", Just 5, "scan" ) )
+                    (Maybe.map (\r -> ( r.level.text, r.pill.price, r.kind )) scanner)
         , test "buying scanner levels deducts 5, 15, 40 and 100 and then stops" <|
             \_ ->
                 let
@@ -2721,7 +2736,8 @@ upgradeTests =
                         b.x >= 0 && b.y >= 0 && b.x + b.w <= view.world.width && b.y + b.h <= view.world.height
 
                     rowsInside l =
-                        List.all (\r -> r.y >= l.box.y && r.y + 7 <= l.box.y + l.box.h) (l.rowLabels ++ l.rowLevels)
+                        List.all (\r -> r.rect.y >= l.box.y && r.rect.y + r.rect.h <= l.box.y + l.box.h) l.rows
+                            && List.all (\r -> r.level.y >= l.box.y && r.level.y + 7 <= l.box.y + l.box.h) l.rows
                 in
                 Expect.equal
                     ( ( True, True ), ( True, True ) )
@@ -2777,7 +2793,7 @@ upgradeTests =
                 Expect.equal True
                     ( Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons) layout == Just True
                     )
-        , test "station layout keeps the title and stat strip readable" <|
+        , test "station layout keeps the title and header wallet readable" <|
             \_ ->
                 let
                     wide =
@@ -2787,15 +2803,15 @@ upgradeTests =
                         stationLayoutOf { docked | viewport = { width = 390, height = 700 } }
                 in
                 Expect.equal
-                    ( Just ( "STATION", [ "TURNS 0  PARTS 200  FUEL 20/42  O2 4/8" ] )
+                    ( Just ( "STATION", Just 200 )
                     , Just True
                     , Just True
                     )
-                    ( Maybe.map (\l -> ( l.title.text, List.map .text l.stats )) wide
-                    , Maybe.map (\l -> List.all (\s -> s.y >= l.box.y && s.y + 7 <= l.box.y + l.box.h) l.stats) wide
-                    , Maybe.map (\l -> List.all (\s -> s.x >= l.box.x && s.x < l.box.x + l.box.w) l.stats) narrow
+                    ( Maybe.map (\l -> ( l.title.text, Maybe.map .count l.wallet )) wide
+                    , Maybe.map (\l -> List.all (\w -> w.y >= l.box.y && w.y + 7 <= l.box.y + l.box.h) (List.filterMap identity [ l.wallet ])) wide
+                    , Maybe.map (\l -> List.all (\w -> w.x >= l.box.x && w.x < l.box.x + l.box.w) (List.filterMap identity [ l.wallet ])) narrow
                     )
-        , test "station upgrade rows are aligned in table columns" <|
+        , test "station rows share sprite, gauge, level and pill columns" <|
             \_ ->
                 let
                     levelOne =
@@ -2804,47 +2820,110 @@ upgradeTests =
                     layout =
                         stationLayoutOf levelOne
 
-                    xs field =
-                        Maybe.map (field >> List.map .x) layout |> Maybe.withDefault []
+                    rows =
+                        Maybe.map .rows layout |> Maybe.withDefault []
 
-                    labelsX =
-                        xs .rowLabels
+                    xs f =
+                        List.map f rows
 
-                    levelsX =
-                        xs .rowLevels
-
-                    effectsX =
-                        xs .rowEffects
-
-                    buyXs =
-                        Maybe.map (.buttons >> List.filter (String.startsWith "upgrade:" << .id) >> List.map .x) layout
-                            |> Maybe.withDefault []
-
-                    allSame xs2 =
-                        case xs2 of
+                    allSame vals =
+                        case vals of
                             [] ->
                                 False
 
-                            x :: rest ->
-                                List.all (\y -> y == x) rest
+                            v :: rest ->
+                                List.all (\w -> w == v) rest
 
-                    gapOk a b =
-                        case ( a, b ) of
-                            ( x :: _, y :: _ ) ->
-                                y - x >= 4
-
-                            _ ->
-                                False
+                    sprites = xs (\r -> Maybe.map .x r.sprite)
+                    levels = xs (\r -> r.level.x)
+                    pills = xs (\r -> r.pill.x)
+                    gauged = List.filter (\r -> r.kind /= "scan") rows
+                    gaugeXs = List.map (\r -> Maybe.map .x r.gauge) gauged
+                    scannerNoGauge = List.any (\r -> r.kind == "scan" && r.gauge == Nothing) rows
                 in
                 Expect.equal
-                    ( ( True, True ), ( True, ( True, True ) ) )
-                    ( ( allSame labelsX, allSame levelsX )
-                    , ( allSame effectsX
-                      , ( allSame buyXs
-                        , List.length labelsX == 4 && gapOk labelsX levelsX && gapOk levelsX effectsX
-                        )
+                    ( ( True, True ), ( ( True, True ), True ) )
+                    ( ( allSame sprites, allSame levels )
+                    , ( ( allSame pills, allSame gaugeXs )
+                      , List.length rows == 4 && scannerNoGauge && List.length (List.filterMap .gauge gauged) == 3
                       )
                     )
+        , test "station header wallet shows the scrap count and the panel has no stat strip" <|
+            \_ ->
+                let
+                    screen =
+                        stationScreen docked
+
+                    layout =
+                        stationLayoutOf docked
+                in
+                Expect.equal
+                    ( Just [], Just (Just 200), Just ("STATION") )
+                    ( Maybe.map .lines screen
+                    , Maybe.map (Maybe.map .count << .wallet) layout
+                    , Maybe.map .title screen
+                    )
+        , test "station rows cover their price pills and every row keeps its sprite" <|
+            \_ ->
+                let
+                    layout =
+                        stationLayoutOf docked
+
+                    rows =
+                        Maybe.map .rows layout |> Maybe.withDefault []
+
+                    covers r =
+                        r.pill.x >= r.rect.x && r.pill.y >= r.rect.y && r.pill.x + r.pill.w <= r.rect.x + r.rect.w && r.pill.y + r.pill.h <= r.rect.y + r.rect.h
+                in
+                Expect.equal True
+                    ( List.length rows == 4 && List.all covers rows && List.all (\r -> r.sprite /= Nothing) rows )
+        , test "maxed fuel and scanner rows show their max levels and MAX pills" <|
+            \_ ->
+                let
+                    maxed =
+                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0, scanner = 4 }, parts = 200 }
+
+                    layout =
+                        stationLayoutOf maxed
+
+                    rows =
+                        Maybe.map .rows layout |> Maybe.withDefault []
+
+                    rowFor id =
+                        List.filter (\r -> r.id == id) rows |> List.head
+
+                    pillOf id =
+                        Maybe.map (\r -> ( r.level.text, ( r.pill.price, ( r.pill.enabled, r.pill.label ) ) )) (rowFor id)
+                in
+                Expect.equal
+                    ( Just ( "5/5", ( Nothing, ( False, "MAX" ) ) )
+                    , Just ( "4/4", ( Nothing, ( False, "MAX" ) ) )
+                    )
+                    ( pillOf "upgrade:fuel-tank", pillOf "upgrade:scanner" )
+        , test "unaffordable upgrade pills are disabled in the layout" <|
+            \_ ->
+                let
+                    poor =
+                        { docked | parts = 2 }
+
+                    rows =
+                        stationLayoutOf poor |> Maybe.map .rows |> Maybe.withDefault []
+                in
+                Expect.equal True
+                    (List.length rows == 4 && List.all (\r -> r.pill.enabled == False) rows)
+        , test "refuel carries its 3-scrap price and undock carries none" <|
+            \_ ->
+                let
+                    buttons =
+                        stationLayoutOf docked |> Maybe.map .buttons |> Maybe.withDefault []
+
+                    priceOf id =
+                        List.filter (\b -> b.id == id) buttons
+                            |> List.head
+                            |> Maybe.map .price
+                in
+                Expect.equal ( Just (Just 3), Just Nothing )
+                    ( priceOf "refuel", priceOf "undock" )
         , test "station footer buttons have a visible gap between them" <|
             \_ ->
                 let
@@ -2864,7 +2943,7 @@ upgradeTests =
                                 0
                 in
                 Expect.equal True (gaps >= 2 && List.length footer == 2)
-        , test "station layout draws section separators when there is room" <|
+        , test "station layout draws separators between header, rows, columns and footer" <|
             \_ ->
                 let
                     wide =
@@ -5265,7 +5344,7 @@ gameFlowTests =
                     ( Maybe.map (\s -> ( s.kind, s.title )) screen
                     , Maybe.map (\s -> List.map (\b -> ( b.label, b.enabled )) s.buttons) screen
                     )
-        , test "the station screen shows turns, salvage, fuel and oxygen" <|
+        , test "the station screen shows no stat strip and carries the wallet" <|
             \_ ->
                 let
                     done =
@@ -5275,8 +5354,11 @@ gameFlowTests =
                         (drawView done).frame.screen
                 in
                 Expect.equal
-                    ( Just [ "TURNS 1", "PARTS 0", "FUEL 41/42", "O2 8/8" ] )
-                    (Maybe.map .lines screen)
+                    ( Just [], Just (Just 0), Just [ ( "Refuel", False ), ( "Undock", True ) ] )
+                    ( Maybe.map .lines screen
+                    , Maybe.map (Maybe.map .count << .wallet) (Maybe.andThen .layout screen)
+                    , Maybe.map (\s -> List.map (\b -> ( b.label, b.enabled )) s.buttons) screen
+                    )
         , test "the result screen shows GAME OVER and the run stats after a loss" <|
             \_ ->
                 let

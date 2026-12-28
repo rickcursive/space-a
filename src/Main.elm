@@ -92,10 +92,8 @@ type alias ButtonView =
 
 type alias UpgradeRowView =
     { id : String
-    , label : String
     , level : Int
     , maxLevel : Int
-    , effect : String
     , cost : Int
     , enabled : Bool
     }
@@ -124,16 +122,41 @@ type alias PlacedButton =
     , y : Int
     , w : Int
     , h : Int
+    , price : Maybe Int
+    }
+
+
+type alias PlacedWallet =
+    { x : Int
+    , y : Int
+    , count : Int
+    }
+
+
+type alias StationGauge =
+    { x : Int
+    , y : Int
+    , cells : Int
+    }
+
+
+type alias StationRow =
+    { id : String
+    , kind : String
+    , rect : Rect
+    , sprite : Maybe Rect
+    , gauge : Maybe StationGauge
+    , amount : Maybe PlacedText
+    , level : PlacedText
+    , pill : PlacedButton
     }
 
 
 type alias StationLayout =
     { box : Rect
     , title : PlacedText
-    , stats : List PlacedText
-    , rowLabels : List PlacedText
-    , rowLevels : List PlacedText
-    , rowEffects : List PlacedText
+    , wallet : Maybe PlacedWallet
+    , rows : List StationRow
     , buttons : List PlacedButton
     , separators : List Rect
     }
@@ -1324,22 +1347,6 @@ buyUpgrade track model =
         model
 
 
-upgradeTrackName : UpgradeTrack -> String
-upgradeTrackName track =
-    case track of
-        FuelTank ->
-            "Fuel tank"
-
-        OxygenTank ->
-            "Oxygen tank"
-
-        ActionSlots ->
-            "Action slots"
-
-        Scanner ->
-            "Scanner"
-
-
 upgradeTrackId : UpgradeTrack -> String
 upgradeTrackId track =
     case track of
@@ -1356,29 +1363,13 @@ upgradeTrackId track =
             "scanner"
 
 
-upgradeEffect : UpgradeTrack -> String
-upgradeEffect track =
-    case track of
-        FuelTank ->
-            "+" ++ String.fromInt fuelTankGain ++ " FUEL"
-
-        OxygenTank ->
-            "+" ++ String.fromInt oxygenTankGain ++ " O2"
-
-        ActionSlots ->
-            "+" ++ String.fromInt actionSlotGain ++ " ACTION"
-
-        Scanner ->
-            "+" ++ String.fromInt scannerGain ++ " RADIUS"
-
-
 upgradeTracks : List UpgradeTrack
 upgradeTracks =
     [ FuelTank, OxygenTank, ActionSlots, Scanner ]
 
 
-stationRows : Model -> List UpgradeRowView
-stationRows model =
+stationViews : Model -> List UpgradeRowView
+stationViews model =
     List.map
         (\track ->
             let
@@ -1392,15 +1383,8 @@ stationRows model =
                     level >= maxLevel
             in
             { id = "upgrade:" ++ upgradeTrackId track
-            , label = upgradeTrackName track
             , level = level
             , maxLevel = maxLevel
-            , effect =
-                if atMax then
-                    "MAX"
-
-                else
-                    upgradeEffect track
             , cost =
                 if atMax then
                     0
@@ -1428,13 +1412,15 @@ type alias StationMetrics =
     , rowGap : Int
     , bh : Int
     , minW : Int
-    , effect : Bool
-    , stats : Int
+    , cells : Int
+    , amount : Bool
+    , glyph : Bool
     , fcols : Int
+    , pillH : Int
     }
 
 
-chunkBy : Int -> List a -> List (List a)
+chunkBy : Int -> List a -> List ( List a )
 chunkBy n xs =
     if n <= 0 then
         [ xs ]
@@ -1448,74 +1434,99 @@ chunkBy n xs =
                 List.take n xs :: chunkBy n (List.drop n xs)
 
 
-buyLabel : UpgradeRowView -> String
-buyLabel row =
+levelText : UpgradeRowView -> String
+levelText row =
+    String.fromInt row.level ++ "/" ++ String.fromInt row.maxLevel
+
+
+pillText : UpgradeRowView -> String
+pillText row =
     if row.cost > 0 then
-        "BUY " ++ String.fromInt row.cost
+        String.fromInt row.cost
 
     else
         "MAX"
 
 
-stationLayout : Int -> Int -> Bool -> String -> List String -> List UpgradeRowView -> List ButtonView -> StationLayout
-stationLayout width height tall title statParts rows footer =
+pillWidth : StationMetrics -> UpgradeRowView -> Int
+pillWidth m row =
+    max m.minW
+        ((if m.glyph then
+            11 + 2
+
+          else
+            0
+         )
+            + textW (pillText row)
+            + 6
+        )
+
+
+rowKind : String -> String
+rowKind id =
+    if String.endsWith "fuel-tank" id then
+        "fuel"
+
+    else if String.endsWith "oxygen-tank" id then
+        "oxygen"
+
+    else if String.endsWith "scanner" id then
+        "scan"
+
+    else
+        "slots"
+
+
+slotCells : Int -> Int
+slotCells limit =
+    max 4 limit
+
+
+stationLayout : Int -> Int -> Bool -> String -> Int -> Int -> Int -> Int -> List UpgradeRowView -> List ButtonView -> StationLayout
+stationLayout width height tall title scrap fuel oxygen limit rows footer =
     let
         tiers =
             if tall then
-                [ StationMetrics 4 4 4 24 24 True 4 3
-                , StationMetrics 3 2 2 20 24 True 4 3
-                , StationMetrics 3 1 1 18 24 True 2 3
-                , StationMetrics 2 1 1 16 24 False 2 3
-                , StationMetrics 2 1 1 14 24 False 1 2
-                , StationMetrics 1 1 1 12 24 False 1 2
+                [ StationMetrics 4 4 4 24 24 10 True True 3 12
+                , StationMetrics 4 3 3 20 24 10 True True 3 12
+                , StationMetrics 3 2 2 18 24 10 True True 3 12
+                , StationMetrics 2 1 1 16 24 8 True True 3 12
+                , StationMetrics 2 1 1 14 24 6 False True 2 10
+                , StationMetrics 1 1 1 12 24 6 False False 2 10
                 ]
 
             else
-                [ StationMetrics 3 2 2 12 0 True 4 3
-                , StationMetrics 2 2 2 11 0 True 4 3
-                , StationMetrics 2 1 1 10 0 True 2 3
-                , StationMetrics 2 1 1 10 0 False 2 3
-                , StationMetrics 1 1 1 10 0 False 1 2
-                , StationMetrics 1 1 1 9 0 False 1 2
+                [ StationMetrics 2 2 2 12 0 10 True True 3 10
+                , StationMetrics 2 2 2 11 0 10 True True 3 10
+                , StationMetrics 2 1 1 10 0 8 True True 3 10
+                , StationMetrics 2 1 1 10 0 6 False True 2 10
+                , StationMetrics 1 1 1 10 0 6 False False 2 10
+                , StationMetrics 1 1 1 9 0 6 False False 2 10
                 ]
 
         build : StationMetrics -> StationLayout
         build m =
             let
-                statLines =
-                    List.map (String.join "  ") (chunkBy m.stats statParts)
-
-                statW =
-                    List.foldl (\l acc -> max acc (textW l)) 0 statLines
-
                 titleW =
                     textW title
 
-                btnW =
-                    List.foldl (\r acc -> max acc (textW (buyLabel r) + 6)) m.minW rows
+                walletW =
+                    11 + 3 + textW (String.fromInt scrap)
 
-                colGap =
-                    if m.effect then
-                        6
+                pillW =
+                    List.foldl (\r acc -> max acc (pillWidth m r)) m.minW rows
 
-                    else
-                        4
-
-                maxLabelW =
-                    List.foldl (\r acc -> max acc (textW r.label)) 0 rows
-
-                maxLevelW =
-                    List.foldl (\r acc -> max acc (textW (String.fromInt r.level ++ "/" ++ String.fromInt r.maxLevel))) 0 rows
-
-                maxEffectW =
-                    if m.effect then
-                        List.foldl (\r acc -> max acc (textW r.effect)) 0 rows
+                footerPriceW : ButtonView -> Int
+                footerPriceW b =
+                    if b.id == "refuel" then
+                        11 + 2 + textW (String.fromInt refuelCost)
 
                     else
                         0
 
-                rowInner =
-                    maxLabelW + colGap + maxLevelW + (if m.effect then colGap + maxEffectW else 0) + colGap + btnW
+                footerW : ButtonView -> Int
+                footerW b =
+                    max m.minW (textW b.label + 6 + footerPriceW b)
 
                 frows =
                     chunkBy m.fcols footer
@@ -1523,44 +1534,73 @@ stationLayout width height tall title statParts rows footer =
                 footRowW : List ButtonView -> Int
                 footRowW fr =
                     List.indexedMap
-                        (\i b -> max m.minW (textW b.label + 6) + (if i == 0 then 0 else m.gap))
+                        (\i b -> footerW b + (if i == 0 then 0 else m.gap))
                         fr
                         |> List.sum
 
                 footW =
                     List.foldl (\fr acc -> max acc (footRowW fr)) 0 frows
 
+                rowInner r =
+                    let
+                        kind =
+                            rowKind r.id
+
+                        gaugeW =
+                            if kind == "slots" then
+                                slotCells limit * 14 - 2
+
+                            else if kind == "scan" then
+                                0
+
+                            else
+                                m.cells * 5 - 1
+
+                        leadW =
+                            16 + 4
+
+                        amountW =
+                            if m.amount && kind /= "slots" && kind /= "scan" then
+                                textW (String.fromInt (if kind == "fuel" then fuel else oxygen)) + 4
+
+                            else
+                                0
+                    in
+                    leadW + gaugeW + 4 + amountW + textW (levelText r) + 6 + pillW
+
+                maxRowW =
+                    List.foldl (\r acc -> max acc (rowInner r)) 0 rows
+
                 innerW =
-                    max titleW (max statW (max rowInner footW))
+                    max (titleW + walletW + 6) (max maxRowW footW)
 
-                rowCount =
-                    List.length rows
-
-                fCount =
-                    List.length frows
-
-                rowsH =
-                    if rowCount > 0 then
-                        rowCount * (m.bh + m.rowGap) - m.rowGap
-
-                    else
-                        0
-
-                footH =
-                    if fCount > 0 then
-                        fCount * (m.bh + m.rowGap) - m.rowGap
-
-                    else
-                        0
-
-                contentH =
-                    7 + 6 + List.length statLines * 9 + (if rowCount > 0 then m.gap + rowsH else 0) + (if fCount > 0 then m.gap + footH else 0)
+                border =
+                    1
 
                 boxW =
-                    innerW + m.pad * 2
+                    border * 2 + innerW + m.pad * 2
+
+                rowsH =
+                    List.length rows * (m.bh + m.rowGap) - m.rowGap
+
+                footH =
+                    if List.length frows > 0 then
+                        List.length frows * (m.bh + m.rowGap) - m.rowGap
+
+                    else
+                        0
+
+                headerH =
+                    m.pad + 7 + m.pad
+
+                bodyH =
+                    m.pad + rowsH + m.pad
+
+                footerH =
+                    m.pad + footH + m.pad
 
                 boxH =
-                    contentH + m.pad * 2
+                    border * 2 + headerH + 1 + bodyH + 1 + footerH
 
                 bx =
                     max 0 ((width - boxW) // 2)
@@ -1568,62 +1608,142 @@ stationLayout width height tall title statParts rows footer =
                 by =
                     max 0 ((height - boxH) // 2)
 
-                contentTop =
-                    by + m.pad + 7 + 6
+                contentX =
+                    bx + border + m.pad
 
-                statBottom =
-                    contentTop + List.length statLines * 9
+                titleY =
+                    by + border + m.pad
+
+                headerBottom =
+                    by + border + headerH
 
                 rowsTop =
-                    statBottom
-                        + (if rowCount > 0 then
-                            m.gap
-
-                           else
-                            0
-                          )
+                    headerBottom + 1 + m.pad
 
                 rowsBottom =
-                    if rowCount > 0 then
-                        rowsTop + rowCount * (m.bh + m.rowGap) - m.rowGap
+                    rowsTop + rowsH
 
-                    else
-                        statBottom
+                bodyBottom =
+                    rowsBottom + m.pad
 
                 footerStart =
-                    rowsBottom
-                        + (if fCount > 0 then
-                            m.gap
+                    bodyBottom + 1 + m.pad
 
-                           else
-                            0
-                          )
+                pillX =
+                    contentX + innerW - pillW
 
-                rowY i =
-                    rowsTop + i * (m.bh + m.rowGap)
+                makeRow : Int -> UpgradeRowView -> StationRow
+                makeRow i r =
+                    let
+                        kind =
+                            rowKind r.id
 
-                rowTextY i =
-                    rowY i + (m.bh - 7) // 2
+                        rowY =
+                            rowsTop + i * (m.bh + m.rowGap)
 
-                btnX =
-                    bx + m.pad + innerW - btnW
+                        textY =
+                            rowY + (m.bh - 7) // 2
 
-                rowBuyButtons =
-                    List.indexedMap
-                        (\i r ->
+                        spriteX =
+                            contentX
+
+                        spriteY =
+                            rowY + (m.bh - 16) // 2
+
+                        gaugeX =
+                            spriteX + 20
+
+                        gaugeH =
+                            if kind == "slots" then
+                                10
+
+                            else
+                                6
+
+                        gaugeY =
+                            rowY + (m.bh - gaugeH) // 2
+
+                        gauge =
+                            if kind == "scan" then
+                                Nothing
+
+                            else if kind == "slots" then
+                                Just { x = gaugeX, y = gaugeY, cells = slotCells limit }
+
+                            else
+                                Just { x = gaugeX, y = gaugeY, cells = m.cells }
+
+                        gaugeW =
+                            if kind == "slots" then
+                                slotCells limit * 14 - 2
+
+                            else if kind == "scan" then
+                                0
+
+                            else
+                                m.cells * 5 - 1
+
+                        amountStr =
+                            if kind == "fuel" then
+                                String.fromInt fuel
+
+                            else
+                                String.fromInt oxygen
+
+                        amount =
+                            if m.amount && kind /= "slots" && kind /= "scan" then
+                                Just { x = gaugeX + gaugeW + 4, y = textY, text = amountStr }
+
+                            else
+                                Nothing
+
+                        levelX =
+                            pillX - 6 - textW (levelText r)
+
+                        pillY =
+                            rowY + (m.bh - m.pillH) // 2
+
+                        pill =
                             { id = r.id
-                            , label = buyLabel r
+                            , label = pillText r
                             , enabled = r.enabled
-                            , x = btnX
-                            , y = rowY i
-                            , w = btnW
-                            , h = m.bh
+                            , x = pillX
+                            , y = pillY
+                            , w = pillW
+                            , h = m.pillH
+                            , price = if r.cost > 0 then Just r.cost else Nothing
+                            }
+                    in
+                    { id = r.id
+                    , kind = kind
+                    , rect = { x = contentX, y = rowY, w = innerW, h = m.bh }
+                    , sprite = Just { x = spriteX, y = spriteY, w = 16, h = 16 }
+                    , gauge = gauge
+                    , amount = amount
+                    , level = { x = levelX, y = textY, text = levelText r }
+                    , pill = pill
+                    }
+
+                stationRowsBuilt =
+                    List.indexedMap makeRow rows
+
+                buyButtons =
+                    List.map
+                        (\row ->
+                            { id = row.id
+                            , label = row.pill.label
+                            , enabled = row.pill.enabled
+                            , x = row.rect.x
+                            , y = row.rect.y
+                            , w = row.rect.w
+                            , h = row.rect.h
+                            , price = row.pill.price
                             }
                         )
-                        rows
+                        stationRowsBuilt
 
                 footX0 =
-                    bx + m.pad + (innerW - footW) // 2
+                    contentX + (innerW - footW) // 2
 
                 footerButtons =
                     List.concatMap
@@ -1639,73 +1759,34 @@ stationLayout width height tall title statParts rows footer =
                                     , enabled = b.enabled
                                     , x = footX0 + offset
                                     , y = footerStart + ri * (m.bh + m.rowGap)
-                                    , w = max m.minW (textW b.label + 6)
+                                    , w = footerW b
                                     , h = m.bh
+                                    , price = if b.id == "refuel" then Just refuelCost else Nothing
                                     }
                                 )
                                 fr
                         )
                         (List.indexedMap Tuple.pair frows)
 
-                labels =
-                    List.indexedMap
-                        (\i r -> { x = bx + m.pad, y = rowTextY i, text = r.label })
-                        rows
-
-                levels =
-                    List.indexedMap
-                        (\i r ->
-                            { x = bx + m.pad + maxLabelW + colGap
-                            , y = rowTextY i
-                            , text = String.fromInt r.level ++ "/" ++ String.fromInt r.maxLevel
-                            }
-                        )
-                        rows
-
-                effects =
-                    List.indexedMap
-                        (\i r ->
-                            { x = bx + m.pad + maxLabelW + colGap + maxLevelW + colGap
-                            , y = rowTextY i
-                            , text =
-                                if m.effect then
-                                    r.effect
-
-                                else
-                                    ""
-                            }
-                        )
-                        rows
-
                 separators =
                     List.filterMap identity
-                        [ if rowCount > 0 && m.gap >= 2 then
-                            Just { x = bx + m.pad, y = statBottom + m.gap // 2, w = innerW, h = 1 }
+                        [ if m.gap >= 2 then
+                            Just { x = contentX, y = headerBottom, w = innerW, h = 1 }
 
                           else
                             Nothing
-                        , if fCount > 0 && m.gap >= 2 then
-                            Just { x = bx + m.pad, y = rowsBottom + m.gap // 2, w = innerW, h = 1 }
+                        , if m.gap >= 2 then
+                            Just { x = contentX, y = bodyBottom, w = innerW, h = 1 }
 
                           else
                             Nothing
                         ]
             in
             { box = { x = bx, y = by, w = boxW, h = boxH }
-            , title = { x = bx + m.pad + (innerW - titleW) // 2, y = by + m.pad, text = title }
-            , stats =
-                List.indexedMap
-                    (\i l ->
-                        { x = bx + m.pad + (innerW - statW) // 2
-                        , y = contentTop + i * 9
-                        , text = l
-                        }
-                    )
-                    statLines
-            , rowLabels = labels
-            , rowLevels = levels
-            , rowEffects = effects
-            , buttons = rowBuyButtons ++ footerButtons
+            , title = { x = contentX + (innerW - titleW) // 2, y = titleY, text = title }
+            , wallet = Just { x = contentX + innerW - walletW, y = titleY, count = scrap }
+            , rows = stationRowsBuilt
+            , buttons = buyButtons ++ footerButtons
             , separators = separators
             }
 
@@ -1735,7 +1816,7 @@ stationLayout width height tall title statParts rows footer =
         Nothing ->
             let
                 m =
-                    List.reverse tiers |> List.head |> Maybe.withDefault (StationMetrics 1 1 1 9 0 False 1 2)
+                    List.reverse tiers |> List.head |> Maybe.withDefault (StationMetrics 1 1 1 9 0 6 False False 2 10)
 
                 l =
                     build m
@@ -6145,7 +6226,7 @@ mapView model cols rows =
     , shipHeading = headingName model.heading
     , titleX = x + pad + (innerW - titleW) // 2
     , titleY = y + pad
-    , close = { id = "close", label = closeLabel, enabled = True, x = closeX, y = closeY, w = closeW, h = closeH }
+    , close = { id = "close", label = closeLabel, enabled = True, x = closeX, y = closeY, w = closeW, h = closeH, price = Nothing }
     }
 
 
@@ -6770,20 +6851,13 @@ drawView model =
 
                     ScreenStation ->
                         let
-                            statParts =
-                                [ "TURNS " ++ String.fromInt model.turn
-                                , "PARTS " ++ String.fromInt model.parts
-                                , "FUEL " ++ String.fromInt model.fuel ++ "/" ++ String.fromInt (tankFuel model)
-                                , "O2 " ++ String.fromInt model.oxygen ++ "/" ++ String.fromInt (tankOxygen model)
-                                ]
+                            upgradeRows =
+                                stationViews model
 
                             footer =
                                 [ { id = "refuel", label = "Refuel", enabled = canRefuel model }
                                 , { id = "undock", label = "Undock", enabled = True }
                                 ]
-
-                            upgradeRows =
-                                stationRows model
 
                             layout =
                                 stationLayout
@@ -6791,7 +6865,10 @@ drawView model =
                                     (rows * tileSize + hudHeight model.viewport)
                                     (hudHeight model.viewport >= 64)
                                     "STATION"
-                                    statParts
+                                    model.parts
+                                    model.fuel
+                                    model.oxygen
+                                    (actionLimit model)
                                     upgradeRows
                                     footer
                         in
@@ -6799,7 +6876,7 @@ drawView model =
                             { kind = "station"
                             , resource = ""
                             , title = "STATION"
-                            , lines = statParts
+                            , lines = []
                             , turns = model.turn
                             , buttons = footer
                             , rows = upgradeRows

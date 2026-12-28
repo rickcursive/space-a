@@ -56,11 +56,11 @@ The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD b
 - **THEN** the camera tile does not change and the world tiles stay put while the ship moves across them
 
 ### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the salvage parts held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden.
+A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the scrap held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden.
 
 #### Scenario: HUD shows current game state
-- **WHEN** the game state changes (resource change, salvage part gained or spent, queued action, turn resolved, status change, upgrade bought)
-- **THEN** the HUD reflects the new fuel, oxygen, their maxima, salvage parts, turn, status, queue and remaining slots
+- **WHEN** the game state changes (resource change, scrap gained or spent, queued action, turn resolved, status change, upgrade bought)
+- **THEN** the HUD reflects the new fuel, oxygen, their maxima, scrap, turn, status, queue and remaining slots
 
 #### Scenario: HUD shows the ability bar and round red Submit button
 - **WHEN** the playing HUD is drawn
@@ -80,7 +80,7 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: Dialogue replaces the HUD controls
 - **WHEN** the starting dialogue is active
-- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, salvage parts, turn, queue, ability bar and Submit button
+- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, scrap, turn, queue, ability bar and Submit button
 
 #### Scenario: Dialogue text fits the bar
 - **WHEN** the dialogue is drawn in the wide or the narrow HUD bar
@@ -88,7 +88,7 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: HUD controls return after the dialogue
 - **WHEN** the starting dialogue ends
-- **THEN** the HUD bar draws the normal fuel, oxygen, salvage parts, turn, queue, ability slots, Undo and Submit controls again
+- **THEN** the HUD bar draws the normal fuel, oxygen, scrap, turn, queue, ability slots, Undo and Submit controls again
 
 ### Requirement: Cockpit controls act on the game state
 Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (arm or disarm an ability, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. The Scan slot SHALL be disabled while the queue is full or the game is not playing. A HUD control that changes the queue SHALL enable interactive mode.
@@ -168,7 +168,7 @@ The title screen, the how-to-play panel, the end-of-run result screen, the stati
 
 #### Scenario: Station screen drawn over the frozen world
 - **WHEN** the station screen is shown
-- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, stat strip, upgrade rows and `REFUEL` and `UNDOCK` buttons is drawn on the canvas above it
+- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, header scrap wallet, fuel and oxygen rows, action slots row, scanner row, and `REFUEL` and `UNDOCK` buttons is drawn on the canvas above it
 
 #### Scenario: Escape menu drawn over the frozen world
 - **WHEN** the escape menu is open
@@ -206,15 +206,15 @@ When the title screen, help panel, result screen, station screen or escape menu 
 - **THEN** that button's action is sent to the game and no tile, HUD or map input is generated
 
 ### Requirement: Station menu fits any window without scrolling
-The station screen SHALL lay out its full content (stat strip, upgrade rows and footer buttons) inside the logical buffer at every window size without scrolling or clipping. When the preferred layout is taller than the buffer, the layout SHALL progressively reduce spacing, button height and detail (such as collapsing the next-effect text into the row label and wrapping the footer onto two rows), so every control remains inside the panel and hit-testable.
+The station screen SHALL lay out its full content (header wallet, fuel and oxygen rows, action slots row, scanner row and footer buttons) inside the logical buffer at every window size without scrolling or clipping. When the preferred layout is taller or wider than the buffer, the layout SHALL progressively reduce spacing, gauge cells and button height, and wrap the footer onto two rows, so every control remains inside the panel and hit-testable.
 
 #### Scenario: Station panel fits a short window
 - **WHEN** the station screen is drawn in a small or short window where the preferred layout would exceed the logical height
-- **THEN** the whole panel, including all four upgrade rows and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
+- **THEN** the whole panel, including the fuel and oxygen rows, the action slots row, the scanner row and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
 
 #### Scenario: Station controls stay tappable after fitting
 - **WHEN** the station screen is fitted to a narrow or short window
-- **THEN** each upgrade buy button and footer button keeps a tappable height and its drawn rectangle matches its hit-test area
+- **THEN** each upgrade row's buy area and the footer buttons keep a tappable height and their drawn rectangle matches its hit-test area
 
 #### Scenario: Station screen has no scrollbar or scroll input
 - **WHEN** the station screen is shown at any window size

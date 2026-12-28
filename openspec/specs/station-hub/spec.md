@@ -2,16 +2,16 @@
 
 ## Purpose
 
-Defines the space station as the ship's home base: docking and the station menu, free oxygen refill, fuel refill paid in salvage parts, undocking, and salvage parts as the station currency.
+Defines the space station as the ship's home base: docking and the station menu, free oxygen refill, fuel refill paid in scrap, undocking, and scrap as the station currency.
 
 ## Requirements
 
 ### Requirement: Station screen on docking
-When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a compact stat strip (turns, salvage parts, fuel and oxygen against their current maxima), four upgrade rows, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy buttons. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
+When a turn's execution moves the ship from a non-station tile onto any tile of the station footprint and the run is not lost, the game SHALL stop the queue at that move, run one tick and show the station screen over the frozen world with the title `STATION`, a header wallet showing the scrap held, the fuel, oxygen, action slots and scanner upgrade views, and the buttons `REFUEL` and `UNDOCK`. Game input SHALL be ignored while it is shown except for those buttons and the upgrade buy controls. This docking rule SHALL hold for both the instantaneous turn resolution and the frame-driven turn execution the game plays. A move between two station tiles while undocked SHALL NOT dock: the queue keeps executing, no station screen opens, and the turn ends in normal play.
 
 #### Scenario: Docking opens the station screen
 - **WHEN** a turn's tick phase completes after the ship entered the station footprint from a non-station tile
-- **THEN** the station screen is shown with the title `STATION`, the stat strip, the fuel tank, oxygen tank, action slots and scanner upgrade rows, and the `REFUEL` and `UNDOCK` buttons
+- **THEN** the station screen is shown with the title `STATION`, the header scrap wallet, the fuel, oxygen, action slots and scanner upgrade views, and the `REFUEL` and `UNDOCK` buttons
 
 #### Scenario: Each station tile triggers docking
 - **WHEN** the ship moves from a non-station tile onto any of the four station footprint tiles
@@ -60,32 +60,36 @@ On every docking, before the station screen is shown, oxygen SHALL be restored t
 - **WHEN** the tick on the docking turn brings fuel or oxygen to zero
 - **THEN** the run is not lost and the station screen is shown
 
-### Requirement: Refuel costs salvage parts
-`REFUEL` SHALL restore fuel to the ship's current maximum fuel (the upgraded cap if fuel tank levels are owned) and deduct 3 salvage parts. The option SHALL be disabled when fuel is already at the current maximum or the player holds fewer than 3 salvage parts, and a disabled `REFUEL` SHALL NOT change the run state.
+### Requirement: Refuel costs scrap
+`REFUEL` SHALL restore fuel to the ship's current maximum fuel (the upgraded cap if fuel tank levels are owned) and deduct 3 scrap. The option SHALL be disabled when fuel is already at the current maximum or the player holds fewer than 3 scrap, and a disabled `REFUEL` SHALL NOT change the run state. The station screen SHALL show the 3-scrap price on the `REFUEL` option.
 
 #### Scenario: Refuel buys a full tank
-- **WHEN** the player activates `REFUEL` with at least 3 salvage parts and fuel below the current maximum
-- **THEN** fuel becomes the current maximum fuel and salvage parts decrease by 3
+- **WHEN** the player activates `REFUEL` with at least 3 scrap and fuel below the current maximum
+- **THEN** fuel becomes the current maximum fuel and scrap decreases by 3
 
 #### Scenario: Refuel fills an upgraded tank
 - **WHEN** the player owns fuel tank levels and activates `REFUEL`
-- **THEN** fuel becomes the upgraded maximum fuel and salvage parts decrease by 3
+- **THEN** fuel becomes the upgraded maximum fuel and scrap decreases by 3
 
 #### Scenario: Refuel is disabled when fuel is full
 - **WHEN** fuel is already at the current maximum and the station screen is shown
 - **THEN** the `REFUEL` option is disabled
 
-#### Scenario: Refuel is disabled without enough parts
-- **WHEN** the player holds fewer than 3 salvage parts and the station screen is shown
+#### Scenario: Refuel is disabled without enough scrap
+- **WHEN** the player holds fewer than 3 scrap and the station screen is shown
 - **THEN** the `REFUEL` option is disabled
 
 #### Scenario: Disabled refuel does nothing
 - **WHEN** the player activates a disabled `REFUEL`
-- **THEN** fuel, oxygen and salvage parts are unchanged
+- **THEN** fuel, oxygen and scrap are unchanged
 
 #### Scenario: Refuel leaves the rest of the run untouched
 - **WHEN** the player activates `REFUEL`
 - **THEN** oxygen, the turn counter and the ship position are unchanged
+
+#### Scenario: Refuel shows its scrap price
+- **WHEN** the station screen is shown
+- **THEN** the `REFUEL` option shows the scrap glyph with its price `3`
 
 ### Requirement: Undock returns to play
 `UNDOCK` SHALL close the station screen and return to the playing screen with the ship on the station tile it docked on. On subsequent turns the ship SHALL be free to move off the station footprint, and undocking SHALL NOT refill any resource. On the first undock of a run the station additionally glides away to a new destination, leaving the ship where it docked.
@@ -100,7 +104,7 @@ On every docking, before the station screen is shown, oxygen SHALL be restored t
 
 #### Scenario: Undocking does not refill
 - **WHEN** the player activates `UNDOCK`
-- **THEN** fuel, oxygen and salvage parts keep the values they had when the station screen was shown
+- **THEN** fuel, oxygen and scrap keep the values they had when the station screen was shown
 
 #### Scenario: Ship stays behind when the station glides
 - **WHEN** the first undock glides the station to its new destination
@@ -201,32 +205,64 @@ When the station starts its glide, its previous 2x2 footprint SHALL become empty
 - **WHEN** the station glides a second or later time
 - **THEN** the footprint it leaves becomes empty space and the earlier cleared footprints stay empty space
 
-### Requirement: Station upgrade rows
-The station screen SHALL show one row per upgrade track with the track name, its current level against its maximum, the effect of the next level, and a buy button showing the next level's price. Every track's level SHALL be shown 0-based. A row's buy button SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in salvage parts.
+### Requirement: Fuel and oxygen station views
+The fuel and oxygen upgrade views SHALL reuse the cockpit's resource sprite and gauge: each SHALL show the sprite, a gauge filled to the current amount against the maximum, the current amount and the track level against its maximum.
 
-#### Scenario: Upgrade row shows level and price
-- **WHEN** the station screen is shown with the fuel tank at level 1 and 10 salvage parts
-- **THEN** the fuel tank row shows level `1/5`, the next effect `+4 FUEL`, and an enabled buy button priced at 6 parts
+#### Scenario: Fuel view shows gauge, amount and level
+- **WHEN** the station screen is shown with the fuel tank at level 1, 20 of 46 fuel and 10 scrap
+- **THEN** the fuel view shows the fuel sprite, a gauge filled to 20 of 46, the amount `20`, the level `1/5` and an enabled price pill showing 6 scrap
 
-#### Scenario: Scanner row shows its own level and price
-- **WHEN** the station screen is shown with the scanner at its starting level and 6 salvage parts
-- **THEN** the scanner row shows level `0/4`, the next effect for one more radius, and an enabled buy button priced at 5 parts
+#### Scenario: Oxygen view shows gauge, amount and level
+- **WHEN** the station screen is shown with 4 of 8 oxygen and the oxygen tank at level 0
+- **THEN** the oxygen view shows the oxygen sprite, a gauge filled to 4 of 8, the amount `4`, the level `0/5` and an enabled price pill showing 3 scrap
 
-#### Scenario: Upgrade row disables when unaffordable
-- **WHEN** the station screen is shown with 2 salvage parts
-- **THEN** every upgrade row's buy button is disabled at its next price
+#### Scenario: Fuel view shows maximum level
+- **WHEN** the fuel tank owns all 5 levels and the station screen is shown
+- **THEN** the fuel view shows `5/5` and its price pill is disabled and shows `MAX`
 
-#### Scenario: Upgrade row shows maximum level
+### Requirement: Action slots station view
+The action slots upgrade view SHALL reuse the cockpit queue row: the `Q` label, the queue slot cells whose count follows the action limit, the level against the maximum and a scrap price pill.
+
+#### Scenario: Action slots view shows the queue cells and level
+- **WHEN** the station screen is shown with the action slots at level 0 and 6 scrap
+- **THEN** the action slots view shows the `Q` label, four queue slot cells, the level `0/2` and an enabled price pill showing 3 scrap
+
+#### Scenario: Action slots view shows maximum level
 - **WHEN** the action slots track has both levels and the station screen is shown
-- **THEN** the action slots row shows `2/2` and its buy button is disabled
+- **THEN** the action slots view shows the six slot cells, `2/2`, and its price pill is disabled and shows `MAX`
+
+### Requirement: Ability upgrade station view
+The scanner upgrade view SHALL be a row like the tank and action slots views, drawn with the scan ring icon used by the ability bar, its level against the maximum and a scrap price pill. Any future ability upgrade (ping, mining laser) SHALL join the body as an additional row without changing the fuel, oxygen and action slots views.
+
+#### Scenario: Scanner row shows its level and price
+- **WHEN** the station screen is shown with the scanner at its starting level and 6 scrap
+- **THEN** the scanner row shows the scan ring icon, the level `0/4` and an enabled price pill showing 5 scrap
 
 #### Scenario: Scanner row shows maximum level
 - **WHEN** the scanner is at level 4 and the station screen is shown
-- **THEN** the scanner row shows `4/4` and its buy button is disabled
+- **THEN** the scanner row shows `4/4` and its price pill is disabled and shows `MAX`
 
-#### Scenario: Buying from the station screen updates the row
-- **WHEN** the player activates an enabled upgrade buy button
-- **THEN** the track level rises by one, salvage parts decrease by the price, and the row shows the new level and next price
+### Requirement: Upgrade buy controls
+Every station upgrade view SHALL show the next level's price as a scrap glyph with the number, and its buy control SHALL be disabled when the track is at its maximum level or the player holds fewer than that price in scrap. Buying SHALL raise the level by one, deduct the price from scrap and update the view.
+
+#### Scenario: Upgrade view disables when unaffordable
+- **WHEN** the station screen is shown with 2 scrap
+- **THEN** every upgrade view's price pill is disabled at its next price
+
+#### Scenario: Buying from the station screen updates the view
+- **WHEN** the player activates an enabled upgrade buy control
+- **THEN** the track level rises by one, scrap decreases by the price, and the view shows the new level and next price
+
+### Requirement: Station header and currency
+On the station screen the currency SHALL be named scrap and shown with the scrap sprite: the panel header SHALL show a scrap wallet (sprite and count) and the old text stat strip (turns, parts, fuel and oxygen maxima) SHALL NOT be drawn.
+
+#### Scenario: Station screen names the currency scrap
+- **WHEN** the station screen is shown with 12 scrap
+- **THEN** the header wallet shows the scrap sprite with the count `12`, and the screen uses the word scrap, never parts or salvage
+
+#### Scenario: Station screen has no stat strip
+- **WHEN** the station screen is shown
+- **THEN** the panel title is `STATION` and no text stat strip (turns, parts, fuel and oxygen maxima) is drawn
 
 ### Requirement: Scrap from mining
 Every run SHALL start with zero scrap. A laser hit on a mineable debris tile SHALL add exactly one scrap with a 50% chance (the static tutorial debris at `(1,1)` always adds one). Scrap SHALL only be spent at the station on refuel and upgrades. Moving onto any passable tile SHALL NOT change scrap, fuel or oxygen. The cockpit SHALL label the counter `SCR` and the tutorial highlights it with the scrap cue.
