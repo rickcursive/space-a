@@ -1687,14 +1687,16 @@
       h: queueH,
     };
 
-    // Cockpit tabs: two icon-only tabs attached to the HUD top edge,
-    // left-aligned with the HUD content block. The active tab merges into the
-    // bar (no bottom border); the inactive one sits 1 px lower.
+    // Cockpit tabs: two icon-only tabs attached to the HUD top edge, centred
+    // on the canvas so they never shift with the HUD content width. The active
+    // tab merges into the bar (no bottom border); the inactive one sits 1 px
+    // lower.
     var tabsShown = !!ck.tabs;
     var tabW = tall ? 22 : 18;
     var tabH = tall ? 16 : 14;
     var tabGap = 1;
     var tabY = barY - tabH + 1;
+    var tabX = Math.floor((w.width - (tabW * 2 + tabGap)) / 2);
     var tabButtons = [];
     if (tabsShown) {
       var shipTab = {
@@ -1703,7 +1705,7 @@
         label: "tab:ship",
         active: !buildMode,
         enabled: true,
-        x: left,
+        x: tabX,
         y: tabY,
         w: tabW,
         h: tabH,
@@ -1714,7 +1716,7 @@
         label: "tab:build",
         active: buildMode,
         enabled: !!ck.buildTabEnabled,
-        x: left + tabW + tabGap,
+        x: tabX + tabW + tabGap,
         y: tabY,
         w: tabW,
         h: tabH,

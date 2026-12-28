@@ -24,7 +24,7 @@ See `proposal.md` - Why and `specs/` for the behavior contract. Relevant current
 
 ### Tabs are part of `hudLayout`, drawn above `barY`
 
-`hudLayout` adds a tab strip of two buttons `{ kind: "tab", label: "tab:ship" | "tab:build", enabled, active, x, y, w, h }`. Their rectangles straddle the HUD top border: height `h` with `y = barY - overhang`, where `overhang` is about 4 logical px (taller in the narrow layout). The strip starts at `layout.left`, the HUD content block's left edge. `barY` stays the bar's top; the tab's lower part sits on the bar and its upper part overhangs the world.
+`hudLayout` adds a tab strip of two buttons `{ kind: "tab", label: "tab:ship" | "tab:build", enabled, active, x, y, w, h }`. Their rectangles straddle the HUD top border: height `h` with `y = barY - overhang`, where `overhang` is about 4 logical px (taller in the narrow layout). The strip is centred on the canvas (`Math.floor((width - stripW) / 2)`) so it never shifts when the HUD content changes width. `barY` stays the bar's top; the tab's lower part sits on the bar and its upper part overhangs the world.
 
 Drawing: active tab uses `hudColors.bg` fill and `hudColors.accent` top/side border with no bottom border so it merges into the bar; inactive tab uses `hudColors.panelBg`, `hudColors.gaugeBorder` border, a dimmed icon and a 1 px lower baseline. Icons: the red rocket reuses the existing minimap/map rocket mask with `shipColors`; the wrench is a new 9x9 monochrome mask in the same pixel vocabulary as `scanIcon`/`laserIcon`, drawn in `hudColors.text` (active) or `hudColors.muted` (inactive/dimmed).
 

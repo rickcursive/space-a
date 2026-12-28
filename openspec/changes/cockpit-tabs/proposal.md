@@ -6,7 +6,7 @@ Build mode is currently a mode switch drawn as an ordinary action button (`BUILD
 
 ## What Changes
 
-- The cockpit HUD becomes a tabbed container. Two icon-only tabs (a red spaceship and a wrench) sit on the HUD's top edge, left-aligned with the HUD content block, straddling the border between the world and the HUD bar. The active tab attaches to the bar; the inactive tab is dimmed and sits slightly lower.
+- The cockpit HUD becomes a tabbed container. Two icon-only tabs (a red spaceship and a wrench) sit on the HUD's top edge, centred on the canvas, straddling the border between the world and the HUD bar. The active tab attaches to the bar; the inactive tab is dimmed and sits slightly lower.
 - The **spaceship tab** shows the ship view (ability slots, queue, Undo); the **wrench tab** shows the build view (part catalogue, placed counter). The shared top row (fuel, oxygen, scrap, turn) and the Submit button stay in both views, and Submit keeps ending the turn while staying in the current view.
 - **BREAKING (UI)**: the `BUILD` button, the `EXIT` button and the `B` keyboard shortcut are removed. The wrench tab enters build mode when `canBuild` holds and is dimmed and inert otherwise; the spaceship tab is the only way back to the ship view. The how-to-play panel text no longer mentions `B` and explains the tabs instead.
 - During the tutorial the tab strip appears only when the cockpit is fully revealed, and the wrench tab stays dimmed and inert until the tutorial ends.

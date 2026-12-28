@@ -19,7 +19,11 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: HUD shows the cockpit tabs
 - **WHEN** the playing cockpit HUD is drawn
-- **THEN** two icon-only tabs sit on the HUD's top edge, left-aligned with the HUD content block, straddling the border between the world and the HUD bar: the spaceship tab with a red rocket icon and the wrench tab with a wrench icon, no text labels
+- **THEN** two icon-only tabs sit on the HUD's top edge, centred on the canvas, straddling the border between the world and the HUD bar: the spaceship tab with a red rocket icon and the wrench tab with a wrench icon, no text labels
+
+#### Scenario: Tabs stay centred regardless of HUD content
+- **WHEN** the cockpit HUD content changes width (resource counts grow, the queue grows, the build catalogue replaces the ability slots)
+- **THEN** the tab strip stays centred on the canvas and does not move
 
 #### Scenario: Active tab attaches to the bar and the inactive tab is dimmed
 - **WHEN** the cockpit HUD is drawn in the ship view
