@@ -56,7 +56,7 @@ The world grid SHALL be laid out in the canvas area above the HUD bar; the HUD b
 - **THEN** the camera tile does not change and the world tiles stay put while the ship moves across them
 
 ### Requirement: Bottom cockpit HUD
-A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the scrap held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, a `BUILD` control and a prominent red Submit button. The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden. While build mode is active the ability slot row SHALL be replaced by the builder HUD's part catalogue row and controls as defined by the freighter-build capability.
+A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the ship's fuel and oxygen, the scrap held, the turn counter, the game status, the queued actions with remaining slots and an Undo button, the four numbered ability slots of the ability bar, a prominent red Submit button, and two icon-only cockpit tabs on its top edge: a spaceship tab (ship view) and a wrench tab (build view). The N/E/S/W/Scan buttons SHALL NOT be drawn. Text SHALL use a pixel bitmap font. The queue slots, remaining slot count and reachable budget SHALL follow the ship's current action limit (base 4 plus any action slots upgrade). In the narrow-window layout the HUD controls SHALL be larger (24 logical px tall) as touch targets. While the starting dialogue is active, the HUD bar SHALL instead draw the dialogue box with the normal HUD controls hidden. While the build view is active the ability slot row SHALL be replaced by the builder HUD's part catalogue row and controls as defined by the freighter-build capability.
 
 #### Scenario: HUD shows current game state
 - **WHEN** the game state changes (resource change, scrap gained or spent, queued action, turn resolved, status change, upgrade bought)
@@ -68,7 +68,23 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: HUD shows the BUILD control
 - **WHEN** the playing cockpit HUD is drawn
-- **THEN** a `BUILD` control is drawn in the HUD, enabled when the queue is empty, nothing is executing, the dialogue is finished and the tutorial is not running, and drawn disabled otherwise
+- **THEN** the build view is offered as a wrench tab on the HUD's top edge, enabled when the queue is empty, nothing is executing, the dialogue is finished and the tutorial is not running, and drawn dimmed otherwise
+
+#### Scenario: HUD shows the cockpit tabs
+- **WHEN** the playing cockpit HUD is drawn
+- **THEN** two icon-only tabs sit on the HUD's top edge, centred on the canvas, straddling the border between the world and the HUD bar: the spaceship tab with a red rocket icon and the wrench tab with a wrench icon, no text labels
+
+#### Scenario: Tabs stay centred regardless of HUD content
+- **WHEN** the cockpit HUD content changes width (resource counts grow, the queue grows, the build catalogue replaces the ability slots)
+- **THEN** the tab strip stays centred on the canvas and does not move
+
+#### Scenario: Active tab attaches to the bar and the inactive tab is dimmed
+- **WHEN** the cockpit HUD is drawn in the ship view
+- **THEN** the spaceship tab shares the HUD bar background and accent border and reads as attached to the bar, while the wrench tab is drawn dimmed, outlined and one pixel lower
+
+#### Scenario: Build tab is dimmed when build is unavailable
+- **WHEN** the queue holds at least one action, a turn is executing, the tutorial is running or the starting dialogue is active
+- **THEN** the wrench tab is drawn dimmed and activating it does not change the cockpit view
 
 #### Scenario: HUD shows upgraded queue slots
 - **WHEN** the ship's action limit is 5 or 6 because of action slots upgrades
@@ -84,7 +100,7 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: Dialogue replaces the HUD controls
 - **WHEN** the starting dialogue is active
-- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, scrap, turn, queue, ability bar and Submit button
+- **THEN** the HUD bar draws the dialogue text box in place of the fuel, oxygen, scrap, turn, queue, ability bar, Submit button and cockpit tabs
 
 #### Scenario: Dialogue text fits the bar
 - **WHEN** the dialogue is drawn in the wide or the narrow HUD bar
@@ -92,7 +108,7 @@ A retro pixel-art HUD bar SHALL be drawn at the bottom of the canvas showing the
 
 #### Scenario: HUD controls return after the dialogue
 - **WHEN** the starting dialogue ends
-- **THEN** the HUD bar draws the normal fuel, oxygen, scrap, turn, queue, ability slots, Undo, Submit and BUILD controls again
+- **THEN** the HUD bar draws the normal fuel, oxygen, scrap, turn, queue, ability slots, Undo and Submit controls and the cockpit tabs again
 
 ### Requirement: Cockpit controls act on the game state
 Tapping or clicking a HUD control SHALL send the same semantic action to the game logic as the corresponding game action (arm or disarm an ability, undo, submit). A disabled control SHALL be drawn in a visibly disabled style and SHALL NOT change game state when tapped. The Scan slot SHALL be disabled while the queue is full or the game is not playing. A HUD control that changes the queue SHALL enable interactive mode.
@@ -114,7 +130,7 @@ Tapping or clicking a HUD control SHALL send the same semantic action to the gam
 - **THEN** interactive mode becomes enabled and the committed path arrows, reachable radius and hover preview are shown for that queue
 
 ### Requirement: Canvas pointer routing to cockpit and world
-Pointer events on the canvas SHALL be routed by screen region: over a HUD control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. While the full map overlay is open, pointer input SHALL only reach the map: a click on the close button or outside the map panel closes the map and no world tile, HUD control or screen button is activated; hovering does not set a world tile. While a menu screen (title, help, result, station, escape menu) is shown, pointer input SHALL only reach that screen's controls. While the starting dialogue or a tutorial cue dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control or world tile.
+Pointer events on the canvas SHALL be routed by screen region: over a HUD control they activate that control, over the world area they act as tile hover or tap, and over the HUD bar outside a control they SHALL NOT act on the world. A click on a cockpit tab SHALL activate that tab even where the tab overhangs the world area above the HUD bar, and the rest of the world area stays tile input. While the full map overlay is open, pointer input SHALL only reach the map: a click on the close button or outside the map panel closes the map and no world tile, HUD control or screen button is activated; hovering does not set a world tile. While a menu screen (title, help, result, station, escape menu) is shown, pointer input SHALL only reach that screen's controls. While the starting dialogue or a tutorial cue dialogue is active, a pointer click anywhere on the canvas SHALL be sent as a dialogue advance rather than reaching any HUD control or world tile.
 
 #### Scenario: Pointer over the HUD does not tap a tile
 - **WHEN** the player clicks on the HUD bar outside any control
@@ -127,6 +143,10 @@ Pointer events on the canvas SHALL be routed by screen region: over a HUD contro
 #### Scenario: HUD control clicks are not tile taps
 - **WHEN** the player clicks an ability slot, Undo or Submit in the HUD
 - **THEN** that control's action is sent and no tile tap is processed
+
+#### Scenario: Tab clicks are not tile taps
+- **WHEN** the player clicks a cockpit tab, including on the part of the tab that overhangs the world area
+- **THEN** the tab action is sent and no tile tap or tile placement is processed
 
 #### Scenario: Menu screens take all pointer input
 - **WHEN** the title, help, result, station or escape menu screen is shown and the player clicks or moves over the canvas
@@ -856,7 +876,7 @@ While the world is drawn, when the station footprint is known and no footprint t
 - **THEN** the arrow does not blink or animate, does not respond to pointer input, and the HUD bar, minimap and game state are unchanged by it
 
 ### Requirement: Build mode replaces the cockpit HUD with the builder HUD
-While build mode is active the HUD bar SHALL draw the builder HUD defined by the freighter-build capability in place of the ability slot row, and pointer events over the builder HUD controls SHALL route to the matching builder actions (`BUILD` entry and exit, catalogue part selection, Submit, Exit) without tapping world tiles. Tile taps in build mode SHALL place the armed part instead of appending a movement path.
+While build mode is active the HUD bar SHALL draw the builder HUD defined by the freighter-build capability in place of the ability slot row, and pointer events over the builder HUD controls SHALL route to the matching builder actions (catalogue part selection, Submit, cockpit tab activation) without tapping world tiles. Tile taps in build mode SHALL place the armed part instead of appending a movement path.
 
 #### Scenario: Builder HUD replaces the ability slots
 - **WHEN** build mode is active and the HUD bar is drawn

@@ -225,15 +225,15 @@ Turn 3 SHALL follow the fixed script: after the second turn is submitted and fin
 - **THEN** the Scan slot blinks, arming Scan opens the scan dialogue and the scan target step, selecting a highlighted tile queues the scan and fills the queue, and submitting ends the tutorial
 
 ### Requirement: Cockpit is revealed step by step with mining
-During the tutorial the cockpit SHALL start empty (only the world is drawn). The queue bar appears after the first valid path tile is clicked; the ability slots when the laser slot step starts and stay; the SAL/TURN stats when the scrap counter is first highlighted after the first debris hit in turn 1; the O2 and fuel bars when the O2 cue starts after the first ice hit in turn 2; the Submit button only on the Submit cue or Submit step; and the full cockpit after the scan is queued.
+During the tutorial the cockpit SHALL start empty (only the world is drawn). The queue bar appears after the first valid path tile is clicked; the ability slots when the laser slot step starts and stay; the SAL/TURN stats when the scrap counter is first highlighted after the first debris hit in turn 1; the O2 and fuel bars when the O2 cue starts after the first ice hit in turn 2; the Submit button only on the Submit cue or Submit step; and the full cockpit, including the two cockpit tabs, after the scan is queued. While the tutorial runs the wrench tab SHALL be drawn dimmed and activating it SHALL NOT enter build mode.
 
 #### Scenario: Empty cockpit before the first click
 - **WHEN** the tutorial opens after the starting dialogue
-- **THEN** the queue, Submit, ability slots, fuel bar, O2 bar and SAL/TURN stats are not drawn
+- **THEN** the queue, Submit, ability slots, fuel bar, O2 bar, SAL/TURN stats and cockpit tabs are not drawn
 
 #### Scenario: Queue bar appears on the first tile
 - **WHEN** the player clicks the first highlighted tutorial tile
-- **THEN** the queue bar (queue slots) is drawn and the Submit button is still hidden
+- **THEN** the queue bar (queue slots) is drawn and the Submit button and cockpit tabs are still hidden
 
 #### Scenario: Ability slots appear with the laser slot step
 - **WHEN** the first turn's queue fills and the tutorial moves to the laser slot step
@@ -249,7 +249,11 @@ During the tutorial the cockpit SHALL start empty (only the world is drawn). The
 
 #### Scenario: Full cockpit after the scan
 - **WHEN** the player queues the Scan action
-- **THEN** the full cockpit (all controls and stats) is drawn
+- **THEN** the full cockpit (all controls, stats and the two cockpit tabs) is drawn, with the wrench tab dimmed and inert
+
+#### Scenario: Cockpit tabs appear with the full cockpit
+- **WHEN** the tutorial reaches the full-cockpit step after the scan is queued
+- **THEN** the two cockpit tabs are drawn and the wrench tab is dimmed and activating it does not enter build mode
 
 ### Requirement: Path step highlights the next scripted tile
 The path step (and the salvage path step) SHALL highlight one tile at a time with a blinking border: the next tile of the fixed tutorial script. Only clicking the highlighted tile SHALL be accepted, and it SHALL queue one move along the script.
