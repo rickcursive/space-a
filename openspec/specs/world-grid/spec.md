@@ -113,7 +113,7 @@ Non-corridor, non-ring tiles SHALL resolve from the seed and coordinate with thi
 - **THEN** it has the same tile kind in both
 
 ### Requirement: Starting ring is cleared and stocked with mineables
-The starting ring SHALL be static and identical for every seed: the eight tiles adjacent to the ship's starting tile hold ice at `(-1,-1)` and mineable debris at `(1,1)`, and the other six ring tiles are empty space. No other debris or seeded mineable tile is placed in the ring. The corridor SHALL avoid the two ring mineable tiles so it is never broken by them.
+The starting ring SHALL be static and identical for every seed: the eight tiles adjacent to the ship's starting tile hold mineable debris at `(-1,-1)` and ice at `(1,1)`, and the other six ring tiles are empty space. No other debris or seeded mineable tile is placed in the ring. The corridor SHALL avoid the two ring mineable tiles so it is never broken by them.
 
 #### Scenario: Ring holds one mineable debris and one ice
 - **WHEN** a world is generated for any seed
@@ -121,7 +121,7 @@ The starting ring SHALL be static and identical for every seed: the eight tiles 
 
 #### Scenario: Ring positions are fixed
 - **WHEN** a world is generated for any seed
-- **THEN** the ice is at `(-1,-1)` and the mineable debris is at `(1,1)` relative to the start
+- **THEN** the mineable debris is at `(-1,-1)` and the ice is at `(1,1)` relative to the start
 
 #### Scenario: Ring has no other tiles
 - **WHEN** a world is generated for any seed
