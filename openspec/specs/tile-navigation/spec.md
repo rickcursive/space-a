@@ -56,7 +56,7 @@ While interactive mode is on, every tile reachable from the end of the current q
 - **THEN** only the position at the end of the queue is highlighted
 
 ### Requirement: Path preview
-While interactive mode is on, the game SHALL preview the path the ship would take: the moves already committed by the queue plus, when the hovered tile is reachable, the moves to reach it, drawn as directional arrows entering each tile and never on a tile with an ability marker. A hovered tile outside the reachable radius SHALL be marked as a target but show no extra path. Overlays SHALL be positioned relative to the camera tile.
+While interactive mode is on, the game SHALL preview the path the ship would take: the moves already committed by the queue plus, when the hovered tile can be committed, the moves a click on that tile would append, drawn as directional arrows entering each tile and never on a tile with an ability marker. The extra moves follow the commit decision: for a hovered known mineable tile they are the shortest cardinal moves to a firing tile within laser range that fits the remaining slots before the `Laser` action, and none SHALL be shown when no such firing tile exists; for any other hovered tile they are the shortest cardinal moves within the remaining budget. A tile a click would not append moves for SHALL be marked as a target and show no extra path; a hovered tile beyond the reachable radius SHALL be marked as a target and show no extra path. Overlays SHALL be positioned relative to the camera tile.
 
 #### Scenario: Hovering a reachable tile previews the path
 - **WHEN** the player hovers a tile within the reachable radius with the mouse
@@ -65,6 +65,18 @@ While interactive mode is on, the game SHALL preview the path the ship would tak
 #### Scenario: Hovering beyond the radius shows only a target marker
 - **WHEN** the player hovers a tile beyond the reachable radius with the mouse
 - **THEN** the tile is marked as the target and no extra path is previewed
+
+#### Scenario: Hovering an in-range mineable tile previews the mining path
+- **WHEN** no ability is armed and the player hovers a known mineable tile that a click could mine within the remaining slots and laser range
+- **THEN** the preview shows the committed queue path followed by the dim arrows to the firing tile that committing the `Laser` would choose, and no arrow enters the mineable tile itself
+
+#### Scenario: Hovering an out-of-range mineable tile shows no arrows
+- **WHEN** the player hovers a known mineable tile that has no firing tile within laser range reachable within the remaining slots
+- **THEN** the tile is marked as the target and no extra path arrows are previewed
+
+#### Scenario: Hovering a non-mineable tile with Laser armed shows no arrows
+- **WHEN** Laser is armed and the player hovers a non-mineable tile
+- **THEN** no hover path arrows are previewed, because clicking that tile appends nothing
 
 #### Scenario: Preview does not change game state
 - **WHEN** the player hovers tiles without committing a destination

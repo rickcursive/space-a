@@ -7014,6 +7014,27 @@ bordersForCells model cells =
         (Set.toList cells)
 
 
+hoverCommitActions : Model -> Coord -> Parents -> Maybe (List Action)
+hoverCommitActions model target parents =
+    case model.armed of
+        Just (Laser _) ->
+            if isKnownMineable model target then
+                laserCommit model target parents
+
+            else
+                Nothing
+
+        Just _ ->
+            pathActions model target
+
+        Nothing ->
+            if isKnownMineable model target then
+                laserCommit model target parents
+
+            else
+                pathActions model target
+
+
 drawView : Model -> DrawView
 drawView model =
         let
@@ -7196,9 +7217,24 @@ drawView model =
                 if interactiveNow then
                     case model.hovered of
                         Just target ->
-                            case pathCoords target parents of
-                                Just coords ->
-                                    List.drop 1 coords
+                            case hoverCommitActions model target parents of
+                                Just actions ->
+                                    let
+                                        advance action ( m, acc ) =
+                                            let
+                                                next =
+                                                    previewStep action m
+                                            in
+                                            if next.ship == m.ship then
+                                                ( next, acc )
+
+                                            else
+                                                ( next, next.ship :: acc )
+
+                                        ( _, rev ) =
+                                            List.foldl advance ( { model | ship = queueOrigin model }, [] ) actions
+                                    in
+                                    List.reverse rev
 
                                 Nothing ->
                                     []
