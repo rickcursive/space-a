@@ -4848,7 +4848,7 @@ executionTests =
             \_ ->
                 let
                     start =
-                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel - 4, oxygen = startOxygen - 2, queue = [ Laser ringIceCell ] }
 
                     laserView =
                         runUntil (\m -> cueKind m == Just "laser") (submitted start)
@@ -4860,7 +4860,7 @@ executionTests =
             \_ ->
                 let
                     start =
-                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel - 4, oxygen = startOxygen - 2, queue = [ Laser ringIceCell ] }
 
                     cue =
                         runUntil (\m -> cueKind m == Just "laser") (submitted start)
@@ -7009,6 +7009,16 @@ persistenceTests =
                     , Maybe.map durableFields restored == Just (durableFields moved)
                     , Maybe.map tiled restored == Just (tiled moved)
                     )
+        , test "restoring a save clamps fuel and oxygen to the tank cap" <|
+            \_ ->
+                let
+                    over =
+                        { dockedRun | fuel = 50, oxygen = 15 }
+
+                    restored =
+                        restoreRun (Maybe.withDefault (seedOnly 42) (snapshot over)) base
+                in
+                Expect.equal ( 46, 12 ) ( restored.fuel, restored.oxygen )
         , test "restore keeps the current viewport but resets debug" <|
             \_ ->
                 let
@@ -7564,8 +7574,11 @@ escapeMenuTests =
 pickupLogTests : Test
 pickupLogTests =
     let
-        base =
+        plain =
             init 42
+
+        base =
+            { plain | fuel = plain.fuel - 10, oxygen = plain.oxygen - 4 }
 
         stepMsg msg m =
             update msg m |> Tuple.first
@@ -7935,7 +7948,67 @@ miningTests =
             List.head (List.concatMap candidates (List.range 1 20))
     in
     describe "mining"
-        [ test "the laser costs no fuel and leaves the ship in place" <|
+        [ test "an ice yield is capped at the remaining tank room" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel - 2, oxygen = startOxygen - 5, queue = [ Laser ringIceCell ] }
+
+                    after =
+                        resolve m
+                in
+                Expect.equal ( startFuel, startOxygen - 4 ) ( after.fuel, after.oxygen )
+        , test "an ice hit at full tanks leaves both at maximum and reports no gain" <|
+            \_ ->
+                let
+                    start =
+                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
+
+                    ( after, events ) =
+                        stepWithEvents (Laser ringIceCell) start
+
+                    gains =
+                        List.concatMap
+                            (\e ->
+                                case e of
+                                    Mined _ outcome ->
+                                        outcomeGains outcome
+
+                                    _ ->
+                                        []
+                            )
+                            events
+                in
+                Expect.equal ( ( startFuel, startOxygen ), ( after.log, gains ) )
+                    ( ( after.fuel, after.oxygen ), ( [], [] ) )
+        , test "the mining cue and log report the capped gain" <|
+            \_ ->
+                let
+                    start =
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel, oxygen = startOxygen - 4, queue = [ Laser ringIceCell ] }
+
+                    submittedModel =
+                        stepMsg Submit start
+
+                    cue =
+                        runUntil (\m -> cueKind m == Just "laser") submittedModel
+                            |> drawView
+                            |> .frame
+                            |> .cue
+                in
+                Expect.equal ( Just [ { resource = "oxygen", amount = 1 } ], [ { resource = "oxygen", amount = 1 } ] )
+                    ( Maybe.map .gains cue, List.map (\e -> { resource = resourceName e.resource, amount = e.amount }) (resolve start).log )
+        , test "an exhausting ice hit at full tanks still grants its scrap" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ], mined = Dict.fromList [ ( key ringIceCell, 2 ) ] }
+
+                    after =
+                        resolve m
+                in
+                Expect.equal ( 1, startFuel, startOxygen ) ( after.parts, after.fuel, after.oxygen )
+        , test "the laser costs no fuel and leaves the ship in place" <|
             \_ ->
                 let
                     m =
@@ -7944,7 +8017,7 @@ miningTests =
                     after =
                         resolve { m | queue = [ Laser ringIceCell ] }
                 in
-                Expect.equal ( { x = 0, y = -1 }, startFuel + fuelPickupAmount ) ( after.ship, after.fuel )
+                Expect.equal ( { x = 0, y = -1 }, startFuel ) ( after.ship, after.fuel )
         , test "the tutorial ring ice yields 1 O2 and 4 fuel on its first two hits, then rolls" <|
             \_ ->
                 let
@@ -8065,7 +8138,7 @@ miningTests =
             \_ ->
                 let
                     m =
-                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel - 10, oxygen = startOxygen - 4, queue = [ Laser ringIceCell ] }
 
                     before =
                         m.mined
@@ -8076,7 +8149,7 @@ miningTests =
                 Expect.equal ( 2, 3, ( Just 1, ( 1, 4 ) ) )
                     ( remainingCycles 42 after.mined ringIceCell Ice
                     , remainingCycles 42 before ringIceCell Ice
-                    , ( Dict.get ( key ringIceCell ) after.mined, ( after.oxygen - startOxygen, after.fuel - startFuel ) )
+                    , ( Dict.get ( key ringIceCell ) after.mined, ( after.oxygen - m.oxygen, after.fuel - m.fuel ) )
                     )
         , test "an ice hit with zero oxygen logs only the other resources" <|
             \_ ->
@@ -8089,7 +8162,7 @@ miningTests =
                             |> List.head
 
                     atThird =
-                        { base | ship = { x = 0, y = -1 }, queue = [ Laser coord ] }
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel - 10, oxygen = startOxygen - 4, queue = [ Laser coord ] }
 
                     logged =
                         case zeroOxyHit of
@@ -8296,12 +8369,12 @@ miningTests =
             \_ ->
                 let
                     m =
-                        { base | ship = { x = 0, y = -1 } }
+                        { base | ship = { x = 0, y = -1 }, fuel = startFuel - 10, oxygen = startOxygen - 4 }
 
                     after =
                         resolve { m | queue = [ Laser ringIceCell ] }
                 in
-                Expect.equal ( startOxygen + oxygenPickupAmount, startFuel + fuelPickupAmount )
+                Expect.equal ( m.oxygen + oxygenPickupAmount, m.fuel + fuelPickupAmount )
                     ( after.oxygen, after.fuel )
         , test "mining out the ring ice marks it empty in the tile string" <|
             \_ ->

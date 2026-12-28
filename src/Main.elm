@@ -2891,33 +2891,37 @@ restoreRun saved current =
         let
             base =
                 init saved.seed
+
+            restored =
+                { base
+                    | turn = saved.turn
+                    , ship = saved.ship
+                    , heading = saved.heading
+                    , parts = saved.parts
+                    , upgrades = saved.upgrades
+                    , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
+                    , mined = saved.mined
+                    , stationAnchor = saved.stationAnchor
+                    , cleared = saved.cleared
+                    , stationHops = saved.stationHops
+                    , status = saved.status
+                    , screen = saved.screen
+                    , interactive = saved.screen == ScreenPlaying
+                    , tutorial = Maybe.map restoreTutorial saved.tutorial
+                    , camera = saved.ship
+                    , camPos = { x = toFloat saved.ship.x, y = toFloat saved.ship.y }
+                    , camVel = { x = 0, y = 0 }
+                    , viewport = current.viewport
+                    , prevFrame = current.prevFrame
+                    , debug = False
+                    , tutorialEnabled = current.tutorialEnabled
+                    , settingsTouched = current.settingsTouched
+                    }
         in
-        { base
-            | turn = saved.turn
-            , ship = saved.ship
-            , heading = saved.heading
-            , fuel = saved.fuel
-            , oxygen = saved.oxygen
-            , parts = saved.parts
-            , upgrades = saved.upgrades
-            , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
-            , mined = saved.mined
-            , stationAnchor = saved.stationAnchor
-            , cleared = saved.cleared
-            , stationHops = saved.stationHops
-            , status = saved.status
-            , screen = saved.screen
-            , interactive = saved.screen == ScreenPlaying
-            , tutorial = Maybe.map restoreTutorial saved.tutorial
-            , camera = saved.ship
-            , camPos = { x = toFloat saved.ship.x, y = toFloat saved.ship.y }
-            , camVel = { x = 0, y = 0 }
-            , viewport = current.viewport
-            , prevFrame = current.prevFrame
-            , debug = False
-            , tutorialEnabled = current.tutorialEnabled
-            , settingsTouched = current.settingsTouched
-            }
+        { restored
+            | fuel = min saved.fuel (tankFuel restored)
+            , oxygen = min saved.oxygen (tankOxygen restored)
+        }
 
 
 encodeSettings : Bool -> String
@@ -3584,19 +3588,25 @@ laserWithEvents target model =
             outcome =
                 yieldFor model.seed target hitIndex tile
 
+            applied =
+                { outcome
+                    | oxygen = min outcome.oxygen (max 0 (tankOxygen model - model.oxygen))
+                    , fuel = min outcome.fuel (max 0 (tankFuel model - model.fuel))
+                }
+
             mined =
                 Dict.insert (key target) (hitIndex + 1) model.mined
 
             withYield =
                 { model
                     | mined = mined
-                    , parts = model.parts + outcome.part
-                    , oxygen = model.oxygen + outcome.oxygen
-                    , fuel = model.fuel + outcome.fuel
-                    , log = logYield outcome target model.log
+                    , parts = model.parts + applied.part
+                    , oxygen = model.oxygen + applied.oxygen
+                    , fuel = model.fuel + applied.fuel
+                    , log = logYield applied target model.log
                 }
         in
-        ( withYield, [ Mined target outcome ] )
+        ( withYield, [ Mined target applied ] )
 
 
 yieldFor : Seed -> Coord -> Int -> Tile -> MinedYield

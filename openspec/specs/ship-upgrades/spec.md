@@ -81,6 +81,21 @@ All upgrade tracks SHALL reset to their starting levels when a new run starts fr
 - **WHEN** the player buys upgrades and then activates `UNDOCK`
 - **THEN** the upgrades and their effects remain in effect
 
+### Requirement: Tanks never exceed capacity
+Current fuel and oxygen SHALL never exceed the ship's current tank maximum (the starting amount raised by owned tank upgrade levels). Every gain from mining ice SHALL be capped at the remaining room in that tank, so a hit that rolls more than the room left lands exactly at the maximum. Restoring a saved run SHALL clamp the stored fuel and oxygen to the current maxima.
+
+#### Scenario: Ice yield is limited by remaining room
+- **WHEN** a laser hit on ice rolls 4 fuel while fuel is 2 below its maximum
+- **THEN** fuel becomes the maximum and no more
+
+#### Scenario: Ice yield at full tank is not added
+- **WHEN** a laser hit on ice rolls fuel or oxygen while that tank is already at its maximum
+- **THEN** that tank stays at its maximum
+
+#### Scenario: Restored save is clamped to the tank cap
+- **WHEN** a saved run holds fuel or oxygen above the current tank maximum
+- **THEN** the restored run's fuel or oxygen is clamped to the maximum
+
 ### Requirement: Scanner upgrades widen the scan radius from level 0
 The scanner track SHALL start at level 0 and have a maximum level of 4. Each scanner level SHALL increase the scanner's tile radius by 1, so a `Scan` action reveals a Manhattan diamond of radius `level + 2` around the ship: radius 2 (12 tiles) at level 0, radius 3 (24 tiles) at level 1, radius 4 (40 tiles) at level 2, radius 5 (60 tiles) at level 3 and radius 6 (84 tiles) at level 4. The scanner price table SHALL be 5 parts to buy level 1, 15 parts to buy level 2, 40 parts to buy level 3 and 100 parts to buy level 4; these prices SHALL NOT use the doubling formula of the other tracks. Buying a scanner level SHALL NOT change the ship, queue, fuel, oxygen or world visibility until a `Scan` executes.
 
