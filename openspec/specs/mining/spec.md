@@ -172,6 +172,21 @@ Executing `Laser` SHALL show a visible cue at the targeted tile for its phase: a
 - **WHEN** a mineable tile is revealed on the canvas
 - **THEN** its drawn state reflects its remaining cycle count so a nearly exhausted tile reads differently from a fresh one
 
+### Requirement: Mineable tiles encode their damage state
+Mineable tiles SHALL carry a damage-state digit in the second character of the compact world tile string: `0` when the tile has never been hit, and `1`-`4` for its remaining hit count once it has been hit at least once. Non-mineable tiles SHALL keep their existing second-character meaning (rock variant, station quadrant or freighter part kind).
+
+#### Scenario: Untouched mineable tiles encode `0`
+- **WHEN** the draw payload is produced for an unhit mineable debris or ice tile
+- **THEN** its tile string pair is `60` or `70` respectively, whatever its initial cycle count
+
+#### Scenario: Hit mineable tiles encode their remaining hits
+- **WHEN** the draw payload is produced for a mineable tile hit at least once that still has cycles left
+- **THEN** its tile string pair is `6` or `7` followed by its remaining hit count digit `1`-`4`
+
+#### Scenario: Mined-out tiles are empty
+- **WHEN** a mineable tile's hits reach its initial cycle count
+- **THEN** its tile kind code is the empty code and no damage digit is drawn
+
 ### Requirement: Ice yields respect tank capacity
 A laser hit on ice SHALL add only as much fuel and oxygen as the remaining room in each tank, reporting the amount actually added in the floating gain, the pickup log entry and the flying sprite. A resource with no room left in its tank SHALL NOT be logged or floated for that hit, while the hit still consumes a cycle and its exhaustion scrap still applies.
 
