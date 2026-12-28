@@ -7,7 +7,7 @@ Persists the active run in the browser's local storage so a page reload, tab clo
 ## Requirements
 
 ### Requirement: Saved run state on reload
-The game SHALL persist the active run in browser local storage after each turn has fully resolved, and the saved run SHALL be restorable across a page reload, tab close or browser restart. Persistence SHALL NOT change game rules; a restored run SHALL behave as the same run would have without the reload. The saved run SHALL include the freighter parts placed by the player so a restored world keeps them.
+The game SHALL persist the active run in browser local storage after each turn has fully resolved, and the saved run SHALL be restorable across a page reload, tab close or browser restart. Persistence SHALL NOT change game rules; a restored run SHALL behave as the same run would have without the reload. The saved run SHALL include the freighter parts placed by the player so a restored world keeps them, and every upgrade track including the mining laser level.
 
 #### Scenario: A finished turn is saved
 - **WHEN** a turn finishes resolving (its last execution phase completes and the run is not lost)
@@ -23,11 +23,15 @@ The game SHALL persist the active run in browser local storage after each turn h
 
 #### Scenario: Saved resources and progress are restored
 - **WHEN** a saved run is restored
-- **THEN** ship position and heading, fuel, oxygen, turn counter, scrap, upgrades, known and collected tiles, station hop count, status, and the saved screen and tutorial step are the values the run had when saved
+- **THEN** ship position and heading, fuel, oxygen, turn counter, scrap, upgrades (fuel tank, oxygen tank, action slots, scanner and mining laser), known and collected tiles, station hop count, status, and the saved screen and tutorial step are the values the run had when saved
 
 #### Scenario: Placed freighter parts survive a reload
 - **WHEN** a saved run with placed freighter parts is restored
 - **THEN** every placed part is present at its coordinate with its part kind, and the world tiles, minimap and full map draw them as freighter parts
+
+#### Scenario: A save without a laser level restores level 0
+- **WHEN** a saved run predating the mining laser track is restored
+- **THEN** the restored run has the mining laser at level 0
 
 ### Requirement: Build mode and placed parts save on placement and turn end
 Saving SHALL happen when a freighter part is placed and when a turn ends from the builder HUD, so placements and their scrap cost are not lost across a reload. Build mode itself and the armed part kind SHALL NOT be persisted: a restored run always resumes in the cockpit HUD.

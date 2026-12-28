@@ -1326,6 +1326,7 @@ type alias Upgrades =
     , oxygenTank : Int
     , actionSlots : Int
     , scanner : Int
+    , laser : Int
     }
 
 
@@ -1334,11 +1335,12 @@ type UpgradeTrack
     | OxygenTank
     | ActionSlots
     | Scanner
+    | MiningLaser
 
 
 noUpgrades : Upgrades
 noUpgrades =
-    { fuelTank = 0, oxygenTank = 0, actionSlots = 0, scanner = 0 }
+    { fuelTank = 0, oxygenTank = 0, actionSlots = 0, scanner = 0, laser = 0 }
 
 
 fuelTankMax : Int
@@ -1381,6 +1383,16 @@ scannerGain =
     1
 
 
+laserMax : Int
+laserMax =
+    4
+
+
+laserGain : Int
+laserGain =
+    1
+
+
 upgradeLevel : UpgradeTrack -> Upgrades -> Int
 upgradeLevel track upgrades =
     case track of
@@ -1395,6 +1407,9 @@ upgradeLevel track upgrades =
 
         Scanner ->
             upgrades.scanner
+
+        MiningLaser ->
+            upgrades.laser
 
 
 upgradeMaxLevel : UpgradeTrack -> Int
@@ -1412,6 +1427,9 @@ upgradeMaxLevel track =
         Scanner ->
             scannerMax
 
+        MiningLaser ->
+            laserMax
+
 
 setUpgradeLevel : UpgradeTrack -> Int -> Upgrades -> Upgrades
 setUpgradeLevel track level upgrades =
@@ -1427,6 +1445,9 @@ setUpgradeLevel track level upgrades =
 
         Scanner ->
             { upgrades | scanner = level }
+
+        MiningLaser ->
+            { upgrades | laser = level }
 
 
 tankFuel : Model -> Int
@@ -1454,25 +1475,54 @@ scannerRadius model =
     2 + scannerLevel model
 
 
+laserRange : Model -> Int
+laserRange model =
+    1 + model.upgrades.laser * laserGain
+
+
+withinLaserRange : Model -> Coord -> Coord -> Bool
+withinLaserRange model a b =
+    abs (a.x - b.x) + abs (a.y - b.y) <= laserRange model
+
+
+-- Offsets of the Manhattan diamond around a target, nearest ring first so the
+-- last-slot shortcut picks the closest known mineable tile.
+laserReachOffsets : Int -> List Coord
+laserReachOffsets radius =
+    List.concatMap
+        (\dy -> List.map (\dx -> { x = dx, y = dy }) (List.range -radius radius))
+        (List.range -radius radius)
+        |> List.filter (\d -> abs d.x + abs d.y <= radius)
+        |> List.sortBy (\d -> abs d.x + abs d.y)
+
+
 upgradeCost : UpgradeTrack -> Int -> Int
 upgradeCost track level =
     case track of
         Scanner ->
-            case level of
-                0 ->
-                    5
+            scannerCost level
 
-                1 ->
-                    15
-
-                2 ->
-                    40
-
-                _ ->
-                    100
+        MiningLaser ->
+            scannerCost level
 
         _ ->
             3 * 2 ^ level
+
+
+scannerCost : Int -> Int
+scannerCost level =
+    case level of
+        0 ->
+            5
+
+        1 ->
+            15
+
+        2 ->
+            40
+
+        _ ->
+            100
 
 
 canBuyUpgrade : UpgradeTrack -> Model -> Bool
@@ -1513,6 +1563,9 @@ buyUpgrade track model =
             Scanner ->
                 upgraded
 
+            MiningLaser ->
+                upgraded
+
     else
         model
 
@@ -1532,10 +1585,13 @@ upgradeTrackId track =
         Scanner ->
             "scanner"
 
+        MiningLaser ->
+            "laser"
+
 
 upgradeTracks : List UpgradeTrack
 upgradeTracks =
-    [ FuelTank, OxygenTank, ActionSlots, Scanner ]
+    [ FuelTank, OxygenTank, ActionSlots, Scanner, MiningLaser ]
 
 
 stationViews : Model -> List UpgradeRowView
@@ -1643,6 +1699,9 @@ rowKind id =
     else if String.endsWith "scanner" id then
         "scan"
 
+    else if String.endsWith "laser" id then
+        "laser"
+
     else
         "slots"
 
@@ -1720,7 +1779,7 @@ stationLayout width height tall title scrap fuel oxygen limit rows footer =
                             if kind == "slots" then
                                 slotCells limit * 14 - 2
 
-                            else if kind == "scan" then
+                            else if kind == "scan" || kind == "laser" then
                                 0
 
                             else
@@ -1730,7 +1789,7 @@ stationLayout width height tall title scrap fuel oxygen limit rows footer =
                             16 + 4
 
                         amountW =
-                            if m.amount && kind /= "slots" && kind /= "scan" then
+                            if m.amount && kind /= "slots" && kind /= "scan" && kind /= "laser" then
                                 textW (String.fromInt (if kind == "fuel" then fuel else oxygen)) + 4
 
                             else
@@ -1834,7 +1893,7 @@ stationLayout width height tall title scrap fuel oxygen limit rows footer =
                             rowY + (m.bh - gaugeH) // 2
 
                         gauge =
-                            if kind == "scan" then
+                            if kind == "scan" || kind == "laser" then
                                 Nothing
 
                             else if kind == "slots" then
@@ -1847,7 +1906,7 @@ stationLayout width height tall title scrap fuel oxygen limit rows footer =
                             if kind == "slots" then
                                 slotCells limit * 14 - 2
 
-                            else if kind == "scan" then
+                            else if kind == "scan" || kind == "laser" then
                                 0
 
                             else
@@ -1861,7 +1920,7 @@ stationLayout width height tall title scrap fuel oxygen limit rows footer =
                                 String.fromInt oxygen
 
                         amount =
-                            if m.amount && kind /= "slots" && kind /= "scan" then
+                            if m.amount && kind /= "slots" && kind /= "scan" && kind /= "laser" then
                                 Just { x = gaugeX + gaugeW + 4, y = textY, text = amountStr }
 
                             else
@@ -3255,6 +3314,7 @@ upgradesEncoder upgrades =
         , ( "oxygenTank", E.int upgrades.oxygenTank )
         , ( "actionSlots", E.int upgrades.actionSlots )
         , ( "scanner", E.int upgrades.scanner )
+        , ( "laser", E.int upgrades.laser )
         ]
 
 
@@ -3517,11 +3577,12 @@ headingDecoder =
 
 upgradesDecoder : JD.Decoder Upgrades
 upgradesDecoder =
-    JD.map4 Upgrades
+    JD.map5 Upgrades
         (JD.field "fuelTank" JD.int)
         (JD.field "oxygenTank" JD.int)
         (JD.field "actionSlots" JD.int)
         (JD.maybe (JD.field "scanner" JD.int) |> JD.map (Maybe.withDefault 0))
+        (JD.maybe (JD.field "laser" JD.int) |> JD.map (Maybe.withDefault 0))
 
 
 statusDecoder : JD.Decoder Status
@@ -3883,14 +3944,11 @@ laserWithEvents target model =
         tile =
             tileInModelAt model target
 
-        adjacent =
-            abs (target.x - model.ship.x) + abs (target.y - model.ship.y) == 1
-
         mines =
-            adjacent && isMineableTile tile
+            withinLaserRange model target model.ship && isMineableTile tile
     in
     if not mines then
-        ( model, [ Mined target noYield ] )
+        ( model, [] )
 
     else
         let
@@ -5428,7 +5486,7 @@ laserCommit model target parents =
                         else
                             Nothing
                     )
-                    cardinalDeltas
+                    (laserReachOffsets (laserRange model))
 
             fits actions =
                 List.length actions + 1 <= remaining
@@ -5587,6 +5645,9 @@ updateScreen action model =
 
         "upgrade:scanner" ->
             ( buyUpgrade Scanner model, Cmd.none )
+
+        "upgrade:laser" ->
+            ( buyUpgrade MiningLaser model, Cmd.none )
 
         "undock" ->
             ( if model.screen == ScreenStation then
@@ -6260,7 +6321,7 @@ lastSlotLaserTarget model =
             else
                 Nothing
     in
-    List.filterMap (mineableAt << add origin) cardinalDeltas
+    List.filterMap (mineableAt << add origin) (laserReachOffsets (laserRange model))
         |> List.head
 
 
@@ -7138,7 +7199,7 @@ drawView model =
                             ( Just a, Just target ) ->
                                 case a of
                                     Laser _ ->
-                                        if isKnownMineable model target then
+                                        if isKnownMineable model target && laserCommit model target parents /= Nothing then
                                             [ ( target, "laser", False ) ]
 
                                         else

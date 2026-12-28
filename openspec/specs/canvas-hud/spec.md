@@ -172,7 +172,7 @@ The title screen, the how-to-play panel, the end-of-run result screen, the stati
 
 #### Scenario: Station screen drawn over the frozen world
 - **WHEN** the station screen is shown
-- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, header scrap wallet, fuel and oxygen rows, action slots row, scanner row, and `REFUEL` and `UNDOCK` buttons is drawn on the canvas above it
+- **THEN** the frozen world is drawn first, a dim overlay is drawn over it, and the centered station panel with its `STATION` title, header scrap wallet, fuel and oxygen rows, action slots row, scanner row, mining laser row, and `REFUEL` and `UNDOCK` buttons is drawn on the canvas above it
 
 #### Scenario: Escape menu drawn over the frozen world
 - **WHEN** the escape menu is open
@@ -210,11 +210,11 @@ When the title screen, help panel, result screen, station screen or escape menu 
 - **THEN** that button's action is sent to the game and no tile, HUD or map input is generated
 
 ### Requirement: Station menu fits any window without scrolling
-The station screen SHALL lay out its full content (header wallet, fuel and oxygen rows, action slots row, scanner row and footer buttons) inside the logical buffer at every window size without scrolling or clipping. When the preferred layout is taller or wider than the buffer, the layout SHALL progressively reduce spacing, gauge cells and button height, and wrap the footer onto two rows, so every control remains inside the panel and hit-testable.
+The station screen SHALL lay out its full content (header wallet, fuel and oxygen rows, action slots row, scanner row, mining laser row and footer buttons) inside the logical buffer at every window size without scrolling or clipping. When the preferred layout is taller or wider than the buffer, the layout SHALL progressively reduce spacing, gauge cells and button height, and wrap the footer onto two rows, so every control remains inside the panel and hit-testable.
 
 #### Scenario: Station panel fits a short window
 - **WHEN** the station screen is drawn in a small or short window where the preferred layout would exceed the logical height
-- **THEN** the whole panel, including the fuel and oxygen rows, the action slots row, the scanner row and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
+- **THEN** the whole panel, including the fuel and oxygen rows, the action slots row, the scanner row, the mining laser row and the `REFUEL` and `UNDOCK` buttons, is drawn inside the canvas with no control cut off or off-screen
 
 #### Scenario: Station controls stay tappable after fitting
 - **WHEN** the station screen is fitted to a narrow or short window

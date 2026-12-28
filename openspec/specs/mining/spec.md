@@ -44,8 +44,8 @@ Ability slot `3` SHALL hold the `Laser` ability and show its icon. Arming, disar
 - **WHEN** the game is playing and the player presses `3`
 - **THEN** the Laser slot is activated and Laser is armed or disarmed as a click would do
 
-### Requirement: Laser targets a mineable tile from an adjacent tile
-While Laser is armed, selecting a known mineable tile that is adjacent to a tile reachable within the reduced budget SHALL append the shortest path to such an adjacent tile followed by `Laser`, targeting the mineable tile. A mineable tile that has no reachable adjacent tile SHALL NOT be committable. The marker SHALL be drawn on the targeted mineable tile. When the queue already holds `N - 1` actions, activating the Laser slot SHALL queue one `Laser` targeting the known mineable tile adjacent to the queue-end tile instead of arming, and SHALL arm Laser as before when no known mineable tile is adjacent to the queue-end tile.
+### Requirement: Laser targets a mineable tile within laser range
+While Laser is armed, selecting a known mineable tile that has at least one tile within laser range reachable within the reduced budget SHALL append the shortest path to such a firing tile followed by `Laser`, targeting the mineable tile. A mineable tile with no reachable firing tile SHALL NOT be committable. The marker SHALL be drawn on the targeted mineable tile. When the queue already holds `N - 1` actions, activating the Laser slot SHALL queue one `Laser` targeting the nearest known mineable tile within laser range of the queue-end tile instead of arming, and SHALL arm Laser as before when no known mineable tile is within laser range of the queue-end tile. Laser range SHALL be the Manhattan diamond of radius `1 + laser level` around the ship, so a level-0 laser reaches only adjacent tiles.
 
 #### Scenario: Mining an adjacent tile queues path and laser
 - **WHEN** Laser is armed and the player clicks a known mineable tile with a reachable adjacent tile
@@ -56,16 +56,35 @@ While Laser is armed, selecting a known mineable tile that is adjacent to a tile
 - **THEN** only `Laser` is appended to the queue
 
 #### Scenario: Unreachable mineable tile is not committable
-- **WHEN** Laser is armed and the player clicks a mineable tile with no adjacent tile reachable within the reduced budget
+- **WHEN** Laser is armed and the player clicks a mineable tile with no tile within laser range reachable within the reduced budget
 - **THEN** no path or action is appended and Laser stays armed
 
+#### Scenario: Higher laser level lets the ship fire from further away
+- **WHEN** the laser is at level 1 (range 2) and the player clicks a known mineable tile with an empty tile two tiles away reachable within the reduced budget
+- **THEN** the path to that tile followed by `Laser` is appended to the queue and Laser is disarmed
+
+#### Scenario: Diagonal tiles are outside the diamond
+- **WHEN** the laser is at level 0 (range 1) and the only reachable tiles near a known mineable tile are its four diagonal neighbours
+- **THEN** that mineable tile is not committable and Laser stays armed
+
 #### Scenario: Last slot queues laser on an adjacent mineable tile
-- **WHEN** the queue holds `N - 1` actions, a known mineable tile is adjacent to the queue-end tile, and the player activates the Laser slot
+- **WHEN** the queue holds `N - 1` actions, a known mineable tile is within laser range of the queue-end tile (adjacent at laser level 0), and the player activates the Laser slot
 - **THEN** one `Laser` targeting that mineable tile is appended to the queue and Laser is not armed
 
 #### Scenario: Last slot without an adjacent mineable tile arms laser
-- **WHEN** the queue holds `N - 1` actions, no known mineable tile is adjacent to the queue-end tile, and the player activates the Laser slot
+- **WHEN** the queue holds `N - 1` actions, no known mineable tile is within laser range of the queue-end tile, and the player activates the Laser slot
 - **THEN** Laser becomes armed and the queue is unchanged
+
+### Requirement: Out-of-range laser does not fire
+Executing a `Laser` action SHALL only fire when the targeted tile is a mineable tile within the current laser range of the ship. When the target is not a mineable tile within range, no laser fires: no laser cue plays, no mineable tile cycle is consumed, no yield is granted and the tile is unchanged. The action still consumes its action slot and no fuel.
+
+#### Scenario: Out-of-range shot after a bumped move does nothing
+- **WHEN** a queued `Laser` targets a mineable tile that is outside the laser range of the ship at the moment the action executes
+- **THEN** no laser cue plays, the tile keeps its remaining cycles, resources are unchanged and the ship stays in place
+
+#### Scenario: In-range shot fires
+- **WHEN** a queued `Laser` targets a mineable tile within the laser range of the ship at the moment the action executes
+- **THEN** the laser cue plays, the hit cycle resolves and its yield is granted as defined by the mining yield rules
 
 ### Requirement: Laser yields from mineable tiles
 A mineable debris hit SHALL grant scrap by hit index: hits 1-2 give exactly 1 scrap, later hits give 1 with 50% chance, the exhausting hit gives 1 extra. An ice hit SHALL grant oxygen and fuel: every ice hit gives exactly 1 oxygen, hits 1-2 give 4 fuel and later hits give 1-4 fuel; the exhausting hit also gives 1 scrap. Non-mineable debris yields nothing. Outcomes are deterministic per seed, coordinate and hit index. Ring debris `(-1,-1)` (3 cycles) and ring ice `(1,1)` (2 cycles) follow these rules.

@@ -2435,7 +2435,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0, scanner = 0 } }
+                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0, scanner = 0, laser = 0 } }
 
                     after =
                         buy "upgrade:fuel-tank" maxed
@@ -2451,7 +2451,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 0, oxygenTank = 5, actionSlots = 0, scanner = 0 } }
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 5, actionSlots = 0, scanner = 0, laser = 0 } }
                 in
                 Expect.equal ( 18, False ) ( tankOxygen maxed, canBuyUpgrade OxygenTank maxed )
         , test "action slots raise the turn limit to 5 and then 6" <|
@@ -2500,7 +2500,7 @@ upgradeTests =
                         rowsOf poor
                 in
                 Expect.equal ( True, poor, True )
-                    ( after == poor, poor, List.length rows == 4 && List.all (\r -> r.enabled == False) rows )
+                    ( after == poor, poor, List.length rows == 5 && List.all (\r -> r.enabled == False) rows )
         , test "buying is disabled away from the station" <|
             \_ ->
                 let
@@ -2516,9 +2516,12 @@ upgradeTests =
 
                     scanned =
                         buy "upgrade:scanner" docked
+
+                    lasered =
+                        buy "upgrade:laser" docked
                 in
-                Expect.equal ( ( ( 20, 4 ), ( 0, stationCoord ) ), ( ( 20, 4 ), ( 0, stationCoord ) ) )
-                    ( ( ( after.fuel, after.oxygen ), ( after.turn, after.ship ) ), ( ( scanned.fuel, scanned.oxygen ), ( scanned.turn, scanned.ship ) ) )
+                Expect.equal ( ( ( 20, 4 ), ( 0, stationCoord ) ), ( ( 20, 4 ), ( 0, stationCoord ) ), ( ( 20, 4 ), ( 0, stationCoord ) ) )
+                    ( ( ( after.fuel, after.oxygen ), ( after.turn, after.ship ) ), ( ( scanned.fuel, scanned.oxygen ), ( scanned.turn, scanned.ship ) ), ( ( lasered.fuel, lasered.oxygen ), ( lasered.turn, lasered.ship ) ) )
         , test "upgrade row shows level, max and enabled buy price" <|
             \_ ->
                 let
@@ -2560,7 +2563,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2, scanner = 0 } }
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2, scanner = 0, laser = 0 } }
 
                     row =
                         rowById "upgrade:action-slots" (rowsOf maxed)
@@ -2571,7 +2574,7 @@ upgradeTests =
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2, scanner = 0 } }
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 2, scanner = 0, laser = 0 } }
 
                     row =
                         rowById "upgrade:action-slots" (rowsOf maxed)
@@ -2645,12 +2648,90 @@ upgradeTests =
                         buy "upgrade:scanner" poor
                 in
                 Expect.equal ( True, False ) ( after == poor, canBuyUpgrade Scanner poor )
+        , test "laser row shows its starting level and price" <|
+            \_ ->
+                let
+                    row =
+                        rowById "upgrade:laser" (rowsOf docked)
+                in
+                Expect.equal ( Just ( 0, ( 4, 5 ) ) )
+                    (Maybe.map (\r -> ( r.level, ( r.maxLevel, r.cost ) )) row)
+        , test "laser row keeps its 0/4 level and price pill on screen" <|
+            \_ ->
+                let
+                    layout =
+                        stationLayoutOf docked
+
+                    rows =
+                        Maybe.map .rows layout |> Maybe.withDefault []
+
+                    laserRow =
+                        List.filter (\r -> r.id == "upgrade:laser") rows
+                            |> List.head
+                in
+                Expect.equal ( Just ( "0/4", Just 5, "laser" ) )
+                    (Maybe.map (\r -> ( r.level.text, r.pill.price, r.kind )) laserRow)
+        , test "buying laser levels deducts 5, 15, 40 and 100 and then stops" <|
+            \_ ->
+                let
+                    once =
+                        buy "upgrade:laser" docked
+
+                    twice =
+                        buy "upgrade:laser" once
+
+                    thrice =
+                        buy "upgrade:laser" twice
+
+                    four =
+                        buy "upgrade:laser" thrice
+
+                    row =
+                        rowById "upgrade:laser" (rowsOf four)
+                in
+                Expect.equal
+                    ( [ ( 1, 195 ), ( 2, 180 ), ( 3, 140 ), ( 4, 40 ) ]
+                    , Just ( 4, ( 4, ( 0, False ) ) )
+                    )
+                    ( [ ( once.upgrades.laser, once.parts ), ( twice.upgrades.laser, twice.parts ), ( thrice.upgrades.laser, thrice.parts ), ( four.upgrades.laser, four.parts ) ]
+                    , Maybe.map (\r -> ( r.level, ( r.maxLevel, ( r.cost, r.enabled ) ) )) row
+                    )
+        , test "laser buy is disabled without enough parts" <|
+            \_ ->
+                let
+                    poor =
+                        { docked | parts = 4 }
+
+                    after =
+                        buy "upgrade:laser" poor
+                in
+                Expect.equal ( True, False ) ( after == poor, canBuyUpgrade MiningLaser poor )
+        , test "laser at maximum level shows MAX and its range is 5" <|
+            \_ ->
+                let
+                    maxed =
+                        { docked | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 0, scanner = 0, laser = 4 }, parts = 200 }
+
+                    row =
+                        rowById "upgrade:laser" (rowsOf maxed)
+
+                    layoutRow =
+                        stationLayoutOf maxed
+                            |> Maybe.map .rows
+                            |> Maybe.withDefault []
+                            |> List.filter (\r -> r.id == "upgrade:laser")
+                            |> List.head
+                in
+                Expect.equal ( Just ( "4/4", ( Nothing, ( False, "MAX" ) ) ), 5 )
+                    ( Maybe.map (\r -> ( r.level.text, ( r.pill.price, ( r.pill.enabled, r.pill.label ) ) )) layoutRow
+                    , laserRange maxed
+                    )
         , test "upgraded maximum fuel is used by refuel and docking uses upgraded oxygen" <|
             \_ ->
                 let
                     upgraded =
                         { docked
-                            | upgrades = { fuelTank = 1, oxygenTank = 1, actionSlots = 0, scanner = 0 }
+                            | upgrades = { fuelTank = 1, oxygenTank = 1, actionSlots = 0, scanner = 0, laser = 0 }
                             , fuel = 5
                             , oxygen = 2
                             , parts = 10
@@ -2673,14 +2754,14 @@ upgradeTests =
             \_ ->
                 let
                     upgraded =
-                        { docked | upgrades = { fuelTank = 1, oxygenTank = 0, actionSlots = 0, scanner = 0 }, fuel = 46 }
+                        { docked | upgrades = { fuelTank = 1, oxygenTank = 0, actionSlots = 0, scanner = 0, laser = 0 }, fuel = 46 }
                 in
                 Expect.equal False (canRefuel upgraded)
         , test "HUD reports upgraded maxima and action limit" <|
             \_ ->
                 let
                     upgraded =
-                        { docked | upgrades = { fuelTank = 2, oxygenTank = 1, actionSlots = 2, scanner = 0 } }
+                        { docked | upgrades = { fuelTank = 2, oxygenTank = 1, actionSlots = 2, scanner = 0, laser = 0 } }
 
                     hud =
                         (drawView upgraded).frame.hud
@@ -2691,7 +2772,7 @@ upgradeTests =
                 let
                     upgraded =
                         { docked
-                            | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1, scanner = 0 }
+                            | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1, scanner = 0, laser = 0 }
                             , screen = ScreenPlaying
                             , interactive = True
                         }
@@ -2760,7 +2841,7 @@ upgradeTests =
                       , Maybe.map (\l -> l.box.w <= view.world.width) layout == Just True
                       )
                     , ( Maybe.map (\l -> List.all inBounds l.buttons && rowsInside l) layout == Just True
-                      , Maybe.map (\l -> List.length l.buttons == 6) layout == Just True
+                      , Maybe.map (\l -> List.length l.buttons == 7) layout == Just True
                       )
                     )
         , test "station layout keeps buy and footer buttons tappable at a short window" <|
@@ -2786,7 +2867,7 @@ upgradeTests =
                 in
                 Expect.equal
                     ( True, True, True )
-                    ( List.length buyButtons == 4 && List.all (\b -> b.h >= 9 && inBounds b) buyButtons
+                    ( List.length buyButtons == 5 && List.all (\b -> b.h >= 9 && inBounds b) buyButtons
                     , List.length footerButtons == 2 && List.all (\b -> b.h >= 9 && inBounds b) footerButtons
                     , List.all (\b -> List.all (\o -> b.id == o.id || not (overlaps b o)) buttons) buttons
                     )
@@ -2852,15 +2933,15 @@ upgradeTests =
                     sprites = xs (\r -> Maybe.map .x r.sprite)
                     levels = xs (\r -> r.level.x)
                     pills = xs (\r -> r.pill.x)
-                    gauged = List.filter (\r -> r.kind /= "scan") rows
+                    gauged = List.filter (\r -> r.kind /= "scan" && r.kind /= "laser") rows
                     gaugeXs = List.map (\r -> Maybe.map .x r.gauge) gauged
-                    scannerNoGauge = List.any (\r -> r.kind == "scan" && r.gauge == Nothing) rows
+                    noGaugeRows = List.filter (\r -> r.kind == "scan" || r.kind == "laser") rows
                 in
                 Expect.equal
                     ( ( True, True ), ( ( True, True ), True ) )
                     ( ( allSame sprites, allSame levels )
                     , ( ( allSame pills, allSame gaugeXs )
-                      , List.length rows == 4 && scannerNoGauge && List.length (List.filterMap .gauge gauged) == 3
+                      , List.length rows == 5 && List.all (\r -> r.gauge == Nothing) noGaugeRows && List.length noGaugeRows == 2 && List.length (List.filterMap .gauge gauged) == 3
                       )
                     )
         , test "station header wallet shows the scrap count and the panel has no stat strip" <|
@@ -2891,12 +2972,12 @@ upgradeTests =
                         r.pill.x >= r.rect.x && r.pill.y >= r.rect.y && r.pill.x + r.pill.w <= r.rect.x + r.rect.w && r.pill.y + r.pill.h <= r.rect.y + r.rect.h
                 in
                 Expect.equal True
-                    ( List.length rows == 4 && List.all covers rows && List.all (\r -> r.sprite /= Nothing) rows )
+                    ( List.length rows == 5 && List.all covers rows && List.all (\r -> r.sprite /= Nothing) rows )
         , test "maxed fuel and scanner rows show their max levels and MAX pills" <|
             \_ ->
                 let
                     maxed =
-                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0, scanner = 4 }, parts = 200 }
+                        { docked | upgrades = { fuelTank = 5, oxygenTank = 0, actionSlots = 0, scanner = 4, laser = 0 }, parts = 200 }
 
                     layout =
                         stationLayoutOf maxed
@@ -2925,7 +3006,7 @@ upgradeTests =
                         stationLayoutOf poor |> Maybe.map .rows |> Maybe.withDefault []
                 in
                 Expect.equal True
-                    (List.length rows == 4 && List.all (\r -> r.pill.enabled == False) rows)
+                    (List.length rows == 5 && List.all (\r -> r.pill.enabled == False) rows)
         , test "refuel carries its 3-scrap price and undock carries none" <|
             \_ ->
                 let
@@ -2993,7 +3074,7 @@ upgradeTests =
                 Expect.equal
                     ( ScreenStation, True, True )
                     ( resized.screen
-                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 6) layout == Just True
+                    , Maybe.map (\l -> l.box.h <= view.world.height && l.box.w <= view.world.width && List.all inBounds l.buttons && List.length l.buttons == 7) layout == Just True
                     , Maybe.map (\l -> List.all (\b -> b.h >= 9) l.buttons) layout == Just True
                     )
         ]
@@ -3449,6 +3530,27 @@ navigationTests =
                             preview.frame.borders
                 in
                 Expect.equal True (hasBorder { x = 1, y = 0 } "bottom")
+        , test "a level-1 laser keeps a mineable tile in range inside the outline" <|
+            \_ ->
+                let
+                    -- seed 42: with one slot left, (1,1) is two tiles from the ship,
+                    -- so a level-1 laser can still fire at it from where it stands
+                    on =
+                        { base | interactive = True, queue = [ Scan, Scan, Scan ], upgrades = { noUpgrades | laser = 1 } }
+
+                    preview =
+                        drawView on
+
+                    hasBorder coord side =
+                        List.any
+                            (\b ->
+                                { col = b.col, row = b.row }
+                                    == worldToViewport on coord
+                                    && b.side == side
+                            )
+                            preview.frame.borders
+                in
+                Expect.equal False (hasBorder { x = 1, y = 0 } "bottom")
         , test "mineable tiles still block movement and selection behind them" <|
             \_ ->
                 let
@@ -3486,6 +3588,17 @@ navigationTests =
                         tapAt on ringMineableCell
                 in
                 Expect.equal [ North, Laser ringMineableCell ] tapped.queue
+        , test "a level-1 laser commits from two tiles away with no move" <|
+            \_ ->
+                let
+                    -- seed 42: (-1,-1) is two tiles away from the ship at (0,0)
+                    on =
+                        { base | interactive = True, upgrades = { noUpgrades | laser = 1 } }
+
+                    tapped =
+                        tapAt on ringMineableCell
+                in
+                Expect.equal [ Laser ringMineableCell ] tapped.queue
         , test "tapping an out-of-range mineable tile appends nothing" <|
             \_ ->
                 let
@@ -6974,7 +7087,7 @@ persistenceTests =
                 , oxygen = 4
                 , parts = 7
                 , turn = 3
-                , upgrades = { fuelTank = 1, oxygenTank = 2, actionSlots = 0, scanner = 2 }
+                , upgrades = { fuelTank = 1, oxygenTank = 2, actionSlots = 0, scanner = 2, laser = 3 }
             }
 
         roundTrip saved =
@@ -7056,6 +7169,18 @@ persistenceTests =
                 in
                 Expect.equal ( True, False, Just 0 )
                     ( decoded /= Nothing, String.contains "scanner" legacy, Maybe.map (.upgrades >> .scanner) decoded )
+        , test "a pre-laser save decodes with the laser at its starting level" <|
+            \_ ->
+                let
+                    legacy =
+                        payloadOf dockedRun
+                            |> String.replace ",\"laser\":3" ""
+
+                    decoded =
+                        decodeSave legacy
+                in
+                Expect.equal ( True, False, ( Just 0, Just 2 ) )
+                    ( decoded /= Nothing, String.contains "\"laser\"" legacy, ( Maybe.map (.upgrades >> .laser) decoded, Maybe.map (.upgrades >> .scanner) decoded ) )
         , test "the save payload omits endReason and still decodes a v2 save that has it" <|
             \_ ->
                 let
@@ -8185,6 +8310,83 @@ miningTests =
                         resolve { m | queue = [ Laser ringMineableCell ] }
                 in
                 Expect.equal ( { x = 0, y = -1 }, startFuel ) ( after.ship, after.fuel )
+        , test "laser range grows by one per level from 1 to 5" <|
+            \_ ->
+                Expect.equal [ 1, 2, 3, 4, 5 ]
+                    (List.map (\level -> laserRange { base | upgrades = { noUpgrades | laser = level } }) (List.range 0 4))
+        , test "the range is a Manhattan diamond" <|
+            \_ ->
+                let
+                    levelOne =
+                        { base | upgrades = { noUpgrades | laser = 1 } }
+                in
+                Expect.equal [ False, True, True, False, False ]
+                    [ withinLaserRange base { x = 0, y = 0 } { x = 1, y = 1 }
+                    , withinLaserRange levelOne { x = 0, y = 0 } { x = 1, y = 1 }
+                    , withinLaserRange levelOne { x = 0, y = 0 } { x = 2, y = 0 }
+                    , withinLaserRange levelOne { x = 0, y = 0 } { x = 2, y = 1 }
+                    , withinLaserRange levelOne { x = 0, y = 0 } { x = 3, y = 0 }
+                    ]
+        , test "an out-of-range laser does not fire: no event, no cycle, no yield" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = 0 } }
+
+                    ( after, events ) =
+                        stepWithEvents (Laser ringMineableCell) m
+                in
+                Expect.equal ( [], ( m.mined, ( m.parts, ( m.fuel, m.oxygen ) ) ) )
+                    ( events, ( after.mined, ( after.parts, ( after.fuel, after.oxygen ) ) ) )
+        , test "a bumped move can leave the queued laser out of range and it stays silent" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 }, queue = [ West, Laser ringIceCell ] }
+
+                    after =
+                        resolve m
+                in
+                Expect.equal ( { x = 0, y = -1 }, ( m.mined, m.parts ) )
+                    ( after.ship, ( after.mined, after.parts ) )
+        , test "a level-1 laser fires from two tiles away" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = 0 }, upgrades = { noUpgrades | laser = 1 }, queue = [ Laser ringMineableCell ] }
+
+                    after =
+                        resolve m
+                in
+                Expect.equal ( 1, 1 ) ( hitsOn after.mined ringMineableCell, after.parts )
+        , test "an armed laser hover mark only shows for a committable target" <|
+            \_ ->
+                let
+                    markOn m =
+                        (drawView m).frame.marks
+                            |> List.any (\mk -> mk.kind == "laser")
+
+                    inRange =
+                        { base | interactive = True, armed = Just (Laser { x = 0, y = 0 }), hovered = Just ringMineableCell }
+
+                    tooFar =
+                        { base | interactive = True, queue = [ Scan, Scan ], ship = { x = 1, y = 0 }, armed = Just (Laser { x = 1, y = 0 }), hovered = Just ringMineableCell }
+
+                    levelOne =
+                        { base | interactive = True, upgrades = { noUpgrades | laser = 1 }, armed = Just (Laser { x = 0, y = 0 }), hovered = Just ringMineableCell }
+                in
+                Expect.equal [ True, False, True ] [ markOn inRange, markOn tooFar, markOn levelOne ]
+        , test "an out-of-range laser leaves the queue action as a no-op" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = 0 }, queue = [ Laser ringMineableCell ] }
+
+                    after =
+                        resolve m
+                in
+                Expect.equal ( Dict.empty, m.parts, m.oxygen )
+                    ( after.mined, after.parts, after.oxygen )
         , test "the tutorial ring ice yields 1 O2 and 4 fuel on its first hit, then exhausts on its second" <|
             \_ ->
                 let
@@ -8722,6 +8924,30 @@ singleSlotSkillTests =
                 in
                 Expect.equal ( [ North, North, West ], True )
                     ( after.queue, laserArmed after )
+        , test "Laser queues immediately from range with a level-1 laser" <|
+            \_ ->
+                let
+                    -- queue end at (0,-3); ring debris (-1,-1) is 3 tiles away
+                    farQueue =
+                        { base | interactive = True, queue = [ North, North, North ] }
+
+                    farKnown =
+                        { farQueue | known = Set.insert (key ringMineableCell) farQueue.known }
+
+                    levelTwo =
+                        { farKnown | upgrades = { noUpgrades | laser = 2 } }
+
+                    levelOne =
+                        { farKnown | upgrades = { noUpgrades | laser = 1 } }
+
+                    afterTwo =
+                        step (AbilitySlot 3) levelTwo
+
+                    afterOne =
+                        step (AbilitySlot 3) levelOne
+                in
+                Expect.equal ( [ North, North, North, Laser ringMineableCell ], ( Nothing, ( [ North, North, North ], True ) ) )
+                    ( afterTwo.queue, ( afterTwo.armed, ( afterOne.queue, laserArmed afterOne ) ) )
         , test "more than one slot left arms instead of queueing" <|
             \_ ->
                 let
@@ -9183,7 +9409,7 @@ freighterBuildTests =
             \_ ->
                 let
                     upgraded =
-                        { base | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1, scanner = 0 } }
+                        { base | upgrades = { fuelTank = 0, oxygenTank = 0, actionSlots = 1, scanner = 0, laser = 0 } }
 
                     m =
                         ready 100 Hull upgraded
