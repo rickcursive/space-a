@@ -680,12 +680,19 @@ initialCycles seed c tile =
         2
 
     else
+        let
+            h =
+                hash seed c.x (c.y + 101)
+        in
         case tile of
             Ice ->
-                2 + modBy 4 (hash seed c.x (c.y + 101))
+                2 + modBy 4 h
+
+            MineableDebris ->
+                2 + modBy 4 h
 
             _ ->
-                1 + modBy 3 (hash seed c.x (c.y + 101))
+                1 + modBy 3 h
 
 
 hitsOn : Dict ( Int, Int ) Int -> Coord -> Int
@@ -3609,15 +3616,18 @@ yieldFor seed c hitIndex tile =
     in
     case tile of
         MineableDebris ->
-            -- the tutorial debris tile always yields a part
-            if c == ringMineableCell then
-                { noYield | part = 1 }
+            let
+                hitScrap =
+                    if hitIndex < 2 then
+                        1
 
-            else if modBy 2 roll == 0 then
-                { noYield | part = 1 }
+                    else if modBy 2 roll == 0 then
+                        1
 
-            else
-                noYield
+                    else
+                        0
+            in
+            { noYield | part = hitScrap + exhaustsPart exhausts }
 
         Ice ->
             if hitIndex < 2 then

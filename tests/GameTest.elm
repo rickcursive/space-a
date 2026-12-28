@@ -7918,8 +7918,11 @@ miningTests =
                                     let
                                         c =
                                             { x = x, y = y }
+
+                                        tile =
+                                            tileAtWith (corridor seed) seed c
                                     in
-                                    if tileAtWith (corridor seed) seed c == MineableDebris && (yieldFor seed c 0 MineableDebris).part == 0 then
+                                    if tile == MineableDebris && initialCycles seed c tile > 3 && (yieldFor seed c 2 tile).part == 0 then
                                         Just ( seed, c )
 
                                     else
@@ -7972,7 +7975,7 @@ miningTests =
                 in
                 Expect.equal ( 0, 0, 1 )
                     ( (after 0).parts, (after 1).parts, (after 2).parts )
-        , test "ice tiles have 2 to 5 cycles and mineable debris 1 to 3" <|
+        , test "ice and mineable debris tiles have 2 to 5 cycles" <|
             \_ ->
                 let
                     coord =
@@ -7991,7 +7994,21 @@ miningTests =
                         Dict.fromList [ ( key coord, debrisCycles ) ]
                 in
                 Expect.equal ( True, True, Empty )
-                    ( debrisCycles >= 1 && debrisCycles <= 3, iceCycles >= 2 && iceCycles <= 5, tileAtWithIndexAt stationCoord Set.empty exhausted base.corridorIndex 42 coord )
+                    ( debrisCycles >= 2 && debrisCycles <= 5, iceCycles >= 2 && iceCycles <= 5, tileAtWithIndexAt stationCoord Set.empty exhausted base.corridorIndex 42 coord )
+        , test "mineable debris cycles stay within 2 to 5 and are seed-deterministic" <|
+            \_ ->
+                let
+                    coords =
+                        List.map (\seed -> firstTile seed (\t -> t == MineableDebris)) (List.range 1 25)
+
+                    cyclesFor seed coord =
+                        ( initialCycles seed coord MineableDebris, initialCycles seed coord MineableDebris )
+
+                    results =
+                        List.map2 cyclesFor (List.range 1 25) coords
+                in
+                Expect.equal True
+                    (List.all (\( a, b ) -> a >= 2 && a <= 5 && a == b) results)
         , test "later non-exhausting ice hits roll fuel 1-4 and oxygen 0-1 with no scrap" <|
             \_ ->
                 let
@@ -8006,7 +8023,7 @@ miningTests =
                 in
                 Expect.equal True
                     (List.all (\o -> o.fuel >= 1 && o.fuel <= 4 && o.oxygen >= 0 && o.oxygen <= 1 && o.part == 0) yields)
-        , test "ice never yields zero fuel and debris rolls a part or nothing" <|
+        , test "ice never yields zero fuel and later debris hits roll a part or nothing" <|
             \_ ->
                 let
                     iceCoord =
@@ -8016,12 +8033,12 @@ miningTests =
                         List.map (\hit -> yieldFor 42 iceCoord hit Ice) (List.range 0 4)
 
                     debrisYields =
-                        List.map (\seed -> yieldFor seed { x = 10, y = 10 } 0 MineableDebris) (List.range 1 30)
+                        List.map (\seed -> yieldFor seed (firstTile seed (\t -> t == MineableDebris)) 2 MineableDebris) (List.range 1 30)
                 in
                 Expect.equal ( True, True, True )
                     ( List.all (\o -> o.fuel >= 1) iceHits
-                    , List.all (\o -> o.part == 0 || o.part == 1) debrisYields
-                    , List.any (\o -> o.part == 1) debrisYields
+                    , List.all (\o -> o.part <= 2) debrisYields
+                    , List.any (\o -> o.part == 0) debrisYields
                     )
         , test "ice cycles stay within 2 to 5 and are seed-deterministic" <|
             \_ ->
@@ -8099,10 +8116,128 @@ miningTests =
             \_ ->
                 Expect.equal ( yieldFor 42 ringMineableCell 0 MineableDebris, yieldFor 7 { x = 5, y = 5 } 1 Ice )
                     ( yieldFor 42 ringMineableCell 0 MineableDebris, yieldFor 7 { x = 5, y = 5 } 1 Ice )
-        , test "the tutorial debris yields a part on every hit" <|
+        , test "the tutorial debris gives 1 scrap on the first hit and 2 on its exhausting second" <|
             \_ ->
-                Expect.equal ( 1, 1 )
-                    ( (yieldFor 42 ringMineableCell 0 MineableDebris).part, (yieldFor 42 ringMineableCell 1 MineableDebris).part )
+                let
+                    m =
+                        { base | ship = { x = 1, y = 0 }, queue = [ Laser ringMineableCell ] }
+
+                    afterOne =
+                        resolve m
+
+                    afterTwo =
+                        resolve { m | mined = Dict.fromList [ ( key ringMineableCell, 1 ) ] }
+                in
+                Expect.equal [ 1, 2, 1, 2 ]
+                    [ afterOne.parts
+                    , afterTwo.parts
+                    , (yieldFor 42 ringMineableCell 0 MineableDebris).part
+                    , (yieldFor 42 ringMineableCell 1 MineableDebris).part
+                    ]
+        , test "the first two hits of a non-exhausting mineable debris grant 1 scrap" <|
+            \_ ->
+                let
+                    findNonExhausting seed =
+                        List.concatMap
+                            (\y ->
+                                List.filterMap
+                                    (\x ->
+                                        let
+                                            c =
+                                                { x = x, y = y }
+
+                                            t =
+                                                tileAtWith (corridor seed) seed c
+                                        in
+                                        if t == MineableDebris && initialCycles seed c t >= 3 then
+                                            Just ( seed, c )
+
+                                        else
+                                            Nothing
+                                    )
+                                    (List.range 0 20)
+                            )
+                            (List.range 0 20)
+
+                    candidates =
+                        List.concatMap findNonExhausting [ 1, 2, 3, 7, 42 ]
+
+                    yields =
+                        List.map (\( seed, c ) -> ( (yieldFor seed c 0 MineableDebris).part, (yieldFor seed c 1 MineableDebris).part )) candidates
+                in
+                Expect.equal True (not (List.isEmpty yields) && List.all (\( a, b ) -> a == 1 && b == 1) yields)
+        , test "a non-exhausting later debris hit adds no extra scrap" <|
+            \_ ->
+                let
+                    tile =
+                        MineableDebris
+
+                    partsFor seed =
+                        List.concatMap
+                            (\y ->
+                                List.concatMap
+                                    (\x ->
+                                        let
+                                            c =
+                                                { x = x, y = y }
+
+                                            t =
+                                                tileAtWith (corridor seed) seed c
+
+                                            cycles =
+                                                initialCycles seed c tile
+                                        in
+                                        if t == tile && cycles >= 4 then
+                                            [ (yieldFor seed c 2 tile).part ]
+
+                                        else
+                                            []
+                                    )
+                                    (List.range 0 20)
+                            )
+                            (List.range 0 20)
+
+                    parts =
+                        List.concatMap partsFor [ 1, 2, 3, 7, 42 ]
+                in
+                Expect.equal True (not (List.isEmpty parts) && List.all (\p -> p == 0 || p == 1) parts)
+        , test "the exhausting debris hit adds 1 scrap to its roll" <|
+            \_ ->
+                let
+                    coord =
+                        { x = 10, y = 10 }
+
+                    exhausts hit =
+                        hit + 1 == initialCycles 42 coord MineableDebris
+
+                    hits =
+                        List.filter exhausts (List.range 1 4)
+
+                    rolls =
+                        List.map (\hit -> ( hit, (yieldFor 42 coord hit MineableDebris).part )) hits
+                in
+                Expect.equal True
+                    (not (List.isEmpty rolls) && List.all (\( _, part ) -> part >= 1 && part <= 2) rolls)
+        , test "the exhausting ring debris hit shows and logs +2 scrap in one entry" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 1, y = 0 }, queue = [ Laser ringMineableCell ], mined = Dict.fromList [ ( key ringMineableCell, 1 ) ] }
+
+                    after =
+                        resolve m
+
+                    cue =
+                        runUntil (\x -> cueKind x == Just "laser") (stepMsg Submit m)
+                            |> drawView
+                            |> .frame
+                            |> .cue
+                in
+                Expect.equal ( 2, [ ( YieldPart, 2 ) ], Just [ { resource = "part", amount = 2 } ] )
+                    ( after.parts
+                    , List.map (\e -> ( e.resource, e.amount )) after.log
+                    , Maybe.map .gains cue
+                    )
         , test "a mineable debris whiff grants nothing and still consumes a cycle" <|
             \_ ->
                 case whiffDebris of
@@ -8112,12 +8247,12 @@ miningTests =
                                 init seed
 
                             m =
-                                { baseModel | ship = { x = coord.x + 1, y = coord.y }, queue = [ Laser coord ] }
+                                { baseModel | ship = { x = coord.x + 1, y = coord.y }, queue = [ Laser coord ], mined = Dict.fromList [ ( key coord, 2 ) ] }
 
                             after =
                                 resolve m
                         in
-                        Expect.equal ( 0, ( startFuel, startOxygen, initialCycles seed coord MineableDebris - 1 ) )
+                        Expect.equal ( 0, ( startFuel, startOxygen, initialCycles seed coord MineableDebris - 3 ) )
                             ( after.parts, ( after.fuel, after.oxygen, remainingCycles seed after.mined coord MineableDebris ) )
 
                     Nothing ->
@@ -8131,7 +8266,7 @@ miningTests =
                                 init seed
 
                             start =
-                                { seedBase | ship = { x = coord.x + 1, y = coord.y }, queue = [ Laser coord ] }
+                                { seedBase | ship = { x = coord.x + 1, y = coord.y }, queue = [ Laser coord ], mined = Dict.fromList [ ( key coord, 2 ) ] }
 
                             cue =
                                 runUntil (\m -> cueKind m == Just "laser") (stepMsg Submit start)
