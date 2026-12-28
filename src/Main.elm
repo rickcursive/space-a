@@ -362,9 +362,16 @@ type alias CueView =
     { kind : String
     , resource : String
     , amount : Int
+    , gains : List GainView
     , progress : Float
     , x : Float
     , y : Float
+    }
+
+
+type alias GainView =
+    { resource : String
+    , amount : Int
     }
 
 
@@ -453,6 +460,18 @@ type Yield
     | YieldOxygen
     | YieldFuel
     | YieldNothing
+
+
+type alias MinedYield =
+    { part : Int
+    , oxygen : Int
+    , fuel : Int
+    }
+
+
+noYield : MinedYield
+noYield =
+    { part = 0, oxygen = 0, fuel = 0 }
 
 
 type Action
@@ -652,8 +671,8 @@ baseTileAt anchor cleared index seed c =
                         seededTile seed c
 
 
-initialCycles : Seed -> Coord -> Int
-initialCycles seed c =
+initialCycles : Seed -> Coord -> Tile -> Int
+initialCycles seed c tile =
     if c == ringIceCell then
         3
 
@@ -661,7 +680,12 @@ initialCycles seed c =
         2
 
     else
-        1 + modBy 3 (hash seed c.x (c.y + 101))
+        case tile of
+            Ice ->
+                2 + modBy 4 (hash seed c.x (c.y + 101))
+
+            _ ->
+                1 + modBy 3 (hash seed c.x (c.y + 101))
 
 
 hitsOn : Dict ( Int, Int ) Int -> Coord -> Int
@@ -673,14 +697,14 @@ applyHits : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile -> Tile
 applyHits hits seed c tile =
     case tile of
         MineableDebris ->
-            if hitsOn hits c >= initialCycles seed c then
+            if hitsOn hits c >= initialCycles seed c tile then
                 Empty
 
             else
                 tile
 
         Ice ->
-            if hitsOn hits c >= initialCycles seed c then
+            if hitsOn hits c >= initialCycles seed c tile then
                 Empty
 
             else
@@ -690,9 +714,9 @@ applyHits hits seed c tile =
             tile
 
 
-remainingCycles : Seed -> Dict ( Int, Int ) Int -> Coord -> Int
-remainingCycles seed hits c =
-    max 0 (initialCycles seed c - hitsOn hits c)
+remainingCycles : Seed -> Dict ( Int, Int ) Int -> Coord -> Tile -> Int
+remainingCycles seed hits c tile =
+    max 0 (initialCycles seed c tile - hitsOn hits c)
 
 
 isMineableTile : Tile -> Bool
@@ -1751,12 +1775,12 @@ startOxygen =
 
 fuelPickupAmount : Int
 fuelPickupAmount =
-    8
+    4
 
 
 oxygenPickupAmount : Int
 oxygenPickupAmount =
-    2
+    1
 
 
 logCap : Int
@@ -1764,9 +1788,26 @@ logCap =
     5
 
 
-logPickup : Yield -> Coord -> List PickupLogEntry -> List PickupLogEntry
-logPickup yield target entries =
-    List.take logCap ({ resource = yield, amount = yieldAmount yield, age = 0, target = target } :: entries)
+logPickup : Yield -> Int -> Coord -> List PickupLogEntry -> List PickupLogEntry
+logPickup yield amount target entries =
+    List.take logCap ({ resource = yield, amount = amount, age = 0, target = target } :: entries)
+
+
+logYield : MinedYield -> Coord -> List PickupLogEntry -> List PickupLogEntry
+logYield outcome target entries =
+    List.foldl
+        (\( yield, amount ) acc ->
+            if amount > 0 then
+                logPickup yield amount target acc
+
+            else
+                acc
+        )
+        entries
+        [ ( YieldPart, outcome.part )
+        , ( YieldOxygen, outcome.oxygen )
+        , ( YieldFuel, outcome.fuel )
+        ]
 
 
 logFlyDuration : Float
@@ -3454,7 +3495,7 @@ type Event
     | Stalled Coord
     | Scanned
     | Pinged String String
-    | Mined Coord Yield
+    | Mined Coord MinedYield
     | Ticked
 
 
@@ -3526,7 +3567,7 @@ laserWithEvents target model =
             adjacent && isMineableTile tile
     in
     if not mines then
-        ( model, [ Mined target YieldNothing ] )
+        ( model, [ Mined target noYield ] )
 
     else
         let
@@ -3540,61 +3581,62 @@ laserWithEvents target model =
                 Dict.insert (key target) (hitIndex + 1) model.mined
 
             withYield =
-                case outcome of
-                    YieldPart ->
-                        { model | mined = mined, parts = model.parts + 1, log = logPickup outcome target model.log }
-
-                    YieldOxygen ->
-                        { model | mined = mined, oxygen = model.oxygen + oxygenPickupAmount, log = logPickup outcome target model.log }
-
-                    YieldFuel ->
-                        { model | mined = mined, fuel = model.fuel + fuelPickupAmount, log = logPickup outcome target model.log }
-
-                    YieldNothing ->
-                        { model | mined = mined }
+                { model
+                    | mined = mined
+                    , parts = model.parts + outcome.part
+                    , oxygen = model.oxygen + outcome.oxygen
+                    , fuel = model.fuel + outcome.fuel
+                    , log = logYield outcome target model.log
+                }
         in
         ( withYield, [ Mined target outcome ] )
 
 
-yieldFor : Seed -> Coord -> Int -> Tile -> Yield
+yieldFor : Seed -> Coord -> Int -> Tile -> MinedYield
 yieldFor seed c hitIndex tile =
     let
         roll =
             modBy 4 (hash seed (c.x * 31 + hitIndex) (c.y * 17 + 7))
+
+        fuelRoll =
+            1 + roll
+
+        oxygenRoll =
+            modBy 2 (hash seed (c.x * 17 + hitIndex) (c.y * 31 + 13))
+
+        exhausts =
+            hitIndex + 1 >= initialCycles seed c tile
     in
     case tile of
         MineableDebris ->
             -- the tutorial debris tile always yields a part
             if c == ringMineableCell then
-                YieldPart
+                { noYield | part = 1 }
 
             else if modBy 2 roll == 0 then
-                YieldPart
+                { noYield | part = 1 }
 
             else
-                YieldNothing
+                noYield
 
         Ice ->
-            -- the tutorial ice tile is scripted: oxygen, fuel, oxygen
-            if c == ringIceCell then
-                case hitIndex of
-                    0 ->
-                        YieldOxygen
-
-                    1 ->
-                        YieldFuel
-
-                    _ ->
-                        YieldOxygen
-
-            else if modBy 2 roll == 0 then
-                YieldOxygen
+            if hitIndex < 2 then
+                { part = exhaustsPart exhausts, oxygen = oxygenPickupAmount, fuel = fuelPickupAmount }
 
             else
-                YieldFuel
+                { part = exhaustsPart exhausts, oxygen = oxygenRoll, fuel = fuelRoll }
 
         _ ->
-            YieldNothing
+            noYield
+
+
+exhaustsPart : Bool -> Int
+exhaustsPart exhausts =
+    if exhausts then
+        1
+
+    else
+        0
 
 
 step : Action -> Model -> Model
@@ -3804,7 +3846,7 @@ type Phase
     | StallPhase Coord
     | ScanPhase
     | PingPhase String String
-    | LaserPhase Coord Yield
+    | LaserPhase Coord MinedYield
     | TickPhase
 
 
@@ -5757,36 +5799,25 @@ resourceName yield =
             "nothing"
 
 
-yieldAmount : Yield -> Int
-yieldAmount yield =
-    case yield of
-        YieldPart ->
-            1
+outcomeGains : MinedYield -> List GainView
+outcomeGains outcome =
+    List.filterMap identity
+        [ if outcome.part > 0 then
+            Just { resource = "part", amount = outcome.part }
 
-        YieldOxygen ->
-            oxygenPickupAmount
+          else
+            Nothing
+        , if outcome.oxygen > 0 then
+            Just { resource = "oxygen", amount = outcome.oxygen }
 
-        YieldFuel ->
-            fuelPickupAmount
+          else
+            Nothing
+        , if outcome.fuel > 0 then
+            Just { resource = "fuel", amount = outcome.fuel }
 
-        YieldNothing ->
-            0
-
-
-yieldTag : Yield -> String
-yieldTag yield =
-    case yield of
-        YieldPart ->
-            "part"
-
-        YieldOxygen ->
-            "oxygen"
-
-        YieldFuel ->
-            "fuel"
-
-        YieldNothing ->
-            ""
+          else
+            Nothing
+        ]
 
 
 tileCode : Tile -> String
@@ -5839,7 +5870,7 @@ cellCode model c =
 
             second =
                 if isMineableTile tile then
-                    String.fromInt (remainingCycles model.seed model.mined c)
+                    String.fromInt (remainingCycles model.seed model.mined c tile)
 
                 else
                     variant
@@ -6277,12 +6308,6 @@ bordersForCells model cells =
         (Set.toList cells)
 
 
-type Flash
-    = FuelFlash
-    | OxygenFlash
-    | TickFlash
-
-
 drawView : Model -> DrawView
 drawView model =
         let
@@ -6332,6 +6357,7 @@ drawView model =
                                     { kind = "bump"
                                     , resource = ""
                                     , amount = 0
+                                    , gains = []
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
@@ -6342,6 +6368,7 @@ drawView model =
                                     { kind = "stall"
                                     , resource = ""
                                     , amount = 0
+                                    , gains = []
                                     , progress = phaseProgressValue
                                     , x = shipScreenX
                                     , y = shipScreenY
@@ -6352,6 +6379,7 @@ drawView model =
                                     { kind = "scan"
                                     , resource = ""
                                     , amount = 0
+                                    , gains = []
                                     , progress = phaseProgressValue
                                     , x = shipScreenX
                                     , y = shipScreenY
@@ -6362,6 +6390,7 @@ drawView model =
                                     { kind = "ping"
                                     , resource = reading ++ ":" ++ tilt
                                     , amount = 0
+                                    , gains = []
                                     , progress = clamp 0 1 (exec.elapsed / pingDuration)
                                     , x = shipScreenX
                                     , y = shipScreenY
@@ -6374,8 +6403,9 @@ drawView model =
                                 in
                                 Just
                                     { kind = "laser"
-                                    , resource = yieldTag outcome
-                                    , amount = yieldAmount outcome
+                                    , resource = ""
+                                    , amount = 0
+                                    , gains = outcomeGains outcome
                                     , progress = phaseProgressValue
                                     , x = px
                                     , y = py
@@ -6386,6 +6416,7 @@ drawView model =
                                     { kind = "tick"
                                     , resource = ""
                                     , amount = 0
+                                    , gains = []
                                     , progress = phaseProgressValue
                                     , x = 0
                                     , y = 0
@@ -6418,31 +6449,35 @@ drawView model =
                     Nothing ->
                         List.map actionLabel model.queue
 
-            flashKind : Maybe Flash
-            flashKind =
-                case execInfo of
-                    Just exec ->
-                        case exec.phase of
-                            Just (LaserPhase _ YieldFuel) ->
-                                Just FuelFlash
+            laserOutcome =
+                case Maybe.andThen .phase execInfo of
+                    Just (LaserPhase _ outcome) ->
+                        Just outcome
 
-                            Just (LaserPhase _ YieldOxygen) ->
-                                Just OxygenFlash
-
-                            Just TickPhase ->
-                                Just TickFlash
-
-                            _ ->
-                                Nothing
-
-                    Nothing ->
+                    _ ->
                         Nothing
 
+            yieldsInto field =
+                case laserOutcome of
+                    Just outcome ->
+                        field outcome > 0
+
+                    Nothing ->
+                        False
+
+            tickFlash =
+                case Maybe.andThen .phase execInfo of
+                    Just TickPhase ->
+                        True
+
+                    _ ->
+                        False
+
             fuelFlash =
-                flashKind == Just FuelFlash
+                yieldsInto .fuel
 
             oxygenFlash =
-                flashKind == Just OxygenFlash || flashKind == Just TickFlash
+                yieldsInto .oxygen || tickFlash
 
             parents =
                 if interactiveNow then

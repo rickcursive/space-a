@@ -770,6 +770,16 @@
     return t > 0.5 ? "#f4f8ff" : base;
   }
 
+  var cueGains = function (cue) {
+    if (cue.gains && cue.gains.length) {
+      return cue.gains;
+    }
+    if (cue.amount > 0) {
+      return [{ resource: cue.resource, amount: cue.amount }];
+    }
+    return [];
+  };
+
   function drawCue(cue, s) {
     if (cue.kind === "bump") {
       // debris tile flash
@@ -783,18 +793,35 @@
       ctx.lineWidth = 1;
       ctx.strokeRect(cue.x - r, cue.y - r, s + r * 2, s + r * 2);
     } else if (cue.kind === "laser") {
-      // laser spark on the targeted tile plus a floating yield
+      // laser spark on the targeted tile plus a floating gain per yielded resource
       var pulse = Math.sin(Math.PI * cue.progress);
       ctx.fillStyle = "rgba(255, 120, 90, " + (0.25 + 0.6 * pulse).toFixed(3) + ")";
       ctx.fillRect(cue.x + 4, cue.y + 4, s - 9, s - 9);
       ctx.fillStyle = "rgba(255, 220, 200, " + (0.5 * pulse).toFixed(3) + ")";
       ctx.fillRect(cue.x + 7, cue.y + 7, 2, 2);
-      if (cue.amount > 0) {
-        var gain = "+" + cue.amount;
-        var riseAmt = Math.floor(cue.progress * 8);
-        var gx = Math.floor(cue.x + (s - textWidth(gain)) / 2);
+      var gains = cueGains(cue);
+      var riseAmt = Math.floor(cue.progress * 8);
+      for (var gi = 0; gi < gains.length; gi++) {
+        var gainEntry = gains[gi];
+        var gain = "+" + gainEntry.amount;
         var gy = Math.floor(cue.y) - riseAmt;
-        var gcolor = cue.resource === "fuel" ? "#7fc48f" : cue.resource === "oxygen" ? "#a6ecff" : "#d8c46a";
+        var gcolor = gainEntry.resource === "fuel" ? "#7fc48f" : gainEntry.resource === "oxygen" ? "#a6ecff" : "#d8c46a";
+        var gx;
+        if (gains.length > 1) {
+          // stack multiple gains side by side so each stays centred on the tile
+          var totalW = 0;
+          for (var wi = 0; wi < gains.length; wi++) {
+            totalW += textWidth("+" + gains[wi].amount) + 2;
+          }
+          totalW -= 2;
+          var run = 0;
+          for (var pi = 0; pi < gi; pi++) {
+            run += textWidth("+" + gains[pi].amount) + 2;
+          }
+          gx = Math.floor(cue.x + (s - totalW) / 2 + run);
+        } else {
+          gx = Math.floor(cue.x + (s - textWidth(gain)) / 2);
+        }
         ctx.globalAlpha = 1 - cue.progress;
         drawText(gain, gx, gy, gcolor);
         ctx.globalAlpha = 1;

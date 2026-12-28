@@ -4844,7 +4844,7 @@ executionTests =
                 in
                 Expect.equal ( [ "E", "Scan" ], [ "Scan" ], Just 0 )
                     ( initial.queue, afterMove.queue, initial.activeSlot )
-        , test "mining flashes the matching gauge" <|
+        , test "mining flashes both gauges" <|
             \_ ->
                 let
                     start =
@@ -4854,9 +4854,9 @@ executionTests =
                         runUntil (\m -> cueKind m == Just "laser") (submitted start)
                             |> drawView
                 in
-                Expect.equal ( False, True, Just "laser" )
+                Expect.equal ( True, True, Just "laser" )
                     ( laserView.frame.hud.fuelFlash, laserView.frame.hud.oxygenFlash, Maybe.map .kind laserView.frame.cue )
-        , test "laser cue carries the yield and amount" <|
+        , test "laser cue carries a gain for each yielded resource" <|
             \_ ->
                 let
                     start =
@@ -4868,8 +4868,8 @@ executionTests =
                             |> .frame
                             |> .cue
                 in
-                Expect.equal ( Just "oxygen", Just oxygenPickupAmount )
-                    ( Maybe.map .resource cue, Maybe.map .amount cue )
+                Expect.equal ( Just [ { resource = "oxygen", amount = oxygenPickupAmount }, { resource = "fuel", amount = fuelPickupAmount } ] )
+                    ( Maybe.map .gains cue )
         , test "a stalled move shows the stall cue at the ship" <|
             \_ ->
                 let
@@ -7617,12 +7617,12 @@ pickupLogTests =
             { initialModel | saved = snapshot m }
     in
     describe "pickup log"
-        [ test "a laser hit yielding oxygen logs the oxygen amount" <|
+        [ test "a laser hit yielding both resources logs fuel then oxygen" <|
             \_ ->
-                Expect.equal [ oxygenEntry ] pickedUp.log
-        , test "a laser hit yielding fuel logs the fuel amount" <|
+                Expect.equal [ fuelEntry, oxygenEntry ] pickedUp.log
+        , test "the second fixed ice hit logs the same fuel then oxygen entries" <|
             \_ ->
-                Expect.equal [ fuelEntry ] (resolve { atIce | mined = Dict.fromList [ ( key iceCoord, 1 ) ] }).log
+                Expect.equal [ fuelEntry, oxygenEntry ] (resolve { atIce | mined = Dict.fromList [ ( key iceCoord, 1 ) ] }).log
         , test "a laser hit yielding a part logs one part" <|
             \_ ->
                 let
@@ -7642,17 +7642,13 @@ pickupLogTests =
                 Expect.equal [] (resolve atDebris).log
         , test "the newest pickup is first" <|
             \_ ->
-                let
-                    both =
-                        resolve { pickedUp | mined = Dict.fromList [ ( key iceCoord, 1 ) ], queue = [ Laser iceCoord ] }
-                in
-                Expect.equal [ fuelEntry, oxygenEntry ] both.log
+                Expect.equal [ YieldFuel, YieldOxygen ] (List.map .resource pickedUp.log)
         , test "the log keeps only the five most recent pickups" <|
             \_ ->
                 let
                     entries =
                         List.range 1 6
-                            |> List.foldl (\i acc -> logPickup (if modBy 2 i == 0 then YieldFuel else YieldOxygen) iceCoord acc) []
+                            |> List.foldl (\i acc -> logPickup (if modBy 2 i == 0 then YieldFuel else YieldOxygen) (if modBy 2 i == 0 then fuelPickupAmount else oxygenPickupAmount) iceCoord acc) []
                 in
                 Expect.equal [ fuelPickupAmount, oxygenPickupAmount, fuelPickupAmount, oxygenPickupAmount, fuelPickupAmount ] (List.map .amount entries)
         , test "a pickup flies to the log, then sits there for four seconds" <|
@@ -7694,11 +7690,10 @@ pickupLogTests =
         , test "pickups resolved without frames stay in the log unchanged" <|
             \_ ->
                 let
-                    both =
-                        resolve { pickedUp | mined = Dict.fromList [ ( key iceCoord, 1 ) ], queue = [ Laser iceCoord ] }
+                    fresh =
+                        resolve { base | ship = { x = 0, y = -1 }, queue = [ Laser iceCoord ] }
                 in
-                Expect.equal ( [ oxygenEntry ], [ fuelEntry, oxygenEntry ] )
-                    ( pickedUp.log, both.log )
+                Expect.equal [ fuelEntry, oxygenEntry ] fresh.log
         , test "the draw payload lists entries newest first with alpha" <|
             \_ ->
                 let
@@ -7708,6 +7703,16 @@ pickupLogTests =
                 Expect.equal
                     [ ( "oxygen", oxygenPickupAmount, 1 ), ( "fuel", fuelPickupAmount, 0.5 ) ]
                     (List.map (\e -> ( e.resource, e.amount, e.alpha )) view.frame.log)
+        , test "both resources of one ice hit fly to the log" <|
+            \_ ->
+                let
+                    flying =
+                        { base | log = [ { fuelEntry | age = 150 }, { oxygenEntry | age = 150 } ] }
+
+                    view =
+                        drawView flying
+                in
+                Expect.equal [ "fuel", "oxygen" ] (List.map .resource view.frame.logFlights)
         , test "a flying pickup starts at its tile and heads for the log" <|
             \_ ->
                 let
@@ -7747,7 +7752,7 @@ pickupLogTests =
                         advanceTo (logFlyDuration + 4100) done
                 in
                 Expect.equal [ True, True, True, True, False, True ]
-                    [ List.length done.log == 1
+                    [ List.length done.log == 2
                     , whileVisible.frame.animating
                     , not (isIdleFrame (Frame 16) hungry done)
                     , not (isIdleFrame (Frame 16) (advanceLog 16 hungry) hungry)
@@ -7760,7 +7765,7 @@ pickupLogTests =
                     fresh =
                         stepMsg (ScreenAction "play-again") pickedUp |> stepMsg (SeedReceived 7)
                 in
-                Expect.equal ( 1, [] ) ( List.length pickedUp.log, fresh.log )
+                Expect.equal ( 2, [] ) ( List.length pickedUp.log, fresh.log )
         , test "the log is not saved and a restored run has an empty log" <|
             \_ ->
                 let
@@ -7901,6 +7906,30 @@ miningTests =
             m
                 |> stepMsg (AbilitySlot 3)
                 |> tapTile (worldToViewport m target)
+
+        whiffDebris : Maybe ( Seed, Coord )
+        whiffDebris =
+            let
+                candidates seed =
+                    List.concatMap
+                        (\y ->
+                            List.filterMap
+                                (\x ->
+                                    let
+                                        c =
+                                            { x = x, y = y }
+                                    in
+                                    if tileAtWith (corridor seed) seed c == MineableDebris && (yieldFor seed c 0 MineableDebris).part == 0 then
+                                        Just ( seed, c )
+
+                                    else
+                                        Nothing
+                                )
+                                (List.range -20 20)
+                        )
+                        (List.range 0 10)
+            in
+            List.head (List.concatMap candidates (List.range 1 20))
     in
     describe "mining"
         [ test "the laser costs no fuel and leaves the ship in place" <|
@@ -7912,8 +7941,27 @@ miningTests =
                     after =
                         resolve { m | queue = [ Laser ringIceCell ] }
                 in
-                Expect.equal ( { x = 0, y = -1 }, startFuel ) ( after.ship, after.fuel )
-        , test "mining ice yields oxygen then fuel then oxygen on the tutorial tile" <|
+                Expect.equal ( { x = 0, y = -1 }, startFuel + fuelPickupAmount ) ( after.ship, after.fuel )
+        , test "the tutorial ring ice yields 1 O2 and 4 fuel on its first two hits, then rolls" <|
+            \_ ->
+                let
+                    yield =
+                        yieldFor 42 ringIceCell 0 Ice
+
+                    third =
+                        yieldFor 42 ringIceCell 2 Ice
+                in
+                Expect.equal ( { part = 0, oxygen = oxygenPickupAmount, fuel = fuelPickupAmount }, { part = 0, oxygen = oxygenPickupAmount, fuel = fuelPickupAmount } )
+                    ( yield, yieldFor 42 ringIceCell 1 Ice )
+        , test "the third tutorial ice hit rolls fuel 1-4 and oxygen 0-1" <|
+            \_ ->
+                let
+                    third =
+                        yieldFor 42 ringIceCell 2 Ice
+                in
+                Expect.equal True
+                    (third.fuel >= 1 && third.fuel <= 4 && third.oxygen >= 0 && third.oxygen <= 1 && third.part == 1)
+        , test "the exhausting ice hit yields 1 scrap and earlier hits do not" <|
             \_ ->
                 let
                     m =
@@ -7922,22 +7970,124 @@ miningTests =
                     after hit =
                         resolve { m | queue = [ Laser ringIceCell ], mined = Dict.fromList [ ( key ringIceCell, hit ) ] }
                 in
-                Expect.equal ( YieldOxygen, YieldFuel, YieldOxygen )
-                    ( yieldFor 42 ringIceCell 0 Ice, yieldFor 42 ringIceCell 1 Ice, yieldFor 42 ringIceCell 2 Ice )
-        , test "a mineable tile takes 1 to 3 cycles and disappears when exhausted" <|
+                Expect.equal ( 0, 0, 1 )
+                    ( (after 0).parts, (after 1).parts, (after 2).parts )
+        , test "ice tiles have 2 to 5 cycles and mineable debris 1 to 3" <|
             \_ ->
                 let
                     coord =
                         firstTile 42 (\t -> t == MineableDebris)
 
-                    cycles =
-                        initialCycles 42 coord
+                    iceCoord =
+                        firstTile 42 (\t -> t == Ice)
+
+                    debrisCycles =
+                        initialCycles 42 coord MineableDebris
+
+                    iceCycles =
+                        initialCycles 42 iceCoord Ice
 
                     exhausted =
-                        Dict.fromList [ ( key coord, cycles ) ]
+                        Dict.fromList [ ( key coord, debrisCycles ) ]
                 in
-                Expect.equal ( True, Empty )
-                    ( cycles >= 1 && cycles <= 3, tileAtWithIndexAt stationCoord Set.empty exhausted base.corridorIndex 42 coord )
+                Expect.equal ( True, True, Empty )
+                    ( debrisCycles >= 1 && debrisCycles <= 3, iceCycles >= 2 && iceCycles <= 5, tileAtWithIndexAt stationCoord Set.empty exhausted base.corridorIndex 42 coord )
+        , test "later non-exhausting ice hits roll fuel 1-4 and oxygen 0-1 with no scrap" <|
+            \_ ->
+                let
+                    coord =
+                        { x = 5, y = 5 }
+
+                    nonExhausting =
+                        List.filter (\hit -> hit + 1 < initialCycles 7 coord Ice) (List.range 2 4)
+
+                    yields =
+                        List.map (\hit -> yieldFor 7 coord hit Ice) nonExhausting
+                in
+                Expect.equal True
+                    (List.all (\o -> o.fuel >= 1 && o.fuel <= 4 && o.oxygen >= 0 && o.oxygen <= 1 && o.part == 0) yields)
+        , test "ice never yields zero fuel and debris rolls a part or nothing" <|
+            \_ ->
+                let
+                    iceCoord =
+                        firstTile 42 (\t -> t == Ice)
+
+                    iceHits =
+                        List.map (\hit -> yieldFor 42 iceCoord hit Ice) (List.range 0 4)
+
+                    debrisYields =
+                        List.map (\seed -> yieldFor seed { x = 10, y = 10 } 0 MineableDebris) (List.range 1 30)
+                in
+                Expect.equal ( True, True, True )
+                    ( List.all (\o -> o.fuel >= 1) iceHits
+                    , List.all (\o -> o.part == 0 || o.part == 1) debrisYields
+                    , List.any (\o -> o.part == 1) debrisYields
+                    )
+        , test "ice cycles stay within 2 to 5 and are seed-deterministic" <|
+            \_ ->
+                let
+                    coords =
+                        List.map (\seed -> firstTile seed (\t -> t == Ice)) (List.range 1 25)
+
+                    cyclesFor seed coord =
+                        let
+                            tile =
+                                tileAtWith (corridor seed) seed coord
+
+                            cycleFor tileCycle =
+                                initialCycles seed coord tileCycle
+                        in
+                        ( cycleFor Ice, cycleFor Ice )
+
+                    results =
+                        List.map2 cyclesFor (List.range 1 25) coords
+                in
+                Expect.equal True
+                    (List.all (\( a, b ) -> a >= 2 && a <= 5 && a == b) results)
+        , test "one laser hit consumes a cycle and grants both oxygen and fuel" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 }, queue = [ Laser ringIceCell ] }
+
+                    before =
+                        m.mined
+
+                    after =
+                        resolve m
+                in
+                Expect.equal ( 2, 3, ( Just 1, ( 1, 4 ) ) )
+                    ( remainingCycles 42 after.mined ringIceCell Ice
+                    , remainingCycles 42 before ringIceCell Ice
+                    , ( Dict.get ( key ringIceCell ) after.mined, ( after.oxygen - startOxygen, after.fuel - startFuel ) )
+                    )
+        , test "an ice hit with zero oxygen logs only the other resources" <|
+            \_ ->
+                let
+                    coord =
+                        ringIceCell
+
+                    zeroOxyHit =
+                        List.filter (\hit -> (yieldFor 42 coord hit Ice).oxygen == 0) (List.range 0 2)
+                            |> List.head
+
+                    atThird =
+                        { base | ship = { x = 0, y = -1 }, queue = [ Laser coord ] }
+
+                    logged =
+                        case zeroOxyHit of
+                            Just hit ->
+                                resolve { atThird | mined = Dict.fromList [ ( key coord, hit ) ] }
+
+                            Nothing ->
+                                base
+                in
+                Expect.equal ( Just [ YieldFuel, YieldPart ] )
+                    ( Just (List.map .resource logged.log) )
+        , test "non-mineable and unmined outcomes are all zeros" <|
+            \_ ->
+                Expect.equal ( noYield, noYield )
+                    ( yieldFor 42 { x = 5, y = 5 } 0 Debris, yieldFor 42 { x = 5, y = 5 } 0 Empty )
         , test "exhausting a tile opens the path through it" <|
             \_ ->
                 let
@@ -7949,6 +8099,50 @@ miningTests =
             \_ ->
                 Expect.equal ( yieldFor 42 ringMineableCell 0 MineableDebris, yieldFor 7 { x = 5, y = 5 } 1 Ice )
                     ( yieldFor 42 ringMineableCell 0 MineableDebris, yieldFor 7 { x = 5, y = 5 } 1 Ice )
+        , test "the tutorial debris yields a part on every hit" <|
+            \_ ->
+                Expect.equal ( 1, 1 )
+                    ( (yieldFor 42 ringMineableCell 0 MineableDebris).part, (yieldFor 42 ringMineableCell 1 MineableDebris).part )
+        , test "a mineable debris whiff grants nothing and still consumes a cycle" <|
+            \_ ->
+                case whiffDebris of
+                    Just ( seed, coord ) ->
+                        let
+                            baseModel =
+                                init seed
+
+                            m =
+                                { baseModel | ship = { x = coord.x + 1, y = coord.y }, queue = [ Laser coord ] }
+
+                            after =
+                                resolve m
+                        in
+                        Expect.equal ( 0, ( startFuel, startOxygen, initialCycles seed coord MineableDebris - 1 ) )
+                            ( after.parts, ( after.fuel, after.oxygen, remainingCycles seed after.mined coord MineableDebris ) )
+
+                    Nothing ->
+                        Expect.fail "no whiffing mineable debris tile found"
+        , test "a laser whiff shows the cue with no floating gain" <|
+            \_ ->
+                case whiffDebris of
+                    Just ( seed, coord ) ->
+                        let
+                            seedBase =
+                                init seed
+
+                            start =
+                                { seedBase | ship = { x = coord.x + 1, y = coord.y }, queue = [ Laser coord ] }
+
+                            cue =
+                                runUntil (\m -> cueKind m == Just "laser") (stepMsg Submit start)
+                                    |> drawView
+                                    |> .frame
+                                    |> .cue
+                        in
+                        Expect.equal ( Just [] ) (Maybe.map .gains cue)
+
+                    Nothing ->
+                        Expect.fail "no whiffing mineable debris tile found"
         , test "non-mineable debris cannot be mined and the laser grants nothing" <|
             \_ ->
                 let
@@ -7963,7 +8157,7 @@ miningTests =
                 in
                 Expect.equal ( { x = coord.x + 1, y = coord.y }, ( 0, base.fuel, base.oxygen ) )
                     ( after.ship, ( after.parts, after.fuel, after.oxygen ) )
-        , test "a laser hit on ice grants the oxygen or fuel pickup amount" <|
+        , test "a laser hit on ice grants 1 O2 and 4 fuel" <|
             \_ ->
                 let
                     m =
@@ -7972,7 +8166,7 @@ miningTests =
                     after =
                         resolve { m | queue = [ Laser ringIceCell ] }
                 in
-                Expect.equal ( startOxygen + oxygenPickupAmount, startFuel )
+                Expect.equal ( startOxygen + oxygenPickupAmount, startFuel + fuelPickupAmount )
                     ( after.oxygen, after.fuel )
         , test "mining out the ring ice marks it empty in the tile string" <|
             \_ ->
