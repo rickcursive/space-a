@@ -170,6 +170,15 @@ type alias AbilityView =
     }
 
 
+type alias PartView =
+    { key : String
+    , kind : String
+    , price : Int
+    , armed : Bool
+    , enabled : Bool
+    }
+
+
 type alias MarkView =
     { col : Int
     , row : Int
@@ -195,6 +204,10 @@ type alias HudView =
     , fuelFlash : Bool
     , oxygenFlash : Bool
     , flashProgress : Float
+    , buildMode : Bool
+    , buildEnabled : Bool
+    , buildParts : List PartView
+    , placed : Int
     }
 
 
@@ -266,6 +279,15 @@ type alias FrameView =
     , tutorial : Maybe TutorialView
     , cockpit : CockpitView
     , stationArrow : Maybe StationArrow
+    , buildPreview : Maybe BuildPreviewView
+    }
+
+
+type alias BuildPreviewView =
+    { col : Int
+    , row : Int
+    , kind : String
+    , ok : Bool
     }
 
 
@@ -476,6 +498,14 @@ type Tile
     | MineableDebris
     | Ice
     | Station
+    | FreighterPart PartKind
+
+
+type PartKind
+    = Cockpit
+    | Hull
+    | Engine
+    | Cargo
 
 
 type Yield
@@ -660,38 +690,44 @@ ringIceCoord =
 
 tileAtWithIndex : Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
 tileAtWithIndex index seed c =
-    tileAtWithIndexAt stationCoord Set.empty Dict.empty index seed c
+    tileAtWithIndexAt stationCoord Set.empty Dict.empty Dict.empty index seed c
 
 
-tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
-tileAtWithIndexAt anchor cleared hits index seed c =
-    baseTileAt anchor cleared index seed c
+tileAtWithIndexAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) PartKind -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+tileAtWithIndexAt anchor cleared hits placed index seed c =
+    baseTileAt anchor cleared placed index seed c
         |> applyHits hits seed c
 
 
-baseTileAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
-baseTileAt anchor cleared index seed c =
+baseTileAt : Coord -> Set ( Int, Int ) -> Dict ( Int, Int ) PartKind -> Dict ( Int, Int ) Int -> Seed -> Coord -> Tile
+baseTileAt anchor cleared placed index seed c =
     if onStationAt anchor c then
         Station
 
     else if Set.member (key c) cleared then
         Empty
 
-    else if c == startCoord then
-        Empty
-
     else
-        case ringTileAt c of
-            Just t ->
-                t
+        case Dict.get (key c) placed of
+            Just kind ->
+                FreighterPart kind
 
             Nothing ->
-                case Dict.get (key c) index of
-                    Just p ->
-                        corridorTile (max 0 (Dict.size index - 1)) seed c p
+                if c == startCoord then
+                    Empty
 
-                    Nothing ->
-                        seededTile seed c
+                else
+                    case ringTileAt c of
+                        Just t ->
+                            t
+
+                        Nothing ->
+                            case Dict.get (key c) index of
+                                Just p ->
+                                    corridorTile (max 0 (Dict.size index - 1)) seed c p
+
+                                Nothing ->
+                                    seededTile seed c
 
 
 initialCycles : Seed -> Coord -> Tile -> Int
@@ -762,6 +798,118 @@ isMineableTile tile =
             False
 
 
+partKinds : List PartKind
+partKinds =
+    [ Cockpit, Hull, Engine, Cargo ]
+
+
+partKindKey : PartKind -> Int
+partKindKey kind =
+    case kind of
+        Cockpit ->
+            1
+
+        Hull ->
+            2
+
+        Engine ->
+            3
+
+        Cargo ->
+            4
+
+
+partKindAt : Int -> Maybe PartKind
+partKindAt slot =
+    List.head (List.drop (slot - 1) partKinds)
+
+
+partKindId : PartKind -> String
+partKindId kind =
+    case kind of
+        Cockpit ->
+            "cockpit"
+
+        Hull ->
+            "hull"
+
+        Engine ->
+            "engine"
+
+        Cargo ->
+            "cargo"
+
+
+partKindFromId : String -> Maybe PartKind
+partKindFromId id =
+    case id of
+        "cockpit" ->
+            Just Cockpit
+
+        "hull" ->
+            Just Hull
+
+        "engine" ->
+            Just Engine
+
+        "cargo" ->
+            Just Cargo
+
+        _ ->
+            Nothing
+
+
+partKindDigit : PartKind -> String
+partKindDigit kind =
+    case kind of
+        Cockpit ->
+            "0"
+
+        Hull ->
+            "1"
+
+        Engine ->
+            "2"
+
+        Cargo ->
+            "3"
+
+
+partKindFromDigit : String -> Maybe PartKind
+partKindFromDigit digit =
+    case digit of
+        "0" ->
+            Just Cockpit
+
+        "1" ->
+            Just Hull
+
+        "2" ->
+            Just Engine
+
+        "3" ->
+            Just Cargo
+
+        _ ->
+            Nothing
+
+
+partPrice : PartKind -> Int
+partPrice kind =
+    case kind of
+        Cockpit ->
+            8
+
+        Hull ->
+            3
+
+        Engine ->
+            12
+
+        Cargo ->
+            5
+
+
 corridorTile : Int -> Seed -> Coord -> Int -> Tile
 corridorTile length seed c p =
     let
@@ -805,6 +953,9 @@ blocksMovement tile =
             True
 
         Ice ->
+            True
+
+        FreighterPart _ ->
             True
 
         _ ->
@@ -1125,6 +1276,7 @@ type alias Model =
     , queue : List Action
     , known : Set ( Int, Int )
     , mined : Dict ( Int, Int ) Int
+    , placed : Dict ( Int, Int ) PartKind
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , stationHops : Int
@@ -1152,6 +1304,9 @@ type alias Model =
     , debugTaps : Int
     , mapOpen : Bool
     , menuOpen : Bool
+    , buildMode : Bool
+    , armedPart : Maybe PartKind
+    , placedThisTurn : Int
     , log : List PickupLogEntry
     , iconFlights : List IconFlight
     , tutorial : Maybe TutorialState
@@ -2769,6 +2924,7 @@ init seed =
     , queue = []
     , known = Set.union (neighbours startCoord) (Set.fromList (key startCoord :: List.map key stationCells))
     , mined = Dict.empty
+    , placed = Dict.empty
     , stationAnchor = stationCoord
     , cleared = Set.empty
     , stationHops = 0
@@ -2796,6 +2952,9 @@ init seed =
     , debugTaps = 0
     , mapOpen = False
     , menuOpen = False
+    , buildMode = False
+    , armedPart = Nothing
+    , placedThisTurn = 0
     , log = []
     , iconFlights = []
     , tutorial = Nothing
@@ -2862,6 +3021,7 @@ type alias SavedRun =
     , upgrades : Upgrades
     , known : Set ( Int, Int )
     , mined : Dict ( Int, Int ) Int
+    , placed : Dict ( Int, Int ) PartKind
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
     , stationHops : Int
@@ -2892,6 +3052,7 @@ seedOnly seed =
     , upgrades = base.upgrades
     , known = base.known
     , mined = base.mined
+    , placed = base.placed
     , stationAnchor = base.stationAnchor
     , cleared = base.cleared
     , stationHops = base.stationHops
@@ -2952,7 +3113,7 @@ snapshot model =
                 Nothing
 
             _ ->
-                if model.turn == 0 then
+                if model.turn == 0 && Dict.isEmpty model.placed then
                     Just (seedOnly model.seed)
 
                 else
@@ -2967,6 +3128,7 @@ snapshot model =
                         , upgrades = model.upgrades
                         , known = model.known
                         , mined = model.mined
+                        , placed = model.placed
                         , stationAnchor = model.stationAnchor
                         , cleared = model.cleared
                         , stationHops = model.stationHops
@@ -2978,7 +3140,7 @@ snapshot model =
 
 restoreRun : SavedRun -> Model -> Model
 restoreRun saved current =
-    if saved.turn == 0 then
+    if saved.turn == 0 && Dict.isEmpty saved.placed then
         let
             started =
                 startRun saved.seed current
@@ -2998,6 +3160,7 @@ restoreRun saved current =
                     , upgrades = saved.upgrades
                     , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
                     , mined = saved.mined
+                    , placed = saved.placed
                     , stationAnchor = saved.stationAnchor
                     , cleared = saved.cleared
                     , stationHops = saved.stationHops
@@ -3038,7 +3201,7 @@ decodeSettings raw =
 
 encodeSave : SavedRun -> String
 encodeSave saved =
-    if saved.turn == 0 && saved.screen == ScreenPlaying then
+    if saved.turn == 0 && saved.screen == ScreenPlaying && Dict.isEmpty saved.placed then
         E.encode 0
             (E.object
                 [ ( "version", E.int saveVersion )
@@ -3061,6 +3224,7 @@ encodeSave saved =
                 , ( "upgrades", upgradesEncoder saved.upgrades )
                 , ( "known", coordsEncoder saved.known )
                 , ( "mined", minedEncoder saved.mined )
+                , ( "placed", placedEncoder saved.placed )
                 , ( "stationAnchor", coordEncoder saved.stationAnchor )
                 , ( "cleared", coordsEncoder saved.cleared )
                 , ( "stationHops", E.int saved.stationHops )
@@ -3163,7 +3327,7 @@ saveDecoder =
                                     |> JD.andThen
                                         (\turn ->
                                             if turn == 0 then
-                                                JD.succeed (seedOnly seed)
+                                                JD.oneOf [ fullSaveDecoder seed turn, JD.succeed (seedOnly seed) ]
 
                                             else
                                                 fullSaveDecoder seed turn
@@ -3174,6 +3338,14 @@ saveDecoder =
 
 fullSaveDecoder : Seed -> Int -> JD.Decoder SavedRun
 fullSaveDecoder seed turn =
+    JD.map2
+        (\body placed -> { body | placed = placed })
+        (fullSaveDecoderBody seed turn)
+        (JD.oneOf [ JD.field "placed" placedDecoder, JD.succeed Dict.empty ])
+
+
+fullSaveDecoderBody : Seed -> Int -> JD.Decoder SavedRun
+fullSaveDecoderBody seed turn =
     JD.field "ship" coordDecoder
         |> JD.andThen
             (\ship ->
@@ -3226,6 +3398,7 @@ fullSaveDecoder seed turn =
                                                                                                                                                                             , upgrades = upgrades
                                                                                                                                                                             , known = known
                                                                                                                                                                             , mined = mined
+                                                                                                                                                                            , placed = Dict.empty
                                                                                                                                                                             , stationAnchor = stationAnchor
                                                                                                                                                                             , cleared = cleared
                                                                                                                                                                             , stationHops = stationHops
@@ -3274,6 +3447,36 @@ minedDecoder =
                     case entry of
                         [ x, y, hits ] ->
                             Just ( ( x, y ), hits )
+
+                        _ ->
+                            Nothing
+                )
+                >> Dict.fromList
+            )
+
+
+placedEncoder : Dict ( Int, Int ) PartKind -> E.Value
+placedEncoder placed =
+    placed
+        |> Dict.toList
+        |> List.map (\(( x, y ), kind ) -> E.list identity [ E.int x, E.int y, E.string (partKindId kind) ])
+        |> E.list identity
+
+
+placedDecoder : JD.Decoder (Dict ( Int, Int ) PartKind)
+placedDecoder =
+    JD.list (JD.list JD.value)
+        |> JD.map
+            (List.filterMap
+                (\entry ->
+                    case entry of
+                        [ xv, yv, kv ] ->
+                            case ( JD.decodeValue JD.int xv, JD.decodeValue JD.int yv, JD.decodeValue JD.string kv ) of
+                                ( Ok x, Ok y, Ok k ) ->
+                                    Maybe.map (\kind -> ( ( x, y ), kind )) (partKindFromId k)
+
+                                _ ->
+                                    Nothing
 
                         _ ->
                             Nothing
@@ -3446,6 +3649,13 @@ tutorialDecoder =
 persistValue : Msg -> Model -> Model -> Maybe String
 persistValue msg before after =
     case msg of
+        PlacePart _ ->
+            if before.placed /= after.placed then
+                saveForScreen after
+
+            else
+                Nothing
+
         Frame _ ->
             if before.exec /= Nothing && after.exec == Nothing then
                 saveForScreen after
@@ -3659,7 +3869,12 @@ moveWithEvents d model =
 
 tileInModelAt : Model -> Coord -> Tile
 tileInModelAt model c =
-    tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.corridorIndex model.seed c
+    tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c
+
+
+partAt : Model -> Coord -> Maybe PartKind
+partAt model c =
+    Dict.get (key c) model.placed
 
 
 laserWithEvents : Coord -> Model -> ( Model, List Event )
@@ -3939,16 +4154,33 @@ submit model =
                     , interactive = evaluated == Playing
                     , hovered = Nothing
                     , armed = Nothing
+                    , placedThisTurn = 0
                 }
         in
         if evaluated == Lost then
-            { base | screen = ScreenResult, interactive = False }
+            { base | screen = ScreenResult, interactive = False, buildMode = False, armedPart = Nothing }
 
         else if arrived then
-            { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False }
+            { base | oxygen = max base.oxygen (tankOxygen base), screen = ScreenStation, interactive = False, buildMode = False, armedPart = Nothing }
 
         else
             base
+
+submitBuild : Model -> Model
+submitBuild model =
+    if model.status /= Playing then
+        model
+
+    else
+        let
+            next =
+                submit model
+        in
+        if next.screen == ScreenPlaying && next.status == Playing then
+            { next | buildMode = True, interactive = True, hovered = model.hovered }
+
+        else
+            { next | buildMode = False }
 
 
 -- EXECUTION
@@ -4497,6 +4729,9 @@ finishPhase model =
                                     , hovered = Nothing
                                     , armed = Nothing
                                     , tutorial = Nothing
+                                    , buildMode = False
+                                    , armedPart = Nothing
+                                    , placedThisTurn = 0
                                 }
 
                             else if exec.arrived then
@@ -4507,10 +4742,17 @@ finishPhase model =
                                     , hovered = Nothing
                                     , armed = Nothing
                                     , tutorial = Nothing
+                                    , buildMode = False
+                                    , armedPart = Nothing
+                                    , placedThisTurn = 0
                                 }
 
                             else
-                                tutorialAfterTurn cleared
+                                let
+                                    clearedTurn =
+                                        { cleared | placedThisTurn = 0 }
+                                in
+                                tutorialAfterTurn clearedTurn
 
                         _ ->
                             { model | exec = Just { exec | phase = Nothing, elapsed = 0 } }
@@ -4613,7 +4855,7 @@ unkey pair =
 blocked : Model -> Coord -> Bool
 blocked model c =
     Set.member (key c) model.known
-        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.corridorIndex model.seed c)
+        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c)
 
 
 previewMove : Coord -> Model -> Model
@@ -4864,7 +5106,7 @@ clusterSize : Model -> Coord -> Int
 clusterSize model start =
     let
         isObstacle c =
-            blocksMovement (tileAtWithIndexAt stationCoord Set.empty Dict.empty model.corridorIndex model.seed c)
+            blocksMovement (tileAtWithIndexAt stationCoord Set.empty Dict.empty Dict.empty model.corridorIndex model.seed c)
 
         flood frontier seen count =
             case frontier of
@@ -4894,8 +5136,11 @@ clusterSize model start =
 stationBlocked : Model -> Coord -> Bool
 stationBlocked model c =
     Set.member (key c) model.known
-        && blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.corridorIndex model.seed c)
-        && clusterSize model c >= 3
+        && (Dict.member (key c) model.placed
+                || (blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c)
+                        && clusterSize model c >= 3
+                   )
+           )
 
 
 stationGlidePath : Model -> List Coord
@@ -5238,6 +5483,10 @@ type Msg
     | PanMove { x : Float, y : Float }
     | PanEnd
     | MapAction String
+    | BuildToggle
+    | ExitBuild
+    | SelectPart Int
+    | PlacePart TilePos
 
 
 panMessage : PanEvent -> Msg
@@ -5598,6 +5847,9 @@ gameCase msg model =
             if not playing || executing model then
                 model
 
+            else if model.buildMode then
+                submitBuild model
+
             else
                 beginExecution model
 
@@ -5629,7 +5881,11 @@ gameCase msg model =
 
         TapTile pos ->
             if playing then
-                tapTile pos model
+                if model.buildMode then
+                    placePart pos model
+
+                else
+                    tapTile pos model
 
             else
                 model
@@ -5637,6 +5893,9 @@ gameCase msg model =
         AbilitySlot slot ->
             if not playing || executing model then
                 model
+
+            else if model.buildMode then
+                selectBuildPart slot model
 
             else if slot == 1 then
                 toggleArmed Scan model
@@ -5651,7 +5910,14 @@ gameCase msg model =
                 model
 
         KeyAction label ->
-            if label == "map" then
+            if label == "build" then
+                if model.screen /= ScreenPlaying || (model.dialogue /= Nothing) then
+                    model
+
+                else
+                    toggleBuildMode model
+
+            else if label == "map" then
                 if model.screen /= ScreenPlaying then
                     model
 
@@ -5669,6 +5935,9 @@ gameCase msg model =
 
             else if model.screen /= ScreenPlaying then
                 model
+
+            else if label == "build" then
+                toggleBuildMode model
 
             else if label == "submit" then
                 if model.dialogue /= Nothing then
@@ -5697,6 +5966,34 @@ gameCase msg model =
 
                     Nothing ->
                         model
+
+        BuildToggle ->
+            if playing then
+                toggleBuildMode model
+
+            else
+                model
+
+        ExitBuild ->
+            if playing then
+                exitBuildMode model
+
+            else
+                model
+
+        SelectPart slot ->
+            if playing then
+                selectBuildPart slot model
+
+            else
+                model
+
+        PlacePart pos ->
+            if playing then
+                placePart pos model
+
+            else
+                model
 
         DialogueTap ->
             if model.screen == ScreenPlaying then
@@ -5791,13 +6088,123 @@ hudMessage label =
         "Submit" ->
             Just Submit
 
+        "Build" ->
+            Just BuildToggle
+
+        "Exit" ->
+            Just ExitBuild
+
         _ ->
             case String.toInt label of
                 Just slot ->
                     Just (AbilitySlot slot)
 
                 Nothing ->
-                    Nothing
+                    if String.startsWith "part:" label then
+                        partKindFromId (String.dropLeft 5 label)
+                            |> Maybe.map (partKindKey >> SelectPart)
+
+                    else
+                        Nothing
+
+canBuild : Model -> Bool
+canBuild model =
+    model.screen == ScreenPlaying
+        && model.dialogue == Nothing
+        && model.tutorial == Nothing
+        && model.queue == []
+        && not (executing model)
+        && not model.buildMode
+
+
+toggleBuildMode : Model -> Model
+toggleBuildMode model =
+    if model.buildMode then
+        { model | buildMode = False, armedPart = Nothing, hovered = Nothing }
+
+    else if canBuild model then
+        { model | buildMode = True, armed = Nothing, hovered = Nothing }
+
+    else
+        model
+
+exitBuildMode : Model -> Model
+exitBuildMode model =
+    if model.buildMode then
+        { model
+            | buildMode = False
+            , armedPart = Nothing
+            , hovered = Nothing
+            , interactive = model.status == Playing && model.screen == ScreenPlaying
+        }
+
+    else
+        model
+
+selectBuildPart : Int -> Model -> Model
+selectBuildPart slot model =
+    if not model.buildMode then
+        model
+
+    else
+        case partKindAt slot of
+            Just kind ->
+                if partEnabled kind model then
+                    { model | armedPart = Just kind }
+
+                else
+                    model
+
+            Nothing ->
+                model
+
+partEnabled : PartKind -> Model -> Bool
+partEnabled kind model =
+    model.screen == ScreenPlaying
+        && model.dialogue == Nothing
+        && model.tutorial == Nothing
+        && model.placedThisTurn < actionLimit model
+        && model.parts >= partPrice kind
+
+placePart : TilePos -> Model -> Model
+placePart pos model =
+    let
+        c =
+            viewportToWorld model pos
+    in
+    if not model.buildMode then
+        model
+
+    else
+        case model.armedPart of
+            Nothing ->
+                model
+
+            Just kind ->
+                if canPlaceAt model kind c then
+                    { model
+                        | placed = Dict.insert (key c) kind model.placed
+                        , parts = model.parts - partPrice kind
+                        , placedThisTurn = model.placedThisTurn + 1
+                    }
+
+                else
+                    model
+
+
+canPlaceAt : Model -> PartKind -> Coord -> Bool
+canPlaceAt model kind c =
+    partEnabled kind model
+        && Set.member (key c) model.known
+        && not (onStationAt model.stationAnchor c)
+        && c /= model.ship
+        && not (Dict.member (key c) model.placed)
+        && (Dict.isEmpty model.placed || adjacentToPart model c)
+
+
+adjacentToPart : Model -> Coord -> Bool
+adjacentToPart model c =
+    List.any (\d -> Dict.member (key (add c d)) model.placed) cardinalDeltas
 
 
 toggleArmed : Action -> Model -> Model
@@ -5952,6 +6359,9 @@ tileCode tile =
         Station ->
             "5"
 
+        FreighterPart _ ->
+            "8"
+
 
 tileCodeAt : Model -> Int -> Int -> Int -> Int -> String
 tileCodeAt model cols rows col row =
@@ -5980,14 +6390,19 @@ cellCode model c =
     else
         let
             tile =
-                tileAtWithIndexAt anchor model.cleared model.mined model.corridorIndex model.seed c
+                tileAtWithIndexAt anchor model.cleared model.mined model.placed model.corridorIndex model.seed c
 
             second =
-                if isMineableTile tile then
-                    String.fromInt (remainingCycles model.seed model.mined c tile)
+                case tile of
+                    FreighterPart kind ->
+                        partKindDigit kind
 
-                else
-                    variant
+                    _ ->
+                        if isMineableTile tile then
+                            String.fromInt (remainingCycles model.seed model.mined c tile)
+
+                        else
+                            variant
         in
         tileCode tile ++ second
 
@@ -6736,7 +7151,7 @@ drawView model =
                 model.status == Playing && model.screen == ScreenPlaying
 
             interactiveNow =
-                model.interactive && model.dialogue == Nothing
+                model.interactive && model.dialogue == Nothing && not model.buildMode
 
             canAdd =
                 playing && not (executing model) && List.length model.queue < actionLimit model
@@ -6770,11 +7185,15 @@ drawView model =
                 , maxActions = actionLimit model
                 , abilities = abilitySlots model slotEnabled
                 , undoEnabled = playing && not (executing model) && not (List.isEmpty model.queue) && model.tutorial == Nothing
-                , submitEnabled = playing && not (executing model) && (model.tutorial == Nothing || submitReady model)
+                , submitEnabled = playing && not (executing model) && (model.buildMode || model.tutorial == Nothing || submitReady model)
                 , activeSlot = activeSlot
                 , fuelFlash = fuelFlash
                 , oxygenFlash = oxygenFlash
                 , flashProgress = phaseProgressValue
+                , buildMode = model.buildMode
+                , buildEnabled = canBuild model
+                , buildParts = buildPartViews model
+                , placed = model.placedThisTurn
                 }
 
             dialogue =
@@ -6855,6 +7274,10 @@ drawView model =
                                 , "1-4 USE ABILITIES."
                                 , "SPACE OR SUBMIT ENDS"
                                 , "THE TURN."
+                                , ""
+                                , "B OPENS BUILD MODE TO"
+                                , "PLACE FREIGHTER PARTS"
+                                , "ON KNOWN TILES."
                                 ]
                             , turns = 0
                             , buttons = [ { id = "back", label = "Back", enabled = True } ]
@@ -7134,9 +7557,33 @@ drawView model =
                 , tutorial = tutorial
                 , cockpit = cockpit
                 , stationArrow = stationArrowAt model cols rows ( camX, camY )
+                , buildPreview = buildPreviewAt model
                 }
         in
         { world = world, frame = frameView }
+
+
+buildPreviewAt : Model -> Maybe BuildPreviewView
+buildPreviewAt model =
+    if not model.buildMode then
+        Nothing
+
+    else
+        case ( model.armedPart, model.hovered ) of
+            ( Just kind, Just target ) ->
+                let
+                    vp =
+                        worldToViewport model target
+                in
+                Just
+                    { col = vp.col
+                    , row = vp.row
+                    , kind = partKindId kind
+                    , ok = canPlaceAt model kind target
+                    }
+
+            _ ->
+                Nothing
 
 
 tutorialStepName : Tutorial -> String
@@ -7279,6 +7726,20 @@ abilitySlots model canAdd =
       }
     , { key = "4", ability = "", armed = False, enabled = False }
     ]
+
+
+buildPartViews : Model -> List PartView
+buildPartViews model =
+    List.map
+        (\kind ->
+            { key = String.fromInt (partKindKey kind)
+            , kind = partKindId kind
+            , price = partPrice kind
+            , armed = model.armedPart == Just kind
+            , enabled = partEnabled kind model
+            }
+        )
+        partKinds
 
 
 actionLabel : Action -> String

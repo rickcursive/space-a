@@ -476,6 +476,213 @@
     ctx.restore();
   }
 
+  // Same red/cyan family as the player's ship, so freighter pieces read as
+  // parts of the player's own craft. b/a are engine flame colours.
+  var freighterColors = {
+    o: "#0e141f",
+    l: "#ff9a8a",
+    m: "#e0504a",
+    d: "#9c2f33",
+    c: "#7fd8ff",
+    a: "#ffd27a",
+    b: "#f08a24",
+  };
+
+  // 16x16 masks for the four freighter parts. Rounded blocks with cut
+  // corners, shaded light top-left to dark bottom-right like the other
+  // sprites. outerEdge paddings are trimmed at draw time when a neighbouring
+  // tile is also a freighter part, so adjacent parts fuse into one hull.
+  var freighterMasks = {
+    0: [
+      "................",
+      "....oooooooo....",
+      "...olllllllmo...",
+      "..olccccccccdo..",
+      ".ollccccccccddo.",
+      ".ollccccccccddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollddddddddddo.",
+      "..oldddddddddo..",
+      "...oddddddddo...",
+      "....oooooooo....",
+      "................",
+      "................",
+    ],
+    1: [
+      "................",
+      "....oooooooo....",
+      "...olllllllmo...",
+      "..ollllllllmdo..",
+      ".olllllllllmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollddddddddddo.",
+      "..oldddddddddo..",
+      "...oddddddddo...",
+      "....oooooooo....",
+      "................",
+      "................",
+    ],
+    2: [
+      "................",
+      "....oooooooo....",
+      "...olllllllmo...",
+      "..ollllllllmdo..",
+      ".olllllllllmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollmmmmmmmmddo.",
+      ".ollddddddddddo.",
+      "..oobbo..oobbo..",
+      "..obbao..oabbo..",
+      "..obbo....obbo..",
+      "...oo......oo...",
+      "................",
+      "................",
+      "................",
+    ],
+    3: [
+      "................",
+      "....oooooooo....",
+      "...olllllllmo...",
+      "..ollllllllmdo..",
+      ".olllllllllmddo.",
+      ".ollddddddddddo.",
+      ".olldlllllllddo.",
+      ".olldlllllllddo.",
+      ".ollddddddddddo.",
+      ".olldlllllllddo.",
+      ".olldlllllllddo.",
+      ".ollddddddddddo.",
+      "..oldddddddddo..",
+      "...oddddddddo...",
+      "....oooooooo....",
+      "................",
+    ],
+  };
+
+  // Draw one freighter part. links is { n, e, s, w } booleans telling which
+  // orthogonal neighbours are also freighter parts. A connected side clamps
+  // the sprite sample inward so the rim is stretched past the seam and only
+  // the outer edges of the merged hull keep the rounded rim. Interior seams
+  // on connected sides get a light top-left / dark bottom-right bevel so a
+  // large hull reads as panelled plating instead of one flat colour.
+  function drawFreighterPart(x, y, kindDigit, links) {
+    var mask = freighterMasks[kindDigit] || freighterMasks[1];
+    var L = links || {};
+    var rows = mask.length;
+    var cols = mask[0].length;
+    var B = 6; // rim band: 2 pad + 4 outline/highlight/shadow
+    ctx.fillStyle = palette.debris;
+    ctx.fillRect(x, y, 15, 15);
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var sr = r;
+        var sc = c;
+        if (r < B && L.n) {
+          sr = B;
+        } else if (r >= rows - B && L.s) {
+          sr = rows - 1 - B;
+        }
+        if (c < B && L.w) {
+          sc = B;
+        } else if (c >= cols - B && L.e) {
+          sc = cols - 1 - B;
+        }
+        var ch = mask[sr][sc];
+        // Panel bevel on connected edges: top/left seams catch the light,
+        // bottom/right seams fall into shadow, so a large hull reads as
+        // panelled plating instead of one flat colour.
+        if (ch === "m" || ch === "l" || ch === "d") {
+          if ((r === 0 && L.n) || (c === 0 && L.w)) {
+            ch = "l";
+          } else if ((r === rows - 1 && L.s) || (c === cols - 1 && L.e)) {
+            ch = "d";
+          }
+        }
+        var color = freighterColors[ch];
+        if (color) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x + c, y + r, 1, 1);
+        }
+      }
+    }
+  }
+
+  // Small 9x9 HUD icons matching the four part kinds.
+  var freighterIcons = {
+    cockpit: [
+      "...###...",
+      "..#####..",
+      ".##...##.",
+      ".#.###.#.",
+      ".#.###.#.",
+      ".#.###.#.",
+      ".#.....#.",
+      ".#######.",
+      ".........",
+    ],
+    hull: [
+      ".........",
+      ".#######.",
+      "#.......#",
+      "#.#####.#",
+      "#.......#",
+      "#.#####.#",
+      "#.......#",
+      ".#######.",
+      ".........",
+    ],
+    engine: [
+      ".#######.",
+      "#.......#",
+      "#.##.##.#",
+      "#.##.##.#",
+      "#.......#",
+      ".#######.",
+      "..##.##..",
+      "..#...#..",
+      ".###.###.",
+    ],
+    cargo: [
+      ".........",
+      ".#######.",
+      ".#..#..#.",
+      ".#######.",
+      ".#..#..#.",
+      ".#######.",
+      ".#..#..#.",
+      ".#######.",
+      ".........",
+    ],
+  };
+
+  var partNames = {
+    cockpit: "COCKPIT",
+    hull: "HULL",
+    engine: "ENGINE",
+    cargo: "CARGO",
+  };
+
+  function drawFreighterIcon(kind, x, y, color) {
+    var mask = freighterIcons[kind] || freighterIcons.hull;
+    ctx.fillStyle = color;
+    for (var row = 0; row < mask.length; row++) {
+      var line = mask[row];
+      for (var col = 0; col < line.length; col++) {
+        if (line[col] !== ".") {
+          ctx.fillRect(x + col, y + row, 1, 1);
+        }
+      }
+    }
+  }
+
   function drawArrow(x, y, dir, color) {
     ctx.fillStyle = color;
     var mask = arrowMasks[dir];
@@ -917,9 +1124,10 @@
     ctx.fillRect(btn.x, btn.y + btn.h - 1, btn.w, 1);
     ctx.fillRect(btn.x, btn.y, 1, btn.h);
     ctx.fillRect(btn.x + btn.w - 1, btn.y, 1, btn.h);
-    var tx = btn.x + Math.floor((btn.w - textWidth(btn.label)) / 2);
+    var text = btn.text || btn.label;
+    var tx = btn.x + Math.floor((btn.w - textWidth(text)) / 2);
     var ty = btn.y + Math.floor((btn.h - CHAR_H) / 2);
-    drawText(btn.label, tx, ty, btn.enabled ? colors.text : colors.textDisabled);
+    drawText(text, tx, ty, btn.enabled ? colors.text : colors.textDisabled);
   }
 
   function buttonColors() {
@@ -956,6 +1164,34 @@
     } else if (slot.ability === "laser") {
       drawLaserIcon(slot.x + 10, slot.y + Math.floor((slot.h - 9) / 2), textColor);
     }
+  }
+
+  // Catalogue part button: key digit, part icon and scrap price.
+  function drawPartButton(part) {
+    var bg = !part.enabled ? hudColors.slotDisabledBg : part.armed ? hudColors.slotArmedBg : hudColors.slotBg;
+    var border = !part.enabled
+      ? hudColors.gaugeBorder
+      : part.armed
+      ? hudColors.slotArmedBorder
+      : hudColors.slotBorder;
+    ctx.fillStyle = bg;
+    ctx.fillRect(part.x, part.y, part.w, part.h);
+    ctx.fillStyle = border;
+    ctx.fillRect(part.x, part.y, part.w, 1);
+    ctx.fillRect(part.x, part.y + part.h - 1, part.w, 1);
+    ctx.fillRect(part.x, part.y, 1, part.h);
+    ctx.fillRect(part.x + part.w - 1, part.y, 1, part.h);
+    var textColor = part.enabled ? hudColors.text : hudColors.buttonDisabledText;
+    var name = partNames[part.kind] || "";
+    drawText(part.key, part.x + 2, part.y + Math.floor((part.h - CHAR_H) / 2), textColor);
+    var iconY = part.y + Math.floor((part.h - 9) / 2);
+    drawFreighterIcon(part.kind, part.x + 8, iconY, textColor);
+    var nameX = part.x + 19;
+    drawText(name, nameX, part.y + Math.floor((part.h - CHAR_H) / 2), textColor);
+    var priceX = nameX + textWidth(name) + 3;
+    var priceY = part.y + Math.floor((part.h - CHAR_H) / 2);
+    drawScrapMini(priceX, priceY - 2, !part.enabled);
+    drawText(String(part.price), priceX + pillGlyphCols + 2, priceY, textColor);
   }
 
   function drawGauge(x, y, value, maxValue, fillColor, cells) {
@@ -1021,8 +1257,12 @@
 
     // Action bar: four ability slots and the big round red Submit button. Submit is a
     // round 2-row button on the right spanning the ability row and the queue row.
+    // In build mode the ability row is replaced by the part catalogue row and the
+    // queue row by the placed counter and Exit.
+    var buildMode = !!f.hud.buildMode;
     var slotW = tall ? 24 : 20;
-    var abilities = ck.abilities ? f.hud.abilities || [] : [];
+    var abilities = buildMode ? [] : ck.abilities ? f.hud.abilities || [] : [];
+    var parts = buildMode ? f.hud.buildParts || [] : [];
     var queueH = tall ? 24 : 12;
     var actionRows = 0;
     var rows = [[]];
@@ -1055,6 +1295,35 @@
       rows[rows.length - 1].push(placed);
       rowW += slotW;
     }
+    for (var pa = 0; pa < parts.length; pa++) {
+      var partName = partNames[parts[pa].kind] || "";
+      var partW = 19 + textWidth(partName) + 3 + pillGlyphCols + 2 + textWidth(String(parts[pa].price)) + 3;
+      var partItem = {
+        kind: "part",
+        label: "part:" + parts[pa].kind,
+        part: parts[pa].kind,
+        key: parts[pa].key,
+        price: parts[pa].price,
+        armed: parts[pa].armed,
+        enabled: parts[pa].enabled,
+        row: rows.length - 1,
+        x: 0,
+        w: partW,
+        h: bh,
+      };
+      if (rows[rows.length - 1].length > 0 && rowW + gap + partW > avail) {
+        rows.push([]);
+        rowW = 0;
+        partItem.row = rows.length - 1;
+      }
+      if (rows[rows.length - 1].length > 0) {
+        rowW += gap;
+      }
+      partItem.x = rowW;
+      items.push(partItem);
+      rows[rows.length - 1].push(partItem);
+      rowW += partW;
+    }
     var actionW = 0;
     for (var r = 0; r < rows.length; r++) {
       if (rows[r].length === 0) {
@@ -1067,17 +1336,29 @@
     var submitH = Math.max(bh * 2 + rowGap, actionRowH + (tall ? 2 : 3) + queueH);
     var submitW = submitH;
 
-    // Queue row: Q, queue slots, Undo button, status text (relative to block left).
+    // Queue row: Q, queue slots, Undo button, Build button, status text (relative to block left).
+    // In build mode: placed counter and Exit button instead.
     var slotStart = textWidth("Q") + 4;
     var qSlotW = tall ? 14 : 12;
     var qSlotH = tall ? 12 : 10;
     var qSlotGap = 2;
-    var slotsW = ck.queue ? slotStart + f.hud.maxActions * (qSlotW + qSlotGap) - qSlotGap : 0;
+    var slotsW = !buildMode && ck.queue ? slotStart + f.hud.maxActions * (qSlotW + qSlotGap) - qSlotGap : 0;
     var undoW = Math.max(tall ? 40 : 30, textWidth("UNDO") + 6);
+    var buildW = Math.max(tall ? 40 : 30, textWidth("BUILD") + 6);
+    var placedLabel = "PLACED " + (f.hud.placed || 0) + "/" + (f.hud.maxActions || 0);
+    var exitW = Math.max(tall ? 40 : 30, textWidth("EXIT") + 6);
     var undoX = slotsW + 4;
-    var statusX = undoX + undoW + 8;
+    var buildX = undoX + undoW + 4;
+    var exitX = textWidth(placedLabel) + 6;
+    var statusX = buildMode ? exitX + exitW + 8 : buildX + buildW + 8;
     var statusW = textWidth(f.hud.status || "");
-    var slotsRowW = statusW > 0 ? statusX + statusW : ck.queue ? undoX + undoW : 0;
+    var slotsRowW = buildMode
+      ? (statusW > 0 ? statusX + statusW : exitX + exitW)
+      : statusW > 0
+        ? statusX + statusW
+        : ck.queue
+          ? buildX + buildW
+          : 0;
 
     var actionTotalW = ck.submit ? Math.max(actionW, slotsRowW) + gap + submitW : Math.max(actionW, slotsRowW);
     var blockW = Math.max(topW, actionTotalW, 1);
@@ -1116,6 +1397,24 @@
       w: undoW,
       h: queueH,
     };
+    var buildButton = {
+      kind: "build",
+      label: "Build",
+      enabled: !!f.hud.buildEnabled,
+      x: left + buildX,
+      y: queueY,
+      w: buildW,
+      h: queueH,
+    };
+    var exitButton = {
+      kind: "exit",
+      label: "Exit",
+      enabled: true,
+      x: left + exitX,
+      y: queueY,
+      w: exitW,
+      h: queueH,
+    };
 
     var buttons = [];
     for (var k = 0; k < items.length; k++) {
@@ -1124,8 +1423,11 @@
     if (submitButton) {
       buttons.push(submitButton);
     }
-    if (ck.queue) {
+    if (buildMode) {
+      buttons.push(exitButton);
+    } else if (ck.queue) {
       buttons.push(undoButton);
+      buttons.push(buildButton);
     }
 
     return {
@@ -1141,7 +1443,7 @@
       fuelShown: fuelShown,
       oxygenShown: oxygenShown,
       statsShown: statsShown,
-      queueShown: ck.queue,
+      queueShown: ck.queue && !buildMode,
       fuelLabelX: left + fuelLabel,
       fuelGaugeX: left + fuelGauge,
       fuelValueX: left + fuelValue,
@@ -1160,6 +1462,10 @@
       slotY: queueY + Math.floor((queueH - qSlotH) / 2),
       statusX: left + statusX,
       statusY: queueY + Math.floor((queueH - CHAR_H) / 2),
+      buildMode: buildMode,
+      placedX: left,
+      placedY: queueY + Math.floor((queueH - CHAR_H) / 2),
+      placedText: placedLabel,
     };
   }
 
@@ -1392,6 +1698,8 @@
       ctx.fillStyle = iceColors.m;
     } else if (code === "5") {
       ctx.fillStyle = stationColors.m;
+    } else if (code === "8") {
+      ctx.fillStyle = freighterColors.m;
     } else {
       ctx.fillStyle = palette.empty;
     }
@@ -2013,6 +2321,19 @@
         drawIce(x, y, second);
       } else if (code === "5") {
         drawStation(x, y, tiles.charCodeAt(i + 1) - 48);
+      } else if (code === "8") {
+        var at = function (idx) {
+          return idx >= 0 && idx < tiles.length ? tiles[idx] : "";
+        };
+        var up = index - cols;
+        var dn = index + cols;
+        var links = {
+          n: row > 0 && at(2 * up) === "8",
+          s: row < Math.floor(tiles.length / 2 / cols) - 1 && at(2 * dn) === "8",
+          w: col > 0 && at(2 * (index - 1)) === "8",
+          e: col < cols - 1 && at(2 * (index + 1)) === "8",
+        };
+        drawFreighterPart(x, y, second, links);
       } else {
         ctx.fillStyle = palette.empty;
         ctx.fillRect(x, y, s - 1, s - 1);
@@ -2226,6 +2547,8 @@
       app.ports.keyAction.send("submit");
     } else if (key === "KeyM") {
       app.ports.keyAction.send("map");
+    } else if (key === "KeyB") {
+      app.ports.keyAction.send("build");
     } else if (key === "Escape") {
       app.ports.keyAction.send("escape");
     }
@@ -2350,6 +2673,43 @@
       }
     }
 
+    // build preview: the armed part drawn dim on the hovered tile, outlined
+    // cyan when the tile can take it and red when it cannot.
+    if (frame.buildPreview) {
+      var bp = frame.buildPreview;
+      var bpx = bp.col * s + ox;
+      var bpy = bp.row * s + oy;
+      var digit = { cockpit: 0, hull: 1, engine: 2, cargo: 3 }[bp.kind];
+      if (typeof digit !== "number") {
+        digit = 1;
+      }
+      var tiles8 = world.tiles || "";
+      var cols8 = Math.floor(world.width / s);
+      var rows8 = Math.floor(tiles8.length / 2 / cols8);
+      var isPartAt = function (r, c) {
+        if (r < 0 || c < 0 || r >= rows8 || c >= cols8) {
+          return false;
+        }
+        var idx = 2 * (r * cols8 + c);
+        return tiles8.slice(idx, idx + 1) === "8";
+      };
+      var bpLinks = {
+        n: isPartAt(bp.row - 1, bp.col),
+        s: isPartAt(bp.row + 1, bp.col),
+        w: isPartAt(bp.row, bp.col - 1),
+        e: isPartAt(bp.row, bp.col + 1),
+      };
+      ctx.save();
+      ctx.globalAlpha = bp.ok ? 0.7 : 0.35;
+      drawFreighterPart(bpx, bpy, digit, bpLinks);
+      ctx.restore();
+      ctx.fillStyle = bp.ok ? hudColors.accent : hudColors.statusLost;
+      ctx.fillRect(bpx, bpy, s, 1);
+      ctx.fillRect(bpx, bpy + s - 1, s, 1);
+      ctx.fillRect(bpx, bpy, 1, s);
+      ctx.fillRect(bpx + s - 1, bpy, 1, s);
+    }
+
     // execution cues
     if (frame.cue) {
       drawCue(frame.cue, s);
@@ -2433,9 +2793,15 @@
         drawSlot(button);
       } else if (button.kind === "submit") {
         drawSubmitButton(button);
+      } else if (button.kind === "part") {
+        drawPartButton(button);
       } else {
         drawButton(button, buttonColors());
       }
+    }
+
+    if (layout.buildMode) {
+      drawText(layout.placedText, layout.placedX, layout.placedY, hudColors.text);
     }
 
     if (layout.queueShown) {
