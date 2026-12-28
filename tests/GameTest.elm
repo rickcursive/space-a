@@ -6119,6 +6119,137 @@ tutorialTests =
                     , \_ -> Expect.equal False turn2IceCue
                     ]
                     ()
+        , test "a direct click on the debris at the laser slot step queues a hit and opens the mining dialogue once" <|
+            \_ ->
+                let
+                    atSlot =
+                        runCue (clickHighlightedStep tutorialModel)
+
+                    directHit =
+                        stepMsg (TapTile (worldToViewport atSlot ringMineableCell)) atSlot
+
+                    afterMining =
+                        runCue directHit
+
+                    second =
+                        clickHighlightedStep afterMining
+
+                    third =
+                        runCue (clickHighlightedStep second)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Just TutorialLaserSlot, Nothing ) ( tutorialStepOf atSlot, atSlot.armed )
+                    , \_ -> Expect.equal ( [ North, Laser ringMineableCell ], Nothing ) ( directHit.queue, directHit.armed )
+                    , \_ -> Expect.equal ( Just miningDialogue, Just CueMining ) ( Maybe.map .text (viewOf directHit).dialogue, Maybe.andThen .cue directHit.tutorial )
+                    , \_ -> Expect.equal ( Just TutorialLaserSlot, True ) ( tutorialStepOf afterMining, Maybe.map .scrapCued afterMining.tutorial == Just True )
+                    , \_ -> Expect.equal ( Just TutorialSubmit, 4 ) ( tutorialStepOf third, List.length third.queue )
+                    ]
+                    ()
+        , test "arming the laser at the slot step opens the mining dialogue and moves to the target step" <|
+            \_ ->
+                let
+                    atSlot =
+                        runCue (clickHighlightedStep tutorialModel)
+
+                    armed =
+                        stepMsg (AbilitySlot 3) atSlot
+                in
+                Expect.equal ( ( Just TutorialLaserTarget, Just miningDialogue ), ( Just CueMining, True ) )
+                    ( ( tutorialStepOf armed, Maybe.map .text (viewOf armed).dialogue ), ( Maybe.andThen .cue armed.tutorial, laserArmed armed ) )
+        , test "a direct click on the target step with no ability armed queues a hit" <|
+            \_ ->
+                let
+                    atSlot =
+                        runCue (clickHighlightedStep tutorialModel)
+
+                    unarmedTarget =
+                        { atSlot
+                            | armed = Nothing
+                            , tutorial =
+                                Maybe.map (\t -> { t | step = TutorialLaserTarget, miningCued = True, scrapCued = False }) atSlot.tutorial
+                        }
+
+                    directHit =
+                        stepMsg (TapTile (worldToViewport unarmedTarget ringMineableCell)) unarmedTarget
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Nothing, Just TutorialLaserTarget ) ( unarmedTarget.armed, tutorialStepOf unarmedTarget )
+                    , \_ -> Expect.equal ( [ North, Laser ringMineableCell ], Nothing ) ( directHit.queue, directHit.armed )
+                    , \_ -> Expect.equal ( Just CueScrap, True ) ( Maybe.andThen .cue directHit.tutorial, Maybe.map .scrapCued directHit.tutorial == Just True )
+                    ]
+                    ()
+        , test "a direct click on the ice at the salvage laser slot step queues a hit" <|
+            \_ ->
+                let
+                    atSlot =
+                        runUntilTutorial (\m -> tutorialStepOf m == Just TutorialSalvageLaserSlot) tutorialModel
+
+                    directHit =
+                        stepMsg (TapTile (worldToViewport atSlot ringIceCell)) atSlot
+
+                    afterCues =
+                        runCue directHit
+
+                    secondHit =
+                        clickHighlightedStep afterCues
+
+                    done =
+                        runCue secondHit
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( Just TutorialSalvageLaserSlot, Nothing ) ( tutorialStepOf atSlot, atSlot.armed )
+                    , \_ -> Expect.equal [ South, South, Laser ringIceCell ] directHit.queue
+                    , \_ -> Expect.equal ( Just TutorialSalvageLaserSlot, 3, Nothing ) ( tutorialStepOf afterCues, List.length afterCues.queue, afterCues.armed )
+                    , \_ -> Expect.equal ( Just TutorialSubmit, 4, Nothing ) ( tutorialStepOf done, List.length done.queue, done.armed )
+                    ]
+                    ()
+        , test "the resource tile is highlighted on the laser slot and target steps whether armed or not" <|
+            \_ ->
+                let
+                    atSlot =
+                        runCue (clickHighlightedStep tutorialModel)
+
+                    armedTurn1 =
+                        stepMsg (AbilitySlot 3) atSlot
+
+                    armedTarget1 =
+                        dismissDialogue armedTurn1
+
+                    atSlot2 =
+                        runUntilTutorial (\m -> tutorialStepOf m == Just TutorialSalvageLaserSlot) tutorialModel
+
+                    armedTarget2 =
+                        stepMsg (AbilitySlot 3) atSlot2
+
+                    tile m =
+                        List.map (viewportToWorld m) (tilesOf m)
+                in
+                Expect.equal
+                    ( ( [ ringMineableCell ], [ ringMineableCell ] ), ( [ ringIceCell ], [ ringIceCell ] ) )
+                    ( ( tile atSlot, tile armedTarget1 ), ( tile atSlot2, tile armedTarget2 ) )
+        , test "the laser slot step ignores other tiles, slots and submit" <|
+            \_ ->
+                let
+                    atSlot =
+                        runCue (clickHighlightedStep tutorialModel)
+
+                    tries =
+                        [ TapTile (worldToViewport atSlot atSlot.ship)
+                        , TapTile { col = 1, row = 1 }
+                        , AbilitySlot 1
+                        , Submit
+                        , HudAction "Submit"
+                        , RemoveAction
+                        ]
+
+                    state m =
+                        ( ( m.queue, m.armed, tutorialStepOf m ), tilesOf m )
+
+                    unchanged =
+                        state atSlot
+                in
+                Expect.equal ( List.repeat (List.length tries) unchanged, True )
+                    ( List.map (\msg -> state (stepMsg msg atSlot)) tries, List.all (\m -> state m == unchanged) (List.map (\msg -> stepMsg msg atSlot) tries) )
         , test "the cockpit starts empty and the rest is revealed step by step" <|
             \_ ->
                 let
