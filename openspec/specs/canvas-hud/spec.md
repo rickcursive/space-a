@@ -508,7 +508,7 @@ The station SHALL be drawn as one pixel-art wheel/ring station sprite spanning i
 - **THEN** the station reads as a shaded object on its dark base, not as a flat filled square
 
 ### Requirement: Station tiles encode their sprite quadrant
-Station footprint tiles SHALL carry a quadrant digit in the compact world tile string identifying which quarter of the 2x2 station sprite they draw: `0` top-left, `1` top-right, `2` bottom-left, `3` bottom-right. Non-station tiles SHALL keep encoding their existing second character: the rock variant for debris, the freighter part kind for freighter parts, and the damage state for mineable tiles.
+Station footprint tiles SHALL carry a quadrant digit in the compact world tile string identifying which quarter of the 2x2 station sprite they draw: `0` top-left, `1` top-right, `2` bottom-left, `3` bottom-right. Non-station tiles SHALL keep encoding their existing second character: the rock variant for debris, the freighter part kind for freighter parts, and the remaining cycle count for mineable tiles.
 
 #### Scenario: Station tiles carry quadrant codes
 - **WHEN** the draw payload is produced with the station footprint visible
@@ -516,7 +516,7 @@ Station footprint tiles SHALL carry a quadrant digit in the compact world tile s
 
 #### Scenario: Non-station tiles keep their variant digit
 - **WHEN** the draw payload is produced for a viewport containing debris, mineable debris and ice tiles
-- **THEN** the tile string length is unchanged and non-station tiles keep their existing second-character encoding: the rock variant for debris, the freighter part kind for freighter parts, and the damage state for mineable tiles
+- **THEN** the tile string length is unchanged and non-station tiles keep their existing second-character encoding: the rock variant for debris, the freighter part kind for freighter parts, and the remaining cycle count for mineable tiles
 
 ### Requirement: Static world tile layer cached across frames
 The world tile grid SHALL be rendered into a reusable offscreen layer and SHALL be re-rasterized only when the visible tile content, camera fraction, tile size or viewport dimensions change. Per-frame draws SHALL composite that layer and draw the interactive overlays, ship, cues, HUD and screens on top, so the visible result matches a full repaint.
@@ -781,8 +781,8 @@ The pickup log SHALL be ephemeral: it SHALL NOT be stored in the saved run or re
 - **WHEN** yields resolve without any animation frames being delivered
 - **THEN** their entries remain in the log unchanged until frames advance
 
-### Requirement: Mineable tile rendering
-Mineable debris SHALL be drawn as a rock with a distinct mineral marking so it reads as harvestable and differs from non-mineable debris. Ice SHALL be drawn as a crystalline or icy sprite in cool tones on a dark tile base, distinct from debris, from the station and from path highlights. Both SHALL show five states per kind: one intact sprite shared by every unhit tile, and four damaged sprites keyed by remaining hits `1`-`4`, shrinking and breaking further as the remaining count drops.
+### Requirement: Mineable tile rendering by remaining hits
+Mineable debris SHALL be drawn as a rock with a distinct mineral marking so it reads as harvestable and differs from non-mineable debris. Ice SHALL be drawn as a crystalline or icy sprite in cool tones on a dark tile base, distinct from debris, the station and path highlights. Both SHALL draw one of five sprites per kind keyed only by remaining hits: the intact sprite at `5`, and damaged sprites at `1`-`4` shrinking as the count drops.
 
 #### Scenario: Mineable debris reads as harvestable
 - **WHEN** a mineable debris tile is revealed on the canvas
@@ -792,12 +792,12 @@ Mineable debris SHALL be drawn as a rock with a distinct mineral marking so it r
 - **WHEN** an ice tile is revealed on the canvas
 - **THEN** it is drawn as a cool-toned crystalline sprite on a dark tile base, distinct from debris, mineable debris, the station and any path highlight
 
-#### Scenario: Untouched tiles look identical regardless of durability
-- **WHEN** two unhit mineable tiles of the same kind with different initial cycle counts are revealed
-- **THEN** they are drawn with the same full-size intact sprite
+#### Scenario: Untouched tiles draw their own remaining-hit sprite
+- **WHEN** two unhit mineable tiles of the same kind with different initial cycle counts (for example 5 and 2) are revealed
+- **THEN** the 5-cycle tile is drawn with the intact sprite and the lower-cycle tile is drawn with the damaged sprite matching its remaining count, so their initial durability is visible before any hit
 
 #### Scenario: Remaining cycles are visible
-- **WHEN** a mineable tile has been hit and still has cycles left
+- **WHEN** a mineable tile has fewer than 5 hits left
 - **THEN** it is drawn with the damaged sprite matching its remaining hit count, different from the intact sprite and from the sprite of any other remaining count
 
 #### Scenario: Damaged sprites read as mined
