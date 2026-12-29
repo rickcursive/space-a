@@ -10170,6 +10170,177 @@ freighterBuildTests =
                 in
                 Expect.equal ( Just { kind = Hull, rot = 1 }, Just { kind = Hull, rot = 1 }, 2 )
                     ( Dict.get (key ringMineableCell) placed.placed, Dict.get (key ringMineableCell) rotatedAfter.placed, rotatedAfter.buildRot )
+        , test "port masks per kind and rotation follow the north table" <|
+            \_ ->
+                Expect.equal
+                    [ [ 14, 13, 11, 7 ]
+                    , [ 15, 15, 15, 15 ]
+                    , [ 11, 7, 14, 13 ]
+                    , [ 15, 15, 15, 15 ]
+                    ]
+                    (List.map (\k -> List.map (portsAt k) [ 0, 1, 2, 3 ]) partKinds)
+        , test "cockpit nose and engine exhaust are closed at every rotation" <|
+            \_ ->
+                let
+                    tick d =
+                        { x = -d.y, y = d.x }
+
+                    turn rot d =
+                        List.foldl (\_ acc -> tick acc) d (List.repeat rot ())
+
+                    cardinals =
+                        [ { x = 0, y = -1 }, { x = 1, y = 0 }, { x = 0, y = 1 }, { x = -1, y = 0 } ]
+
+                    closedEveryRotation kind closedMaskSide =
+                        List.all
+                            (\rot ->
+                                let
+                                    closed = turn rot closedMaskSide
+                                in
+                                portOn kind rot closed == False
+                                    && List.all (\d -> portOn kind rot d) (List.filter (\d -> d /= closed) cardinals)
+                            )
+                            [ 0, 1, 2, 3 ]
+                in
+                Expect.equal ( True, True )
+                    ( closedEveryRotation Cockpit { x = 0, y = -1 }, closedEveryRotation Engine { x = 0, y = 1 } )
+        , test "portOn tests a screen delta against the rotated mask" <|
+            \_ ->
+                Expect.equal ( [ True, False, True, False ], [ True, False, True, True ] )
+                    ( [ portOn Cockpit 0 { x = 1, y = 0 }
+                      , portOn Cockpit 0 { x = 0, y = -1 }
+                      , portOn Cockpit 1 { x = 0, y = -1 }
+                      , portOn Cockpit 1 { x = 1, y = 0 }
+                      ]
+                    , [ portOn Engine 0 { x = 1, y = 0 }
+                      , portOn Engine 0 { x = 0, y = 1 }
+                      , portOn Engine 1 { x = 0, y = -1 }
+                      , portOn Engine 1 { x = 1, y = 0 }
+                      ]
+                    )
+        , test "placement requires a mutual port on every shared edge" <|
+            \_ ->
+                let
+                    armed =
+                        ready 40 Hull base
+                            |> (\m -> { m | known = List.foldl (\c acc -> Set.insert (key c) acc) m.known [ above, below, left, right, { x = 1, y = 0 } ] })
+
+                    withPlaced parts m =
+                        { m
+                            | placed = Dict.fromList (List.map (\( c, p ) -> ( key c, p )) parts)
+                            , known = List.foldl (\c acc -> Set.insert (key c) acc) m.known (List.map Tuple.first parts)
+                        }
+
+                    above =
+                        { x = ringMineableCell.x, y = ringMineableCell.y - 1 }
+
+                    below =
+                        { x = ringMineableCell.x, y = ringMineableCell.y + 1 }
+
+                    left =
+                        { x = ringMineableCell.x - 1, y = ringMineableCell.y }
+
+                    right =
+                        { x = ringMineableCell.x + 1, y = ringMineableCell.y }
+
+                    cockpitModel =
+                        withPlaced [ ( ringMineableCell, { kind = Cockpit, rot = 0 } ) ] armed
+
+                    engineModel =
+                        withPlaced [ ( ringMineableCell, { kind = Engine, rot = 0 } ) ] armed
+
+                    eastCockpit =
+                        withPlaced [ ( ringMineableCell, { kind = Cockpit, rot = 1 } ) ] armed
+
+                    hullModel =
+                        withPlaced [ ( ringMineableCell, { kind = Hull, rot = 0 } ) ] armed
+
+                    corner =
+                        withPlaced
+                            [ ( ringIceCell, { kind = Hull, rot = 0 } )
+                            , ( { x = 2, y = 0 }, { kind = Hull, rot = 0 } )
+                            ]
+                            armed
+                in
+                Expect.equal
+                    [ False, True, False, True, True, False, True, True ]
+                    [ canPlaceAt cockpitModel Hull above
+                    , canPlaceAt cockpitModel Hull below
+                    , canPlaceAt engineModel Hull below
+                    , canPlaceAt engineModel Hull above
+                    , canPlaceAt corner Hull { x = 1, y = 0 }
+                    , canPlaceAt eastCockpit Hull right
+                    , canPlaceAt eastCockpit Hull left
+                    , canPlaceAt hullModel Hull above
+                    ]
+        , test "a tile with two neighbours rejects when one shared edge is closed" <|
+            \_ ->
+                let
+                    armed =
+                        ready 60 Hull base
+                            |> (\m -> { m | known = Set.insert (key target) m.known })
+
+                    withPlaced parts m =
+                        { m
+                            | placed = Dict.fromList (List.map (\( c, p ) -> ( key c, p )) parts)
+                            , known = List.foldl (\c acc -> Set.insert (key c) acc) m.known (List.map Tuple.first parts)
+                        }
+
+                    target =
+                        { x = ringMineableCell.x, y = ringMineableCell.y + 1 }
+
+                    -- Hull above the target and an Engine below it rotated 180
+                    -- (closed exhaust faces north, toward the target).
+                    closedNeighbour =
+                        withPlaced
+                            [ ( ringMineableCell, { kind = Hull, rot = 0 } )
+                            , ( { x = ringMineableCell.x, y = ringMineableCell.y + 2 }, { kind = Engine, rot = 2 } )
+                            ]
+                            armed
+
+                    -- Same two slots with a Hull below (all four ports).
+                    openNeighbour =
+                        withPlaced
+                            [ ( ringMineableCell, { kind = Hull, rot = 0 } )
+                            , ( { x = ringMineableCell.x, y = ringMineableCell.y + 2 }, { kind = Hull, rot = 0 } )
+                            ]
+                            armed
+
+                    tappedRejected =
+                        placeAt target closedNeighbour
+
+                    tappedAccepted =
+                        placeAt target openNeighbour
+                in
+                Expect.equal [ False, True, False, True ]
+                    [ canPlaceAt closedNeighbour Hull target
+                    , canPlaceAt openNeighbour Hull target
+                    , Dict.member (key target) tappedRejected.placed
+                    , Dict.member (key target) tappedAccepted.placed
+                    ]
+        , test "the hover preview agrees with placement on a closed side" <|
+            \_ ->
+                let
+                    cockpitAtCell =
+                        place Cockpit ringMineableCell (ready 40 Cockpit base)
+
+                    above =
+                        { x = ringMineableCell.x, y = ringMineableCell.y - 1 }
+
+                    m =
+                        arm Hull { cockpitAtCell | known = Set.insert (key above) cockpitAtCell.known }
+
+                    hovered =
+                        step (HoverTile (Just (worldToViewport m above))) m
+
+                    preview =
+                        (drawView hovered).frame.buildPreview
+
+                    tapped =
+                        placeAt above hovered
+                in
+                Expect.equal ( Just False, False, 32 )
+                    ( Maybe.map .ok preview, Dict.member (key above) tapped.placed, tapped.parts )
 
         ]
 

@@ -945,6 +945,68 @@ partPrice kind =
             5
 
 
+-- Connection ports at north rotation as a bitmask: N=1, E=2, S=4, W=8.
+-- Cockpit's nose faces north (closed), Engine's exhaust faces south
+-- (closed); Hull and Cargo connect on all four sides. Mirrored by
+-- freighterPorts in src/port.js.
+partPorts : PartKind -> Int
+partPorts kind =
+    case kind of
+        Cockpit ->
+            14
+
+        Hull ->
+            15
+
+        Engine ->
+            11
+
+        Cargo ->
+            15
+
+
+-- Turn a port mask clockwise by a quarter-turn count (N -> E -> S -> W).
+rotatePorts : Int -> Int -> Int
+rotatePorts rot mask =
+    let
+        go turns m =
+            if turns <= 0 then
+                m
+
+            else
+                go (turns - 1) (Bitwise.or (Bitwise.shiftLeftBy 1 (Bitwise.and m 7)) (Bitwise.shiftRightZfBy 3 (Bitwise.and m 8)))
+    in
+    go (modBy 4 rot) (Bitwise.and mask 15)
+
+
+portsAt : PartKind -> Int -> Int
+portsAt kind rot =
+    rotatePorts rot (partPorts kind)
+
+
+portBit : Coord -> Int
+portBit d =
+    if d == { x = 0, y = -1 } then
+        1
+
+    else if d == { x = 1, y = 0 } then
+        2
+
+    else if d == { x = 0, y = 1 } then
+        4
+
+    else if d == { x = -1, y = 0 } then
+        8
+
+    else
+        0
+
+
+portOn : PartKind -> Int -> Coord -> Bool
+portOn kind rot delta =
+    Bitwise.and (portsAt kind rot) (portBit delta) /= 0
+
+
 corridorTile : Int -> Seed -> Coord -> Int -> Tile
 corridorTile length seed c p =
     let
@@ -6473,12 +6535,27 @@ canPlaceAt model kind c =
         && not (onStationAt model.stationAnchor c)
         && c /= model.ship
         && not (Dict.member (key c) model.placed)
-        && (Dict.isEmpty model.placed || adjacentToPart model c)
+        && (Dict.isEmpty model.placed || portsConnect model kind model.buildRot c)
 
 
-adjacentToPart : Model -> Coord -> Bool
-adjacentToPart model c =
-    List.any (\d -> Dict.member (key (add c d)) model.placed) cardinalDeltas
+-- Every already placed orthogonal neighbour of c must share a connection
+-- port with the new part at the build rotation: the new part has a port on
+-- the side facing the neighbour and the neighbour has a port facing back.
+portsConnect : Model -> PartKind -> Int -> Coord -> Bool
+portsConnect model kind rot c =
+    let
+        seams =
+            List.filterMap
+                (\d ->
+                    Dict.get (key (add c d)) model.placed
+                        |> Maybe.map (\part -> ( d, part ))
+                )
+                cardinalDeltas
+    in
+    not (List.isEmpty seams)
+        && List.all
+            (\(d, part) -> portOn kind rot d && portOn part.kind part.rot { x = -d.x, y = -d.y })
+            seams
 
 
 toggleArmed : Action -> Model -> Model

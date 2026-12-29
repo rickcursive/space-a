@@ -796,12 +796,71 @@
     ],
   };
 
+  // Connection ports at north rotation as a bitmask (N=1, E=2, S=4, W=8),
+  // mirroring partPorts in src/Main.elm: Cockpit 14 (nose north closed),
+  // Hull 15, Engine 11 (exhaust south closed), Cargo 15, indexed by kind
+  // digit like freighterMasks.
+  var freighterPorts = { 0: 14, 1: 15, 2: 11, 3: 15 };
+
+  function rotatePortMask(mask, rot) {
+    var m = mask & 15;
+    var turns = ((rot || 0) % 4 + 4) % 4;
+    for (var i = 0; i < turns; i++) {
+      m = ((m << 1) & 15) | ((m >> 3) & 1);
+    }
+    return m;
+  }
+
+  function partValueMask(partValue) {
+    var kind = partValue % 4;
+    var rot = Math.floor(partValue / 4);
+    var base = freighterPorts[kind];
+    if (typeof base !== "number") {
+      base = 15;
+    }
+    return rotatePortMask(base, rot);
+  }
+
+  // Screen side bits of the links object for a part at (col, row): a side is
+  // linked only when this tile has that port and the orthogonal neighbour is
+  // a freighter part whose rotated ports include the opposite side.
+  var portOpposite = { 1: 4, 2: 8, 4: 1, 8: 2 };
+
+  function freighterLinks(tiles, cols, rows, col, row, mask) {
+    var side = function (dr, dc, bit) {
+      if ((mask & bit) === 0) {
+        return false;
+      }
+      var nr = row + dr;
+      var nc = col + dc;
+      if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) {
+        return false;
+      }
+      var ni = 2 * (nr * cols + nc);
+      if (tiles.charAt(ni) !== "8") {
+        return false;
+      }
+      var nv = parseInt(tiles.charAt(ni + 1), 16);
+      if (isNaN(nv)) {
+        nv = 0;
+      }
+      return (partValueMask(nv) & portOpposite[bit]) !== 0;
+    };
+    return {
+      n: side(-1, 0, 1),
+      e: side(0, 1, 2),
+      s: side(1, 0, 4),
+      w: side(0, -1, 8),
+    };
+  }
+
   // Draw one freighter part. links is { n, e, s, w } booleans telling which
-  // orthogonal neighbours are also freighter parts. A connected side clamps
-  // the sprite sample inward so the rim is stretched past the seam and only
-  // the outer edges of the merged hull keep the rounded rim. Interior seams
-  // on connected sides get a light top-left / dark bottom-right bevel so a
-  // large hull reads as panelled plating instead of one flat colour.
+  // screen sides are mutual port seams with a neighbouring freighter part.
+  // A connected side clamps the sprite sample inward so the rim is stretched
+  // past the seam and only the outer edges of the merged hull keep the
+  // rounded rim. Interior seams on connected sides get a light top-left /
+  // dark bottom-right bevel so a large hull reads as panelled plating
+  // instead of one flat colour.
   // rot turns the mask clockwise in 90-degree steps (0 N, 1 E, 2 S, 3 W);
   // links stay screen-space because the rotated tile edge is still the edge.
   function drawFreighterPart(x, y, kindDigit, links, rot) {
@@ -815,27 +874,33 @@
     ctx.fillRect(x, y, 15, 15);
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
-        var sr = r;
-        var sc = c;
+        // Clamp the screen coordinate on connected sides first, then
+        // inverse-rotate to the mask sample: a mutual port seam on screen
+        // north/south pulls the sample row inward, west/east the sample
+        // column, whatever the part's rotation.
+        var rr = r;
+        var cc = c;
+        if (L.n && rr < B) {
+          rr = B;
+        } else if (L.s && rr >= rows - B) {
+          rr = rows - 1 - B;
+        }
+        if (L.w && cc < B) {
+          cc = B;
+        } else if (L.e && cc >= cols - B) {
+          cc = cols - 1 - B;
+        }
+        var sr = rr;
+        var sc = cc;
         if (turn === 1) {
-          sr = cols - 1 - c;
-          sc = r;
+          sr = cols - 1 - cc;
+          sc = rr;
         } else if (turn === 2) {
-          sr = rows - 1 - r;
-          sc = cols - 1 - c;
+          sr = rows - 1 - rr;
+          sc = cols - 1 - cc;
         } else if (turn === 3) {
-          sr = c;
-          sc = rows - 1 - r;
-        }
-        if (sr < B && L.n) {
-          sr = B;
-        } else if (sr >= rows - B && L.s) {
-          sr = rows - 1 - B;
-        }
-        if (sc < B && L.w) {
-          sc = B;
-        } else if (sc >= cols - B && L.e) {
-          sc = cols - 1 - B;
+          sr = cc;
+          sc = rows - 1 - rr;
         }
         var ch = mask[sr][sc];
         // Panel bevel on connected edges: top/left seams catch the light,
@@ -2758,21 +2823,12 @@
       } else if (code === "5") {
         drawStation(x, y, tiles.charCodeAt(i + 1) - 48);
       } else if (code === "8") {
-        var at = function (idx) {
-          return idx >= 0 && idx < tiles.length ? tiles[idx] : "";
-        };
-        var up = index - cols;
-        var dn = index + cols;
-        var links = {
-          n: row > 0 && at(2 * up) === "8",
-          s: row < Math.floor(tiles.length / 2 / cols) - 1 && at(2 * dn) === "8",
-          w: col > 0 && at(2 * (index - 1)) === "8",
-          e: col < cols - 1 && at(2 * (index + 1)) === "8",
-        };
         var partValue = parseInt(tiles.charAt(i + 1), 16);
         if (isNaN(partValue)) {
           partValue = 0;
         }
+        var rows = Math.floor(tiles.length / 2 / cols);
+        var links = freighterLinks(tiles, cols, rows, col, row, partValueMask(partValue));
         drawFreighterPart(x, y, partValue % 4, links, Math.floor(partValue / 4));
       } else {
         ctx.fillStyle = palette.empty;
@@ -3138,19 +3194,13 @@
       var tiles8 = world.tiles || "";
       var cols8 = Math.floor(world.width / s);
       var rows8 = Math.floor(tiles8.length / 2 / cols8);
-      var isPartAt = function (r, c) {
-        if (r < 0 || c < 0 || r >= rows8 || c >= cols8) {
-          return false;
-        }
-        var idx = 2 * (r * cols8 + c);
-        return tiles8.slice(idx, idx + 1) === "8";
-      };
-      var bpLinks = {
-        n: isPartAt(bp.row - 1, bp.col),
-        s: isPartAt(bp.row + 1, bp.col),
-        w: isPartAt(bp.row, bp.col - 1),
-        e: isPartAt(bp.row, bp.col + 1),
-      };
+      var digitIndex = { cockpit: 0, hull: 1, engine: 2, cargo: 3 };
+      var kindIndex = digitIndex[bp.kind];
+      if (typeof kindIndex !== "number") {
+        kindIndex = 1;
+      }
+      var previewValue = ((bp.rot || 0) % 4) * 4 + kindIndex;
+      var bpLinks = freighterLinks(tiles8, cols8, rows8, bp.col, bp.row, partValueMask(previewValue));
       ctx.save();
       ctx.globalAlpha = bp.ok ? 0.7 : 0.35;
       drawFreighterPart(bpx, bpy, digit, bpLinks, bp.rot || 0);
