@@ -556,8 +556,9 @@
     ],
   };
 
-  // Mineable debris: rock with a gold mineral seam. state 0 is the intact
-  // sprite; 1-4 pick the hand-drawn damaged mask for that many hits left.
+  // Mineable debris: rock with a gold mineral seam. state is the remaining
+  // cycle count: 5 (or 0) is the intact sprite, 1-4 pick the hand-drawn damaged
+  // mask for that many hits left.
   function drawMineableDebris(x, y, variant, state) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
@@ -674,8 +675,9 @@
     ],
   };
 
-  // Ice: cool crystalline cluster. state 0 is the intact sprite; 1-4 pick the
-  // hand-drawn damaged mask for that many hits left.
+  // Ice: cool crystalline cluster. state is the remaining cycle count: 5 (or 0)
+  // is the intact sprite, 1-4 pick the hand-drawn damaged mask for that many
+  // hits left.
   function drawIce(x, y, state) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
@@ -2718,7 +2720,7 @@
   // Tile string codes (two chars per tile, row-major): kind/visibility code
   // 0 unseen, 1 empty, 2 debris, 5 station, 6 mineable debris, 7 ice;
   // followed by the rock variant digit (0-2) or, for mineable tiles, the
-  // damage state (0 unhit, 1-4 remaining hits).
+  // remaining cycle count (1-5: 5 intact, 1-4 the damaged sprites).
   function renderTileLayer(world, frame) {
     var s = world.tileSize;
     var worldH = world.height - frame.hudHeight;
