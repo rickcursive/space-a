@@ -37,6 +37,7 @@ suite =
         , iconFlightTests
         , singleSlotSkillTests
         , freighterBuildTests
+        , laserClearPathTests
         ]
 
 
@@ -10169,4 +10170,351 @@ freighterBuildTests =
                 Expect.equal ( Just { kind = Hull, rot = 1 }, Just { kind = Hull, rot = 1 }, 2 )
                     ( Dict.get (key ringMineableCell) placed.placed, Dict.get (key ringMineableCell) rotatedAfter.placed, rotatedAfter.buildRot )
 
+        ]
+
+
+laserClearPathTests : Test
+laserClearPathTests =
+    let
+        base =
+            init 42
+
+        level n m =
+            { m | upgrades = { noUpgrades | laser = n } }
+
+        placeHull c m =
+            { m | placed = Dict.insert (key c) { kind = Hull, rot = 0 } m.placed }
+
+        tapAt model coord =
+            tapTile (worldToViewport model coord) model
+
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        knownOn m cs =
+            List.map (\c -> Set.member (key c) m.known) cs
+    in
+    describe "laser clear path"
+        [ test "laserBeam lists the tiles strictly between two aligned coords, nearest first" <|
+            \_ ->
+                Expect.equal
+                    [ [ { x = 1, y = 0 }, { x = 2, y = 0 } ]
+                    , [ { x = -1, y = 0 }, { x = -2, y = 0 } ]
+                    , [ { x = 0, y = 1 } ]
+                    , []
+                    , []
+                    ]
+                    [ laserBeam base { x = 0, y = 0 } { x = 3, y = 0 }
+                    , laserBeam base { x = 0, y = 0 } { x = -3, y = 0 }
+                    , laserBeam base { x = 0, y = 0 } { x = 0, y = 2 }
+                    , laserBeam base { x = 0, y = 0 } { x = 1, y = 1 }
+                    , laserBeam base { x = 0, y = 0 } { x = 1, y = 0 }
+                    ]
+        , test "non-mineable debris blocks a known shot but an unknown tile does not" <|
+            \_ ->
+                let
+                    knownDebris =
+                        { base | known = Set.insert (key { x = 2, y = -2 }) base.known }
+
+                    from =
+                        { x = 3, y = -2 }
+
+                    target =
+                        { x = 0, y = -2 }
+                in
+                Expect.equal ( False, True, False )
+                    ( laserPathClear knownDebris from target
+                    , laserPathClear base from target
+                    , canLaserShot (level 2 knownDebris) from target
+                    )
+        , test "mineable debris and ice block the shot" <|
+            \_ ->
+                Expect.equal [ False, False, False, False ]
+                    [ laserPathClear base { x = -1, y = -2 } { x = -1, y = 1 }
+                    , canLaserShot (level 2 base) { x = -1, y = -2 } { x = -1, y = 1 }
+                    , laserPathClear base { x = 1, y = 2 } { x = 1, y = 0 }
+                    , canLaserShot (level 1 base) { x = 1, y = 2 } { x = 1, y = 0 }
+                    ]
+        , test "the station blocks the shot" <|
+            \_ ->
+                Expect.equal ( False, False )
+                    ( laserPathClear base { x = 15, y = 0 } { x = 18, y = 0 }
+                    , canLaserShot (level 2 base) { x = 15, y = 0 } { x = 18, y = 0 }
+                    )
+        , test "a freighter part blocks the shot" <|
+            \_ ->
+                let
+                    withPart =
+                        placeHull { x = 1, y = 0 } base
+                in
+                Expect.equal ( False, False )
+                    ( laserPathClear withPart { x = 0, y = 0 } { x = 2, y = 0 }
+                    , canLaserShot (level 1 withPart) { x = 0, y = 0 } { x = 2, y = 0 }
+                    )
+        , test "empty and unknown tiles do not block a shot and range is still enforced" <|
+            \_ ->
+                Expect.equal [ True, True, True, False, False ]
+                    [ laserPathClear base { x = 0, y = 0 } { x = 2, y = 0 }
+                    , laserPathClear base { x = 0, y = 0 } { x = 3, y = 0 }
+                    , canLaserShot (level 2 base) { x = 0, y = 0 } { x = 3, y = 0 }
+                    , canLaserShot (level 1 base) { x = 0, y = 0 } { x = 3, y = 0 }
+                    , canLaserShot base { x = 0, y = 0 } { x = 2, y = 0 }
+                    ]
+        , test "multiple blockers keep the shot invalid and the beam nearest first" <|
+            \_ ->
+                let
+                    twoParts =
+                        { base
+                            | placed =
+                                Dict.fromList
+                                    [ ( key { x = 1, y = 0 }, { kind = Hull, rot = 0 } )
+                                    , ( key { x = 2, y = 0 }, { kind = Hull, rot = 0 } )
+                                    ]
+                            , known = Set.insert (key { x = 2, y = 0 }) base.known
+                        }
+                in
+                Expect.equal
+                    ( [ { x = 1, y = 0 }, { x = 2, y = 0 } ], False, False )
+                    ( laserBeam twoParts { x = 0, y = 0 } { x = 3, y = 0 }
+                    , laserPathClear twoParts { x = 0, y = 0 } { x = 3, y = 0 }
+                    , canLaserShot (level 2 twoParts) { x = 0, y = 0 } { x = 3, y = 0 }
+                    )
+        , test "a revealed blocker makes a tile not committable while Laser is armed" <|
+            \_ ->
+                let
+                    on =
+                        placeHull { x = 0, y = -1 } (level 1 base)
+                            |> (\m ->
+                                    { m
+                                        | ship = { x = 1, y = -1 }
+                                        , interactive = True
+                                        , queue = [ Scan, Scan ]
+                                        , armed = Just (Laser { x = 1, y = -1 })
+                                    }
+                               )
+
+                    tapped =
+                        tapAt on ringMineableCell
+                in
+                Expect.equal ( [ Scan, Scan ], Just (Laser { x = 1, y = -1 }) )
+                    ( tapped.queue, tapped.armed )
+        , test "a revealed blocker makes a tile not committable when no ability is armed" <|
+            \_ ->
+                let
+                    on =
+                        placeHull { x = 0, y = -1 } (level 1 base)
+                            |> (\m -> { m | ship = { x = 1, y = -1 }, interactive = True, queue = [ Scan, Scan, Scan ] })
+
+                    tapped =
+                        tapAt on ringMineableCell
+                in
+                Expect.equal [ Scan, Scan, Scan ] tapped.queue
+        , test "the last-slot shortcut skips a blocked mineable tile and arms Laser" <|
+            \_ ->
+                let
+                    on =
+                        placeHull { x = 0, y = -1 } (level 1 base)
+                            |> (\m ->
+                                    { m
+                                        | ship = { x = 1, y = -1 }
+                                        , interactive = True
+                                        , queue = [ Scan, Scan, Scan ]
+                                        , known = Set.fromList [ key startCoord, key { x = 0, y = -1 }, key ringMineableCell ]
+                                    }
+                               )
+
+                    after =
+                        stepMsg (AbilitySlot 3) on
+                in
+                Expect.equal ( [ Scan, Scan, Scan ], Just (Laser { x = 1, y = -1 }) )
+                    ( after.queue, after.armed )
+        , test "a mineable tile behind a blocker is mined from a firing tile on its side" <|
+            \_ ->
+                let
+                    on =
+                        placeHull { x = 0, y = -1 } (level 1 base)
+                            |> (\m -> { m | ship = { x = 1, y = -1 }, interactive = True })
+
+                    tapped =
+                        tapAt on ringMineableCell
+                in
+                Expect.equal ( [ North, West, West, Laser ringMineableCell ], Nothing )
+                    ( tapped.queue, tapped.armed )
+        , test "hovering a blocked mineable tile shows no arrows" <|
+            \_ ->
+                let
+                    on =
+                        placeHull { x = 0, y = -1 } (level 1 base)
+                            |> (\m ->
+                                    { m
+                                        | ship = { x = 1, y = -1 }
+                                        , interactive = True
+                                        , queue = [ Scan, Scan ]
+                                        , hovered = Just ringMineableCell
+                                    }
+                               )
+
+                    preview =
+                        drawView on
+                in
+                Expect.equal ( 0, Just (worldToViewport on ringMineableCell) )
+                    ( List.length preview.frame.hoverPath
+                    , preview.frame.target
+                    )
+        , test "a blocked mineable tile is cut out of the reachable outline" <|
+            \_ ->
+                let
+                    on =
+                        placeHull { x = 0, y = -1 } (level 1 base)
+                            |> (\m -> { m | ship = { x = 1, y = -1 }, interactive = True, queue = [ Scan, Scan ] })
+
+                    inOutline m =
+                        Set.member (key ringMineableCell) (outlineCells m (reachableCells m))
+                in
+                Expect.equal ( False, True )
+                    ( inOutline on, inOutline { on | placed = Dict.empty } )
+        , test "a cleared obstruction opens the queued shot" <|
+            \_ ->
+                let
+                    m =
+                        level 2 (init 1) |> (\x -> { x | ship = { x = -4, y = 6 } })
+
+                    blockedTarget =
+                        { x = -4, y = 9 }
+
+                    nearTile =
+                        { x = -4, y = 7 }
+
+                    cleared =
+                        { m | mined = Dict.fromList [ ( key nearTile, initialCycles 1 nearTile MineableDebris ) ] }
+
+                    afterClear =
+                        resolve { cleared | queue = [ Laser blockedTarget ] }
+                in
+                Expect.equal ( Empty, Just 1 )
+                    ( tileInModelAt cleared nearTile
+                    , Dict.get (key blockedTarget) afterClear.mined
+                    )
+        , test "a long laser shot reveals the unseen tiles its beam crosses" <|
+            \_ ->
+                let
+                    m =
+                        level 2 (init 1) |> (\x -> { x | ship = { x = -2, y = -7 } })
+
+                    crossed =
+                        [ { x = -2, y = -8 }, { x = -2, y = -9 } ]
+
+                    ( after, events ) =
+                        stepWithEvents (Laser { x = -2, y = -10 }) m
+                in
+                Expect.equal ( [ False, False ], [ True, True ], Just 1 )
+                    ( knownOn m crossed
+                    , knownOn after crossed
+                    , Dict.get (key { x = -2, y = -10 }) after.mined
+                    )
+        , test "a fogged mineable tile in the beam is mined instead of the clicked target" <|
+            \_ ->
+                let
+                    m =
+                        level 2 (init 1) |> (\x -> { x | ship = { x = -4, y = 6 } })
+
+                    outcome =
+                        yieldFor 1 { x = -4, y = 7 } 0 MineableDebris
+
+                    ( after, events ) =
+                        stepWithEvents (Laser { x = -4, y = 9 }) m
+
+                    minedAt target =
+                        List.any
+                            (\e ->
+                                case e of
+                                    Mined c _ ->
+                                        c == target
+
+                                    _ ->
+                                        False
+                            )
+                            events
+                in
+                Expect.equal ( [ Just 1, Nothing ], [ Just outcome.part ], True )
+                    ( [ Dict.get (key { x = -4, y = 7 }) after.mined
+                      , Dict.get (key { x = -4, y = 9 }) after.mined
+                      ]
+                    , [ Just after.parts ]
+                    , minedAt { x = -4, y = 7 }
+                    )
+        , test "a fogged non-mineable blocker cancels the shot but still reveals up to it" <|
+            \_ ->
+                let
+                    m =
+                        level 2 (init 1) |> (\x -> { x | ship = { x = 4, y = -7 } })
+
+                    ( after, events ) =
+                        stepWithEvents (Laser { x = 1, y = -7 }) m
+
+                    submitted =
+                        submit { m | queue = [ Laser { x = 1, y = -7 } ] }
+                in
+                Expect.equal
+                    ( ( 0, True, [] ), ( True, False, False ), ( 1, [], startOxygen - 1 ) )
+                    ( ( List.length events
+                      , after.ship == m.ship && after.oxygen == m.oxygen && after.fuel == m.fuel && after.parts == m.parts
+                      , Dict.toList after.mined
+                      )
+                    , ( Set.member (key { x = 3, y = -7 }) after.known
+                      , Set.member (key { x = 2, y = -7 }) after.known
+                      , Set.member (key { x = 1, y = -7 }) after.known
+                      )
+                    , ( submitted.turn, submitted.queue, submitted.oxygen )
+                    )
+        , test "fog reveal stops at the first blocking object" <|
+            \_ ->
+                let
+                    m =
+                        level 3 (init 1) |> (\x -> { x | ship = { x = 0, y = -3 } })
+
+                    ( after, events ) =
+                        stepWithEvents (Laser { x = 0, y = -7 }) m
+                in
+                Expect.equal ( 0, [ True, False, False, False ] )
+                    ( List.length events
+                    , knownOn after [ { x = 0, y = -4 }, { x = 0, y = -5 }, { x = 0, y = -6 }, { x = 0, y = -7 } ]
+                    )
+        , test "an adjacent shot reveals nothing" <|
+            \_ ->
+                let
+                    m =
+                        { base | ship = { x = 0, y = -1 } }
+
+                    ( after, events ) =
+                        stepWithEvents (Laser ringMineableCell) m
+                in
+                Expect.equal ( True, Just 1, True )
+                    ( after.known == m.known
+                    , Dict.get (key ringMineableCell) after.mined
+                    , List.any (\e -> case e of
+                                        Mined c _ ->
+                                            c == ringMineableCell
+
+                                        _ ->
+                                            False
+                                )
+                                events
+                    )
+        , test "out-of-range and non-mineable laser actions stay silent and reveal nothing" <|
+            \_ ->
+                let
+                    ( afterRange, eventsRange ) =
+                        stepWithEvents (Laser ringMineableCell) base
+
+                    m2 =
+                        level 2 base |> (\x -> { x | ship = { x = 0, y = -2 } })
+
+                    ( afterBlocked, eventsBlocked ) =
+                        stepWithEvents (Laser { x = 2, y = -2 }) m2
+                in
+                Expect.equal ( ( [], True, True ), ( [], True, True ) )
+                    ( ( eventsRange, afterRange.known == base.known, afterRange.mined == base.mined )
+                    , ( eventsBlocked, afterBlocked.known == m2.known, afterBlocked.mined == m2.mined )
+                    )
         ]

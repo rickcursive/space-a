@@ -1522,6 +1522,58 @@ withinLaserRange model a b =
         && abs (a.x - b.x) + abs (a.y - b.y) <= laserRange model
 
 
+-- Tiles strictly between two aligned coords, nearest first; unaligned gives [].
+laserBeam : Model -> Coord -> Coord -> List Coord
+laserBeam _ from to =
+    let
+        between a b =
+            let
+                delta =
+                    dirStep (b - a)
+
+                go n acc =
+                    if n == b then
+                        List.reverse acc
+
+                    else
+                        go (n + delta) (n :: acc)
+            in
+            go (a + delta) []
+    in
+    if from.x == to.x && from.y == to.y then
+        []
+
+    else if from.x == to.x then
+        List.map (\y -> { x = from.x, y = y }) (between from.y to.y)
+
+    else if from.y == to.y then
+        List.map (\x -> { x = x, y = from.y }) (between from.x to.x)
+
+    else
+        []
+
+
+-- A tile blocks the shot when it is known and is a movement blocker or the station;
+-- empty space and unseen tiles never block targeting.
+laserPathClear : Model -> Coord -> Coord -> Bool
+laserPathClear model from to =
+    List.all
+        (\c ->
+            let
+                tile =
+                    tileInModelAt model c
+            in
+            not (Set.member (key c) model.known)
+                || (not (blocksMovement tile) && tile /= Station)
+        )
+        (laserBeam model from to)
+
+
+canLaserShot : Model -> Coord -> Coord -> Bool
+canLaserShot model from target =
+    withinLaserRange model from target && laserPathClear model from target
+
+
 -- Offsets of the cross around a target (same row or column only), nearest
 -- ring first so the last-slot shortcut picks the closest known mineable tile.
 laserReachOffsets : Int -> List Coord
@@ -4036,39 +4088,78 @@ laserWithEvents target model =
         tile =
             tileInModelAt model target
 
-        mines =
+        fires =
             withinLaserRange model target model.ship && isMineableTile tile
     in
-    if not mines then
+    if not fires then
         ( model, [] )
 
     else
         let
-            hitIndex =
-                hitsOn model.mined target
+            revealCrossed =
+                List.foldl
+                    (\c ( m, found ) ->
+                        case found of
+                            Just _ ->
+                                ( m, found )
 
-            outcome =
-                yieldFor model.seed target hitIndex tile
+                            Nothing ->
+                                let
+                                    t =
+                                        tileInModelAt model c
+                                in
+                                if blocksMovement t || t == Station then
+                                    ( m, Just ( c, t ) )
 
-            applied =
-                { outcome
-                    | oxygen = min outcome.oxygen (max 0 (tankOxygen model - model.oxygen))
-                    , fuel = min outcome.fuel (max 0 (tankFuel model - model.fuel))
-                }
+                                else
+                                    ( { m | known = Set.insert (key c) m.known }, Nothing )
+                    )
+                    ( model, Nothing )
+                    (laserBeam model model.ship target)
 
-            mined =
-                Dict.insert (key target) (hitIndex + 1) model.mined
-
-            withYield =
-                { model
-                    | mined = mined
-                    , parts = model.parts + applied.part
-                    , oxygen = model.oxygen + applied.oxygen
-                    , fuel = model.fuel + applied.fuel
-                    , log = logYield applied target model.log
-                }
+            ( revealed, blocker ) =
+                revealCrossed
         in
-        ( withYield, [ Mined target applied ] )
+        case blocker of
+            Just ( hit, hitTile ) ->
+                if isMineableTile hitTile then
+                    laserHit hit hitTile revealed
+
+                else
+                    ( revealed, [] )
+
+            Nothing ->
+                laserHit target tile revealed
+
+
+laserHit : Coord -> Tile -> Model -> ( Model, List Event )
+laserHit target tile model =
+    let
+        hitIndex =
+            hitsOn model.mined target
+
+        outcome =
+            yieldFor model.seed target hitIndex tile
+
+        applied =
+            { outcome
+                | oxygen = min outcome.oxygen (max 0 (tankOxygen model - model.oxygen))
+                , fuel = min outcome.fuel (max 0 (tankFuel model - model.fuel))
+            }
+
+        mined =
+            Dict.insert (key target) (hitIndex + 1) model.mined
+
+        withYield =
+            { model
+                | mined = mined
+                , parts = model.parts + applied.part
+                , oxygen = model.oxygen + applied.oxygen
+                , fuel = model.fuel + applied.fuel
+                , log = logYield applied target model.log
+            }
+    in
+    ( withYield, [ Mined target applied ] )
 
 
 yieldFor : Seed -> Coord -> Int -> Tile -> MinedYield
@@ -5587,7 +5678,7 @@ laserCommit model target parents =
                             c =
                                 add target d
                         in
-                        if Dict.member (key c) parents then
+                        if Dict.member (key c) parents && canLaserShot model c target then
                             case pathActions model c of
                                 Just actions ->
                                     Just actions
@@ -6437,7 +6528,7 @@ lastSlotLaserTarget model =
             queueOrigin model
 
         mineableAt c =
-            if isKnownMineable model c then
+            if isKnownMineable model c && canLaserShot model origin c then
                 Just c
 
             else
