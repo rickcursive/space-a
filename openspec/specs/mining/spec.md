@@ -269,12 +269,12 @@ Executing `Laser` SHALL show a visible cue at the targeted tile for its phase: a
 - **WHEN** a mineable tile is revealed on the canvas
 - **THEN** its drawn state reflects its remaining cycle count so a nearly exhausted tile reads differently from a fresh one
 
-### Requirement: Mineable tiles encode their damage state
-Mineable tiles SHALL carry a damage-state digit in the second character of the compact world tile string: `0` when the tile has never been hit, and `1`-`4` for its remaining hit count once it has been hit at least once. Non-mineable tiles SHALL keep their existing second-character meaning (rock variant, station quadrant or freighter part kind).
+### Requirement: Mineable tiles encode their remaining hit count
+Mineable tiles SHALL carry their current remaining hit count (`1`-`5`) in the second character of the compact world tile string, whether or not the tile has been hit. Non-mineable tiles SHALL keep their existing second-character meaning (rock variant, station quadrant or freighter part kind).
 
-#### Scenario: Untouched mineable tiles encode `0`
-- **WHEN** the draw payload is produced for an unhit mineable debris or ice tile
-- **THEN** its tile string pair is `60` or `70` respectively, whatever its initial cycle count
+#### Scenario: Untouched mineable tiles encode their remaining hits
+- **WHEN** the draw payload is produced for an unhit mineable debris or ice tile with `n` initial cycles left (`1`-`5`)
+- **THEN** its tile string pair is `6` or `7` followed by `n`, so the 3-cycle ring debris encodes `63` and the 2-cycle ring ice encodes `72`
 
 #### Scenario: Hit mineable tiles encode their remaining hits
 - **WHEN** the draw payload is produced for a mineable tile hit at least once that still has cycles left

@@ -9157,7 +9157,7 @@ miningTests =
                         String.slice ((vp.row * 480 + vp.col) * 2) ((vp.row * 480 + vp.col) * 2 + 1) ""
                 in
                 Expect.equal "1" (String.left 1 (cellCode m ringIceCell))
-        , test "untouched mineable tiles encode damage state 0 whatever their durability" <|
+        , test "untouched mineable tiles encode their remaining cycle count whatever their durability" <|
             \_ ->
                 let
                     mineables =
@@ -9195,8 +9195,9 @@ miningTests =
                     (case pair of
                         Just ( ( s1, c1 ), ( s2, c2 ) ) ->
                             initialCycles s1 c1 MineableDebris /= initialCycles s2 c2 MineableDebris
-                                && codeAt s1 c1 == "60"
-                                && codeAt s2 c2 == "60"
+                                && codeAt s1 c1 == "6" ++ String.fromInt (initialCycles s1 c1 MineableDebris)
+                                && codeAt s2 c2 == "6" ++ String.fromInt (initialCycles s2 c2 MineableDebris)
+                                && codeAt s1 c1 /= codeAt s2 c2
 
                         Nothing ->
                             False
@@ -9246,13 +9247,13 @@ miningTests =
                 in
                 Expect.equal ( "1", True )
                     ( String.left 1 (cellCode m ringMineableCell), String.startsWith "1" (cellCode m ringMineableCell) )
-        , test "ring mineables encode 60/70 unhit and their remaining count after a hit" <|
+        , test "ring mineables encode their remaining count before and after a hit" <|
             \_ ->
                 let
                     hitOne coord =
                         cellCode { base | mined = Dict.fromList [ ( key coord, 1 ) ] } coord
                 in
-                Expect.equal ( ( "60", "70" ), ( "62", "71" ) )
+                Expect.equal ( ( "63", "72" ), ( "62", "71" ) )
                     ( ( cellCode base ringMineableCell, cellCode base ringIceCell ), ( hitOne ringMineableCell, hitOne ringIceCell ) )
         ]
 

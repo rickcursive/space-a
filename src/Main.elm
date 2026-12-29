@@ -6680,11 +6680,7 @@ cellCode model c =
 
                     _ ->
                         if isMineableTile tile then
-                            if hitsOn model.mined c == 0 then
-                                "0"
-
-                            else
-                                String.fromInt (remainingCycles model.seed model.mined c tile)
+                            String.fromInt (remainingCycles model.seed model.mined c tile)
 
                         else
                             variant
