@@ -20,7 +20,7 @@
 ## 4. Integration
 
 - [x] 4.1 Run `devenv test` and `devenv shell --no-tui -- build`; verify both succeed with no Elm warnings or errors
-- [ ] 4.2 In the dev server (`devenv shell --no-tui -- dev`) verify manually: Hull+Cargo fuse on all shared sides; Cockpit placed east fuses only on its port sides and its nose stays rimmed; Engine south exhaust stays rimmed; a tap on a closed side shows the red/not-ok preview and places nothing
+- [x] 4.2 In the dev server (`devenv shell --no-tui -- dev`) verify manually: Hull+Cargo fuse on all shared sides; Cockpit placed east fuses only on its port sides and its nose stays rimmed; Engine south exhaust stays rimmed; a tap on a closed side shows the red/not-ok preview and places nothing
 
 ## Workflow follow-up
 
