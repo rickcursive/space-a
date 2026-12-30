@@ -18,14 +18,14 @@ Every tile in the world SHALL be identified by an integer pair `(x, y)` that is 
 - **THEN** those tiles exist and have coordinates consistent with the grid
 
 ### Requirement: Seeded world generation
-Tile content SHALL be derived from the world seed and the tile coordinates only, so that two worlds created with the same seed generate identical content at every coordinate.
+In seeded runs, tile content SHALL be derived from the world seed and the tile coordinates only, so that two seeded worlds created with the same seed generate identical content at every coordinate.
 
 #### Scenario: Same seed produces the same world
-- **WHEN** two worlds are created with the same seed
-- **THEN** any given coordinate `(x, y)` has the same tile kind in both worlds
+- **WHEN** two seeded runs are created with the same seed
+- **THEN** any given coordinate `(x, y)` has the same tile kind in both
 
 #### Scenario: Different seeds may produce different worlds
-- **WHEN** two worlds are created with different seeds
+- **WHEN** two seeded runs are created with different seeds
 - **THEN** tile kinds at some coordinates differ between the worlds
 
 ### Requirement: Tile kinds
@@ -78,7 +78,7 @@ The station SHALL occupy a 2x2 footprint of four tiles whose top-left anchor til
 - **THEN** its 2x2 footprint resolves to the station kind at the new anchor and the old footprint tiles no longer resolve to the station
 
 ### Requirement: Guaranteed corridor from start to station
-For every seed, the generated world SHALL contain a simple cardinal path of non-blocking tiles (the station corridor) from the ship's starting tile to the station anchor tile, the top-left footprint tile. The corridor SHALL NOT pass through any non-anchor station footprint tile. No blocking tile kind SHALL be generated on it. The guarantee SHALL hold for any station distance and offset, derived from the seed and the start and station coordinates only.
+In seeded runs, the generated world SHALL contain a simple cardinal path of non-blocking tiles (the station corridor) from the ship's starting tile to the station anchor tile, the top-left footprint tile. The corridor SHALL NOT pass through any non-anchor station footprint tile. No blocking tile kind SHALL be generated on it. The guarantee SHALL hold for any station distance and offset, derived from the seed and the start and station coordinates only.
 
 #### Scenario: Every seed connects start to station
 - **WHEN** a world is generated for any seed
@@ -142,3 +142,19 @@ The starting ring SHALL be static and identical for every seed: the eight tiles 
 #### Scenario: Ring tiles do not collide with corridor tiles
 - **WHEN** a corridor path would pass through a ring mineable tile
 - **THEN** the corridor routes around it so the tile kind stays the ring's mineable placement
+
+### Requirement: Manual level grid content
+
+In a manual level, tile content SHALL come only from the level's grid of `cols` by `rows` tiles anchored at its exported `originX`/`originY`: a cell in the level's cell set resolves to the tile the level defines, a void cell (`9x`) or any coordinate outside the grid SHALL block movement and path finding like debris whether or not it is known, and the station footprint resolves to the station. Debris, mineable debris and ice tiles carry a rotation used to draw their sprite.
+
+#### Scenario: Grid tile resolves to the level tile
+- **WHEN** a manual level is played and the grid holds debris at `(1, 2)`
+- **THEN** the tile at `(1, 2)` is debris regardless of the run seed
+
+#### Scenario: Out-of-grid coordinate blocks
+- **WHEN** a manual level is played and a move or path targets a coordinate outside the grid
+- **THEN** the coordinate blocks like debris and the ship does not enter it
+
+#### Scenario: Void cell inside the bounding box blocks
+- **WHEN** a manual level has a void cell between two cells of its cell set and a move targets it
+- **THEN** the move is blocked as if it were outside the grid

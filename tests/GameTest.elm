@@ -38,6 +38,7 @@ suite =
         , singleSlotSkillTests
         , freighterBuildTests
         , laserClearPathTests
+        , manualLevelTests
         ]
 
 
@@ -104,7 +105,7 @@ tutorialPreferenceTests =
                     ( on, cmd2 ) =
                         update (ScreenAction "tutorial") off
                 in
-                Expect.equal ( False, True, ( Just [ "Start", "How to play", "Tutorial: off" ], Just [ "Start", "How to play", "Tutorial: on" ] ) )
+                Expect.equal ( False, True, ( Just [ "Start", "How to play", "Levels", "Level editor", "Tutorial: off" ], Just [ "Start", "How to play", "Levels", "Level editor", "Tutorial: on" ] ) )
                     ( off.tutorialEnabled, cmd /= Cmd.none && cmd2 /= Cmd.none, ( titleLabels off, titleLabels on ) )
         , test "toggling stays on the title and leaves the save alone" <|
             \_ ->
@@ -5610,7 +5611,7 @@ gameFlowTests =
                     screen =
                         (drawView initialModel).frame.screen
                 in
-                Expect.equal ( Just ( "title", "SPACE-A", [ "Start", "How to play", "Tutorial: on" ] ) )
+                Expect.equal ( Just ( "title", "SPACE-A", [ "Start", "How to play", "Levels", "Level editor", "Tutorial: on" ] ) )
                     (Maybe.map (\s -> ( s.kind, s.title, List.map .label s.buttons )) screen)
         , test "Start requests a fresh seed without starting the run yet" <|
             \_ ->
@@ -7725,7 +7726,7 @@ persistenceTests =
                     ( snapshot debugged == snapshot finishedTurn, Maybe.map .debug restored )
         , test "title shows Continue only with a save" <|
             \_ ->
-                Expect.equal ( Just [ "Start", "How to play", "Tutorial: on" ], Just [ "Start", "Continue", "How to play", "Tutorial: on" ] )
+                Expect.equal ( Just [ "Start", "How to play", "Levels", "Level editor", "Tutorial: on" ], Just [ "Start", "Continue", "How to play", "Levels", "Level editor", "Tutorial: on" ] )
                     ( titleLabels initialModel, titleLabels (savedModel finishedTurn) )
         , test "StateLoaded populates the save and an empty string clears it" <|
             \_ ->
@@ -7736,7 +7737,7 @@ persistenceTests =
                     empty =
                         stepMsg (StateLoaded "") initialModel
                 in
-                Expect.equal ( True, Just [ "Start", "How to play", "Tutorial: on" ] )
+                Expect.equal ( True, Just [ "Start", "How to play", "Levels", "Level editor", "Tutorial: on" ] )
                     ( withSave.saved /= Nothing, titleLabels empty )
         , test "Continue resumes a saved playing run" <|
             \_ ->
@@ -7886,7 +7887,7 @@ persistenceTests =
                     reloaded =
                         stepMsg (StateLoaded (payloadOf started)) initialModel
                 in
-                Expect.equal ( Just [ "Start", "Continue", "How to play", "Tutorial: on" ], ScreenTitle )
+                Expect.equal ( Just [ "Start", "Continue", "How to play", "Levels", "Level editor", "Tutorial: on" ], ScreenTitle )
                     ( titleLabels reloaded, reloaded.screen )
         , test "reloading with a finished-turn save shows Continue and resumes the run" <|
             \_ ->
@@ -7898,7 +7899,7 @@ persistenceTests =
                         stepMsg (ScreenAction "continue") reloaded
                 in
                 Expect.equal
-                    ( Just [ "Start", "Continue", "How to play", "Tutorial: on" ], ScreenTitle, ( ScreenPlaying, durableFields finishedTurn ) )
+                    ( Just [ "Start", "Continue", "How to play", "Levels", "Level editor", "Tutorial: on" ], ScreenTitle, ( ScreenPlaying, durableFields finishedTurn ) )
                     ( titleLabels reloaded, reloaded.screen, ( resumed.screen, durableFields resumed ) )
         , test "a corrupt or wrong-version save loaded from storage leaves the title without Continue" <|
             \_ ->
@@ -7915,8 +7916,8 @@ persistenceTests =
                 Expect.all
                     [ \_ -> Expect.equal True (malformed.saved == Nothing)
                     , \_ -> Expect.equal True (incompatible.saved == Nothing)
-                    , \_ -> Expect.equal (Just [ "Start", "How to play", "Tutorial: on" ]) (titleLabels malformed)
-                    , \_ -> Expect.equal (Just [ "Start", "How to play", "Tutorial: on" ]) (titleLabels incompatible)
+                    , \_ -> Expect.equal (Just [ "Start", "How to play", "Levels", "Level editor", "Tutorial: on" ]) (titleLabels malformed)
+                    , \_ -> Expect.equal (Just [ "Start", "How to play", "Levels", "Level editor", "Tutorial: on" ]) (titleLabels incompatible)
                     ]
                     ()
         ]
@@ -8187,7 +8188,7 @@ escapeMenuTests =
                             ( quit.screen, quit.menuOpen, quit.saved /= Nothing )
                     , \_ ->
                         Expect.equal
-                            ( Nothing, Just [ "Start", "Continue", "How to play", "Tutorial: on" ] )
+                            ( Nothing, Just [ "Start", "Continue", "How to play", "Levels", "Level editor", "Tutorial: on" ] )
                             ( (drawView quit).frame.tutorial, titleLabels quit )
                     , \_ ->
                         Expect.equal ( ScreenPlaying, False ) ( resumed.screen, resumed.menuOpen )
@@ -10689,4 +10690,401 @@ laserClearPathTests =
                     ( ( eventsRange, afterRange.known == base.known, afterRange.mined == base.mined )
                     , ( eventsBlocked, afterBlocked.known == m2.known, afterBlocked.mined == m2.mined )
                     )
+        ]
+
+
+manualLevelTests : Test
+manualLevelTests =
+    let
+        stepMsg msg m =
+            update msg m |> Tuple.first
+
+        sampleLevel =
+            { name = "alpha"
+            , originX = 0
+            , originY = 0
+            , cols = 4
+            , rows = 3
+            , start = { x = 0, y = 0 }
+            , startRot = 0
+            , station = { x = 2, y = 0 }
+            , tiles =
+                [ "102011"
+                , "101010"
+                , "101010"
+                ]
+            }
+
+        startLevel lvl =
+            let
+                base =
+                    initialModel
+            in
+            stepMsg (ScreenAction ("level:" ++ lvl.name)) { base | levels = [ lvl ] }
+
+        dismiss m =
+            if m.dialogue /= Nothing then
+                dismiss (stepMsg DialogueTap m)
+
+            else
+                m
+
+        titleIds m =
+            (drawView m).frame.screen
+                |> Maybe.map (.buttons >> List.map .id)
+
+        withoutExtras ids =
+            List.filter (\i -> i /= "how-to-play" && i /= "tutorial") ids
+
+        withSaved =
+            { initialModel | saved = Just (seedOnly 42) }
+    in
+    describe "manual levels and editor"
+        [ test "LEVELS opens the level list and an empty list shows NO LEVELS" <|
+            \_ ->
+                let
+                    m =
+                        stepMsg (ScreenAction "levels") initialModel
+
+                    emptyScreen =
+                        (drawView m).frame.screen
+                in
+                Expect.equal ( ScreenLevels, True )
+                    ( m.screen
+                    , Maybe.map (\s -> s.title == "LEVELS" && s.lines == [ "NO LEVELS" ]) emptyScreen == Just True
+                    )
+        , test "starting a manual level uses the level start and grid tiles" <|
+            \_ ->
+                let
+                    base =
+                        initialModel
+
+                    m =
+                        stepMsg (ScreenAction "level:alpha") { base | levels = [ sampleLevel ] }
+
+                    offGrid =
+                        blocked m { x = 4, y = 0 }
+
+                    unseenOffGrid =
+                        blocked m { x = 10, y = 10 }
+                in
+                Expect.equal ( ScreenPlaying, { x = 0, y = 0 }, Ice )
+                    ( m.screen, m.ship, tileInModelAt m { x = 1, y = 0 } )
+                    |> always (Expect.equal ( True, True ) ( offGrid, unseenOffGrid ))
+        , test "manual level has no seeded ring tile" <|
+            \_ ->
+                let
+                    m =
+                        startLevel sampleLevel
+                in
+                Expect.equal Empty (tileInModelAt m ringMineableCell)
+        , test "manual level submit ticks oxygen and keeps the level" <|
+            \_ ->
+                let
+                    m =
+                        dismiss (startLevel sampleLevel)
+
+                    submitted =
+                        update Submit m |> Tuple.first
+
+                    runOut x =
+                        if x.exec /= Nothing then
+                            runOut (stepFrame (x.prevFrame + 16) x)
+
+                        else
+                            x
+
+                    finished =
+                        runOut submitted
+                in
+                Expect.equal ( m.oxygen - 1, True )
+                    ( finished.oxygen, finished.level == Just sampleLevel )
+        , test "title offers LEVELS and LEVEL EDITOR with and without a save" <|
+            \_ ->
+                Expect.equal
+                    ( Just [ "start", "levels", "level-editor" ]
+                    , Just [ "start", "continue", "levels" ]
+                    )
+                    ( Maybe.map withoutExtras (titleIds initialModel) |> Maybe.map (List.take 3)
+                    , Maybe.map withoutExtras (titleIds withSaved) |> Maybe.map (List.take 3)
+                    )
+        , test "editor opens as 3x3 cells and back returns to title" <|
+            \_ ->
+                let
+                    m =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    back =
+                        stepMsg (ScreenAction "editor:back") m
+                in
+                Expect.equal ( ScreenEditor, 9 )
+                    ( m.screen, Set.size m.editor.cells )
+                    |> always (Expect.equal ScreenTitle back.screen)
+        , test "editor paints individual cells outside the grid without adding rows or columns" <|
+            \_ ->
+                let
+                    ed =
+                        { initialEditor
+                            | tiles = Dict.singleton ( key { x = 1, y = 1 } ) Debris
+                            , armed = EditEmpty
+                        }
+
+                    added =
+                        paintEditor ed { x = -2, y = 0 }
+
+                    filled =
+                        paintEditor { added | armed = EditDebris } { x = -2, y = 0 }
+
+                    extended =
+                        paintEditor { filled | armed = EditEmpty } { x = 0, y = 0 }
+                in
+                Expect.equal ( True, True, Just Debris )
+                    ( Set.member ( -2, 0 ) added.cells
+                    , Set.member ( -1, 0 ) added.cells == False
+                    , Dict.get ( -2, 0 ) filled.tiles
+                    )
+                    |> always (Expect.equal ( 2, 10 ) (Dict.size extended.tiles, Set.size extended.cells))
+        , test "grid palette removes a single painted cell and keeps one cell at least" <|
+            \_ ->
+                let
+                    ed =
+                        { initialEditor
+                            | cells = Set.fromList [ ( 0, 0 ), ( 1, 1 ), ( 2, 2 ) ]
+                            , tiles = Dict.singleton ( 1, 1 ) Debris
+                            , armed = EditGrid
+                        }
+
+                    trimmed =
+                        paintEditor ed { x = 1, y = 1 }
+
+                    oneLeft =
+                        paintEditor { initialEditor | cells = Set.fromList [ ( 5, 5 ) ], armed = EditGrid } { x = 5, y = 5 }
+                in
+                Expect.equal ( False, Nothing, 2 )
+                    ( Set.member ( 1, 1 ) trimmed.cells
+                    , Dict.get ( 1, 1 ) trimmed.tiles
+                    , Set.size trimmed.cells
+                    )
+                    |> always (Expect.equal 1 (Set.size oneLeft.cells))
+        , test "editor rotates debris, mineable, ice and the start marker on export" <|
+            \_ ->
+                let
+                    ed =
+                        { initialEditor
+                            | armed = EditDebris
+                            , rot = 1
+                            , cells = Set.fromList [ ( 0, 0 ), ( 1, 0 ), ( 2, 0 ), ( 3, 0 ), ( 4, 0 ) ]
+                        }
+
+                    painted =
+                        paintEditor ed { x = 0, y = 0 }
+
+                    painted2 =
+                        paintEditor { painted | armed = EditMineable, rot = 2 } { x = 1, y = 0 }
+
+                    painted3 =
+                        paintEditor { painted2 | armed = EditIce, rot = 3 } { x = 2, y = 0 }
+
+                    painted4 =
+                        paintEditor { painted3 | armed = EditStart, rot = 2 } { x = 3, y = 0 }
+
+                    exported =
+                        exportLevel painted4
+
+                    level =
+                        { name = "l"
+                        , originX = 0
+                        , originY = 0
+                        , cols = 5
+                        , rows = 1
+                        , start = { x = 3, y = 0 }
+                        , startRot = 2
+                        , station = { x = 0, y = 0 }
+                        , tiles = [ "10112a" ]
+                        }
+
+                    m =
+                        startLevelRun level initialModel
+                in
+                Expect.equal ( "2b", "6c" )
+                    ( editorCellCode painted { x = 0, y = 0 }
+                    , editorCellCode painted2 { x = 1, y = 0 }
+                    )
+                    |> always (Expect.equal ( "7d", True ) ( editorCellCode painted3 { x = 2, y = 0 }, String.contains "startRot = 2" exported ))
+                    |> always (Expect.equal ( True, DW, 1 ) ( String.contains "2b" exported, m.heading, rotIndex "b" ))
+        , test "editor rotate action and R key cycle the rotation through four steps" <|
+            \_ ->
+                let
+                    m =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    r1 =
+                        stepMsg (ScreenAction "editor:rotate") m
+
+                    r2 =
+                        stepMsg (KeyAction "rotate") r1
+
+                    r3 =
+                        stepMsg (ScreenAction "editor:rotate") r2
+
+                    r4 =
+                        stepMsg (ScreenAction "editor:rotate") r3
+                in
+                Expect.equal ( 0, 1, 2 )
+                    ( m.editor.rot, r1.editor.rot, r2.editor.rot )
+                    |> always (Expect.equal ( 3, 0 ) ( r3.editor.rot, r4.editor.rot ))
+        , test "editor palette paints ice, station 2x2 and moves the start marker" <|
+            \_ ->
+                let
+                    ed1 =
+                        paintEditor { initialEditor | armed = EditIce } { x = 1, y = 1 }
+
+                    ed2 =
+                        paintEditor { ed1 | armed = EditStation } { x = 0, y = 0 }
+
+                    ed3 =
+                        paintEditor { ed2 | armed = EditStart } { x = 2, y = 2 }
+
+                    ed4 =
+                        paintEditor { ed3 | armed = EditStart } { x = 1, y = 2 }
+
+                    ed5 =
+                        paintEditor { ed4 | armed = EditDebris } { x = 0, y = 2 }
+                in
+                Expect.equal ( Just Ice, Just { x = 0, y = 0 }, [ Just Ice, Nothing ] )
+                    ( Dict.get ( key { x = 1, y = 1 } ) ed1.tiles
+                    , ed2.station
+                    , [ Dict.get ( key { x = 0, y = 0 } ) ed2.tiles, Dict.get ( key { x = 1, y = 1 } ) ed2.tiles ]
+                    )
+                    |> always (Expect.equal ( Just { x = 1, y = 2 }, Just Debris ) ( ed4.start, Dict.get ( key { x = 0, y = 2 } ) ed5.tiles ))
+        , test "export emits a ManualLevel literal without validation" <|
+            \_ ->
+                let
+                    ed =
+                        { initialEditor
+                            | tiles = Dict.singleton ( key { x = 0, y = 1 } ) Debris
+                            , armed = EditDebris
+                        }
+
+                    text =
+                        exportLevel ed
+                in
+                Expect.equal ( True, True, True )
+                    ( String.contains "{ name =" text
+                    , String.contains "cols = 3" text && String.contains "rows = 3" text
+                    , String.contains "\"101010\"" text && String.contains "\"2a1010\"" text
+                    )
+        , test "manual level save slot coexists with the seeded save and does not clear it" <|
+            \_ ->
+                let
+                    base =
+                        { initialModel | levels = [ sampleLevel ], saved = Just (seedOnly 42) }
+
+                    inLevel =
+                        startLevel sampleLevel
+
+                    payload =
+                        snapshot inLevel
+
+                    entry =
+                        persistEntry (ScreenAction "level:alpha") base (startLevelRun sampleLevel base)
+                in
+                Expect.equal ( True, LevelSlot, Just 42 )
+                    ( payload /= Nothing
+                    , slotOf inLevel
+                    , case entry of
+                        Just ( slot, _ ) ->
+                            if slot == SeededSlot then
+                                Just 0
+
+                            else
+                                Maybe.map .seed base.saved
+
+                        Nothing ->
+                            Nothing
+                    )
+        , test "LEVELS row of the saved level shows START and CONTINUE" <|
+            \_ ->
+                let
+                    saved =
+                        snapshot (startLevelRun sampleLevel { initialModel | levels = [ sampleLevel ], turn = 1 })
+
+                    m =
+                        { initialModel | levels = [ sampleLevel ], savedLevel = saved }
+
+                    labels =
+                        (drawView (stepMsg (ScreenAction "levels") m)).frame.screen
+                            |> Maybe.map (.buttons >> List.map .label)
+                in
+                Expect.equal ( Just [ "alpha START", "alpha CONTINUE", "Back" ], True )
+                    ( labels, saved /= Nothing )
+        , test "CONTINUE on the LEVELS row resumes the manual level run" <|
+            \_ ->
+                let
+                    inLevel =
+                        dismiss (startLevelRun sampleLevel { initialModel | levels = [ sampleLevel ] })
+
+                    moved =
+                        { inLevel | turn = 2, ship = { x = 1, y = 0 } }
+
+                    saved =
+                        snapshot moved
+
+                    m =
+                        { initialModel | levels = [ sampleLevel ], savedLevel = saved }
+
+                    resumed =
+                        stepMsg (ScreenAction "level-continue:alpha") (stepMsg (ScreenAction "levels") m)
+                in
+                Expect.equal ( ScreenPlaying, { x = 1, y = 0 } )
+                    ( resumed.screen, resumed.ship )
+                    |> always (Expect.equal ( 2, True ) ( resumed.turn, resumed.level == Just sampleLevel ))
+        , test "starting another manual level replaces the saved manual slot" <|
+            \_ ->
+                let
+                    beta =
+                        { sampleLevel | name = "beta" }
+
+                    base =
+                        { initialModel
+                            | levels = [ sampleLevel, beta ]
+                            , savedLevel = snapshot (startLevelRun sampleLevel { initialModel | levels = [ sampleLevel ] })
+                        }
+
+                    started =
+                        stepMsg (ScreenAction "level:beta") base
+
+                    afterSave =
+                        persistAfter (ScreenAction "level:beta") base started |> Tuple.first
+                in
+                Expect.equal ( True, True )
+                    ( Maybe.map .level afterSave.savedLevel == Just (Just "beta"), Maybe.map .level afterSave.savedLevel == Just (Just "beta") )
+        , test "TITLE on a manual result clears only the manual save" <|
+            \_ ->
+                let
+                    base =
+                        { initialModel
+                            | levels = [ sampleLevel ]
+                            , saved = Just (seedOnly 42)
+                            , savedLevel = snapshot (startLevelRun sampleLevel { initialModel | levels = [ sampleLevel ] })
+                            , level = Just sampleLevel
+                            , screen = ScreenResult
+                        }
+
+                    ended =
+                        update (ScreenAction "title") base |> Tuple.first
+                in
+                Expect.equal ( True, Just 42 )
+                    ( ended.savedLevel == Nothing, Maybe.map .seed ended.saved )
+        , test "manual level station docks as in a seeded run" <|
+            \_ ->
+                let
+                    m =
+                        dismiss (startLevelRun sampleLevel { initialModel | levels = [ sampleLevel ] })
+
+                    docked =
+                        submit { m | ship = { x = 1, y = 0 }, queue = [ East ] }
+                in
+                Expect.equal ( Playing, ScreenStation )
+                    ( docked.status, docked.screen )
         ]
