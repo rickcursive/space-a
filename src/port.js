@@ -372,10 +372,23 @@
     }
   }
 
-  function drawRock(x, y, variant) {
+  function rotKey(rot) {
+    return ["E", "S", "W", "N"][((rot || 0) % 4 + 4) % 4];
+  }
+
+  function rotMask(mask, rot) {
+    var m = mask;
+    var n = ((rot || 0) % 4 + 4) % 4;
+    for (var i = 0; i < n; i++) {
+      m = rotateMask(m);
+    }
+    return m;
+  }
+
+  function drawRock(x, y, variant, rot) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
-    drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
+    drawMask(rotMask(rockMasks[variant % rockMasks.length], rot), rockColors, x, y);
   }
 
   var oreColors = {
@@ -559,17 +572,17 @@
   // Mineable debris: rock with a gold mineral seam. state is the remaining
   // cycle count: 5 (or 0) is the intact sprite, 1-4 pick the hand-drawn damaged
   // mask for that many hits left.
-  function drawMineableDebris(x, y, variant, state) {
+  function drawMineableDebris(x, y, variant, state, rot) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
     var st = state || 0;
     if (st >= 1 && st <= 4) {
-      drawMask(damagedDebrisMasks[st], rockColors, x, y);
-      drawMask(damagedOreMasks[st], oreColors, x, y);
+      drawMask(rotMask(damagedDebrisMasks[st], rot), rockColors, x, y);
+      drawMask(rotMask(damagedOreMasks[st], rot), oreColors, x, y);
       return;
     }
-    drawMask(rockMasks[variant % rockMasks.length], rockColors, x, y);
-    drawMask(oreSeamMask, oreColors, x, y);
+    drawMask(rotMask(rockMasks[variant % rockMasks.length], rot), rockColors, x, y);
+    drawMask(rotMask(oreSeamMask, rot), oreColors, x, y);
   }
 
   var iceColors = {
@@ -678,15 +691,15 @@
   // Ice: cool crystalline cluster. state is the remaining cycle count: 5 (or 0)
   // is the intact sprite, 1-4 pick the hand-drawn damaged mask for that many
   // hits left.
-  function drawIce(x, y, state) {
+  function drawIce(x, y, state, rot) {
     ctx.fillStyle = palette.debris;
     ctx.fillRect(x, y, 15, 15);
     var st = state || 0;
     if (st >= 1 && st <= 4) {
-      drawMask(damagedIceMasks[st], iceColors, x, y);
+      drawMask(rotMask(damagedIceMasks[st], rot), iceColors, x, y);
       return;
     }
-    drawMask(iceMask, iceColors, x, y);
+    drawMask(rotMask(iceMask, rot), iceColors, x, y);
   }
 
   function drawStation(x, y, quadrant) {
@@ -2614,6 +2627,39 @@
     app.ports.stateLoaded.send(raw);
   });
 
+  var LEVEL_SAVE_KEY = "spacea.level.v1";
+  app.ports.saveLevelState.subscribe(function (value) {
+    try {
+      if (value) {
+        window.localStorage.setItem(LEVEL_SAVE_KEY, value);
+      } else {
+        window.localStorage.removeItem(LEVEL_SAVE_KEY);
+      }
+    } catch (e) {
+      // storage unavailable: the game still runs without persistence
+    }
+  });
+
+  app.ports.loadLevelState.subscribe(function () {
+    var raw = "";
+    try {
+      raw = window.localStorage.getItem(LEVEL_SAVE_KEY) || "";
+    } catch (e) {
+      raw = "";
+    }
+    app.ports.levelStateLoaded.send(raw);
+  });
+
+  app.ports.copyText.subscribe(function (value) {
+    try {
+      if (navigator.clipboard && value) {
+        navigator.clipboard.writeText(value);
+      }
+    } catch (e) {
+      // clipboard unavailable: the text remains visible in the export panel
+    }
+  });
+
   var SETTINGS_KEY = "spacea.settings.v1";
   app.ports.settingsState.subscribe(function (value) {
     try {
@@ -2648,13 +2694,17 @@
   }
 
   function sendViewport() {
+    var vv = window.visualViewport;
     app.ports.viewportSize.send({
-      width: window.innerWidth,
-      height: window.innerHeight,
+      width: Math.floor(vv ? vv.width : window.innerWidth),
+      height: Math.floor(vv ? vv.height : window.innerHeight),
     });
   }
 
   window.addEventListener("resize", sendViewport);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", sendViewport);
+  }
   sendViewport();
 
   var lastWorld = null;
@@ -2662,6 +2712,7 @@
   var lastHud = null;
   var lastScreen = null;
   var lastScreenKind = "";
+  var lastEditor = null;
   var panning = false;
   var touchPoints = {};
   var touchPanning = false;
@@ -2781,11 +2832,194 @@
   var tileLayer = null;
   var tileLayerCtx = null;
   var layerKey = null;
+  var lastEditor = null;
 
   // Tile string codes (two chars per tile, row-major): kind/visibility code
   // 0 unseen, 1 empty, 2 debris, 5 station, 6 mineable debris, 7 ice;
   // followed by the rock variant digit (0-2) or, for mineable tiles, the
   // remaining cycle count (1-5: 5 intact, 1-4 the damaged sprites).
+  function drawEditor(world, frame) {
+    var ed = frame.editor;
+    if (!ed) {
+      return;
+    }
+    var s = world.tileSize;
+    ctx.fillStyle = hudColors.bg;
+    ctx.fillRect(0, ed.barY, world.width, world.height - ed.barY);
+    ctx.fillStyle = hudColors.border;
+    ctx.fillRect(0, ed.barY, world.width, 1);
+    for (var i = 0; i < ed.palette.length; i++) {
+      var p = ed.palette[i];
+      var bg = p.armed ? hudColors.slotArmedBg : hudColors.slotBg;
+      var border = p.armed ? hudColors.slotArmedBorder : hudColors.slotBorder;
+      ctx.fillStyle = bg;
+      ctx.fillRect(p.x, p.y, p.w, p.h);
+      ctx.fillStyle = border;
+      ctx.fillRect(p.x, p.y, p.w, 1);
+      ctx.fillRect(p.x, p.y + p.h - 1, p.w, 1);
+      ctx.fillRect(p.x, p.y, 1, p.h);
+      ctx.fillRect(p.x + p.w - 1, p.y, 1, p.h);
+      drawText(p.key, p.x + 1, p.y + 1, hudColors.text);
+      var sx = p.x + 6;
+      var sy = p.y + 2;
+      if (p.id === "empty") {
+        ctx.fillStyle = palette.empty;
+        ctx.fillRect(sx, sy, s - 1, s - 1);
+      } else if (p.id === "debris") {
+        drawRock(sx, sy, 0, p.rot);
+      } else if (p.id === "mineable") {
+        drawMineableDebris(sx, sy, 0, 0, p.rot);
+      } else if (p.id === "ice") {
+        drawIce(sx, sy, 0, p.rot);
+      } else if (p.id === "station") {
+        drawStation(sx, sy, 0);
+      } else if (p.id === "start") {
+        ctx.fillStyle = palette.empty;
+        ctx.fillRect(sx, sy, s - 1, s - 1);
+        drawMask(shipMasks[rotKey(p.rot)], shipColors, sx, sy);
+      } else if (p.id === "grid") {
+        ctx.fillStyle = "#070a10";
+        ctx.fillRect(sx, sy, s - 1, s - 1);
+        ctx.fillStyle = "#3a4560";
+        ctx.fillRect(sx, sy, s, 1);
+        ctx.fillRect(sx, sy, 1, s);
+        ctx.fillRect(sx + s - 1, sy, 1, s);
+        ctx.fillRect(sx, sy + s - 1, s, 1);
+        ctx.fillRect(sx + s / 2, sy, 1, s);
+        ctx.fillRect(sx, sy + s / 2, s, 1);
+      } else if (p.id === "cockpit" || p.id === "hull" || p.id === "engine" || p.id === "cargo") {
+        drawFreighterPart(sx, sy, partDigit(p.id), null, p.rot || 0);
+      }
+    }
+    for (var b = 0; b < ed.buttons.length; b++) {
+      if (ed.buttons[b].id === "editor:rotate") {
+        drawRotateButton(ed.buttons[b]);
+      } else {
+        drawButton(ed.buttons[b], buttonColors());
+      }
+    }
+    drawEditorPreview(world, ed, s);
+    if (ed.exportOpen) {
+      var pn = ed.panel;
+      ctx.fillStyle = hudColors.panelBg;
+      ctx.fillRect(pn.x, pn.y, pn.w, pn.h);
+      ctx.fillStyle = hudColors.accent;
+      ctx.fillRect(pn.x, pn.y, pn.w, 1);
+      ctx.fillRect(pn.x, pn.y + pn.h - 1, pn.w, 1);
+      ctx.fillRect(pn.x, pn.y, 1, pn.h);
+      ctx.fillRect(pn.x + pn.w - 1, pn.y, 1, pn.h);
+      var lines = (ed.exportText || "").split("\n");
+      for (var li = 0; li < lines.length; li++) {
+        drawText(lines[li], pn.x + 2, pn.y + 2 + li * (CHAR_H + 1), hudColors.text);
+      }
+      if (ed.copyButton) {
+        drawButton(ed.copyButton, buttonColors());
+      }
+    }
+  }
+
+  function drawEditorPreview(world, ed, s) {
+    if (ed.hoverCol === null || ed.hoverCol === undefined || ed.hoverRow === null || ed.hoverRow === undefined) {
+      return;
+    }
+    var hc = ed.hoverCol;
+    var hr = ed.hoverRow;
+    var inCell = !!ed.hoverOk;
+    var px = hc * s;
+    var py = hr * s;
+    var frameColor = inCell ? hudColors.accent : hudColors.statusLost;
+    if (ed.armedId === "grid") {
+      if (!inCell || ed.cellCount <= 1) {
+        ctx.strokeStyle = hudColors.statusLost;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+        return;
+      }
+      ctx.fillStyle = "rgba(255, 100, 100, 0.35)";
+      ctx.fillRect(px, py, s, s);
+      ctx.strokeStyle = hudColors.statusLost;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+      return;
+    }
+    if (ed.armedId === "empty") {
+      if (!inCell) {
+        ctx.fillStyle = "rgba(127, 216, 255, 0.18)";
+        ctx.fillRect(px, py, s, s);
+      }
+      ctx.strokeStyle = hudColors.accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+      return;
+    }
+    if (ed.armedId === "station") {
+      if (!inCell) {
+        ctx.strokeStyle = hudColors.statusLost;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+        return;
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.6;
+      drawStation(px, py, 0);
+      ctx.restore();
+      ctx.strokeStyle = frameColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s * 2 - 1, s * 2 - 1);
+      return;
+    }
+    if (ed.armedId === "start") {
+      ctx.save();
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = palette.empty;
+      ctx.fillRect(px, py, s - 1, s - 1);
+      drawMask(shipMasks[rotKey(ed.rot)], shipColors, px, py);
+      ctx.restore();
+      ctx.strokeStyle = frameColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+      return;
+    }
+    if (ed.armedId === "debris" || ed.armedId === "mineable" || ed.armedId === "ice") {
+      if (!inCell) {
+        ctx.strokeStyle = hudColors.statusLost;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+        return;
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      if (ed.armedId === "debris") {
+        drawRock(px, py, 0, ed.rot);
+      } else if (ed.armedId === "mineable") {
+        drawMineableDebris(px, py, 0, 0, ed.rot);
+      } else {
+        drawIce(px, py, 0, ed.rot);
+      }
+      ctx.restore();
+      ctx.strokeStyle = frameColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+      return;
+    }
+    if (ed.armedId === "cockpit" || ed.armedId === "hull" || ed.armedId === "engine" || ed.armedId === "cargo") {
+      if (!inCell) {
+        ctx.strokeStyle = hudColors.statusLost;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+        return;
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      drawFreighterPart(px, py, partDigit(ed.armedId), null, ed.rot || 0);
+      ctx.restore();
+      ctx.strokeStyle = frameColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+    }
+  }
+
+
   function renderTileLayer(world, frame) {
     var s = world.tileSize;
     var worldH = world.height - frame.hudHeight;
@@ -2814,12 +3048,25 @@
       }
       var variant = (tiles.charCodeAt(i + 1) - 48) % 3;
       var second = tiles.charCodeAt(i + 1) - 48;
-      if (code === "2") {
-        drawRock(x, y, variant);
+      var secondChar = tiles.charAt(i + 1);
+      var letterRot = { a: 0, b: 1, c: 2, d: 3 }[secondChar];
+      var startRot = { s: 0, t: 1, u: 2, v: 3 }[secondChar];
+      if (startRot !== undefined) {
+        ctx.fillStyle = palette.empty;
+        ctx.fillRect(x, y, s - 1, s - 1);
+        drawMask(shipMasks[rotKey(startRot)], shipColors, x, y);
+      } else if (code === "9") {
+        ctx.fillStyle = "#070a10";
+        ctx.fillRect(x, y, s - 1, s - 1);
+        ctx.fillStyle = "#1a2130";
+        ctx.fillRect(x + s - 1, y, 1, s);
+        ctx.fillRect(x, y + s - 1, s, 1);
+      } else if (code === "2") {
+        drawRock(x, y, variant, letterRot || 0);
       } else if (code === "6") {
-        drawMineableDebris(x, y, (col * 7 + row * 13) % 3, second);
+        drawMineableDebris(x, y, (col * 7 + row * 13) % 3, letterRot !== undefined ? 0 : second, letterRot || 0);
       } else if (code === "7") {
-        drawIce(x, y, second);
+        drawIce(x, y, letterRot !== undefined ? 0 : second, letterRot || 0);
       } else if (code === "5") {
         drawStation(x, y, tiles.charCodeAt(i + 1) - 48);
       } else if (code === "8") {
@@ -2913,6 +3160,15 @@
       app.ports.tileHover.send(null);
       return;
     }
+    if (lastEditor) {
+      var epos = pointerLogical(e);
+      if (epos && epos.y < lastEditor.barY) {
+        app.ports.tileHover.send({ col: Math.floor(epos.x / lastWorld.tileSize), row: Math.floor(epos.y / lastWorld.tileSize) });
+      } else {
+        app.ports.tileHover.send(null);
+      }
+      return;
+    }
     if (lastFrame && lastFrame.map) {
       app.ports.tileHover.send(null);
       return;
@@ -3000,6 +3256,36 @@
       app.ports.tileHover.send(null);
       return;
     }
+    if (lastEditor) {
+      var ebtn = hitButton(lastEditor.buttons || [], pos.x, pos.y);
+      if (!ebtn && lastEditor.palette) {
+        for (var pi = 0; pi < lastEditor.palette.length; pi++) {
+          var pal = lastEditor.palette[pi];
+          if (inside(pal, pos.x, pos.y)) {
+            app.ports.screenAction.send("editor:kind:" + pal.id);
+            app.ports.tileHover.send(null);
+            return;
+          }
+        }
+      }
+      if (!ebtn && lastEditor.copyButton) {
+        ebtn = hitButton([lastEditor.copyButton], pos.x, pos.y);
+      }
+      if (ebtn && ebtn.enabled) {
+        app.ports.screenAction.send(ebtn.id);
+      } else if (pos.y < lastEditor.barY) {
+        var es = lastWorld ? lastWorld.tileSize : 16;
+        var ecols = lastWorld ? Math.floor(lastWorld.width / es) : 0;
+        var erows = Math.floor(lastEditor.barY / es);
+        var ecol = Math.floor(pos.x / es);
+        var erow = Math.floor(pos.y / es);
+        if (ecol >= 0 && erow >= 0 && ecol < ecols && erow < erows) {
+          app.ports.tileTap.send({ col: ecol, row: erow });
+        }
+      }
+      app.ports.tileHover.send(null);
+      return;
+    }
     if (lastScreen) {
       var screenBtn = hitButton(lastScreen.buttons, pos.x, pos.y);
       if (screenBtn && screenBtn.enabled) {
@@ -3050,6 +3336,20 @@
       app.ports.keyAction.send("3");
     } else if (key === "Digit4" || key === "Numpad4") {
       app.ports.keyAction.send("4");
+    } else if (key === "Digit5" || key === "Numpad5") {
+      app.ports.keyAction.send("5");
+    } else if (key === "Digit6" || key === "Numpad6") {
+      app.ports.keyAction.send("6");
+    } else if (key === "Digit7" || key === "Numpad7") {
+      app.ports.keyAction.send("7");
+    } else if (key === "Digit8" || key === "Numpad8") {
+      app.ports.keyAction.send("8");
+    } else if (key === "Digit9" || key === "Numpad9") {
+      app.ports.keyAction.send("9");
+    } else if (key === "Digit0" || key === "Numpad0") {
+      app.ports.keyAction.send("0");
+    } else if (key === "Minus" || key === "NumpadSubtract") {
+      app.ports.keyAction.send("-");
     } else if (key === "Space") {
       e.preventDefault();
       app.ports.keyAction.send("submit");
@@ -3087,8 +3387,9 @@
 
     var screenKind = frame.screen ? frame.screen.kind : "";
     lastScreenKind = screenKind;
-    if (screenKind === "title" || screenKind === "help") {
+    if (screenKind === "title" || screenKind === "help" || screenKind === "levels") {
       lastHud = null;
+      lastEditor = null;
       lastScreen = screenLayout(world, frame);
       drawScreen(world, frame);
       return;
@@ -3111,6 +3412,15 @@
       renderTileLayer(world, frame);
     }
     ctx.drawImage(tileLayer, 0, 0);
+
+    if (frame.editor) {
+      lastHud = null;
+      lastScreen = null;
+      lastEditor = frame.editor;
+      drawEditor(world, frame);
+      return;
+    }
+    lastEditor = null;
 
     // ability markers (committed scans and the armed hover marker)
     var marks = frame.marks || [];

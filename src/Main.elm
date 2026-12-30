@@ -61,6 +61,18 @@ port loadState : () -> Cmd msg
 port stateLoaded : (String -> msg) -> Sub msg
 
 
+port saveLevelState : String -> Cmd msg
+
+
+port loadLevelState : () -> Cmd msg
+
+
+port levelStateLoaded : (String -> msg) -> Sub msg
+
+
+port copyText : String -> Cmd msg
+
+
 port settingsState : String -> Cmd msg
 
 
@@ -212,6 +224,39 @@ type alias HudView =
     }
 
 
+type alias EditorPaletteView =
+    { id : String
+    , key : String
+    , armed : Bool
+    , x : Int
+    , y : Int
+    , w : Int
+    , h : Int
+    , rot : Int
+    }
+
+
+type alias EditorView =
+    { cellCount : Int
+    , palette : List EditorPaletteView
+    , buttons : List PlacedButton
+    , barY : Int
+    , exportOpen : Bool
+    , exportText : String
+    , copyButton : Maybe PlacedButton
+    , panel : Rect
+    , gridX : Int
+    , gridY : Int
+    , startCol : Maybe Int
+    , startRow : Maybe Int
+    , armedId : String
+    , hoverCol : Maybe Int
+    , hoverRow : Maybe Int
+    , hoverOk : Bool
+    , rot : Int
+    }
+
+
 type alias ScreenView =
     { kind : String
     , resource : String
@@ -281,6 +326,7 @@ type alias FrameView =
     , cockpit : CockpitView
     , stationArrow : Maybe StationArrow
     , buildPreview : Maybe BuildPreviewView
+    , editor : Maybe EditorView
     }
 
 
@@ -567,6 +613,184 @@ type Screen
     | ScreenPlaying
     | ScreenStation
     | ScreenResult
+    | ScreenLevels
+    | ScreenEditor
+
+
+type alias ManualLevel =
+    { name : String
+    , originX : Int
+    , originY : Int
+    , cols : Int
+    , rows : Int
+    , start : Coord
+    , startRot : Int
+    , station : Coord
+    , tiles : List String
+    }
+
+
+manualLevels : List ManualLevel
+manualLevels =
+    []
+
+
+findManualLevel : List ManualLevel -> String -> Maybe ManualLevel
+findManualLevel levels name =
+    List.head (List.filter (\l -> l.name == name) levels)
+
+
+manualOriginX : Int
+manualOriginX =
+    0
+
+
+manualOriginY : Int
+manualOriginY =
+    0
+
+
+manualInBounds : ManualLevel -> Coord -> Bool
+manualInBounds level c =
+    c.x >= level.originX && c.y >= level.originY && c.x < level.originX + level.cols && c.y < level.originY + level.rows
+
+
+manualCodeTile : String -> Tile
+manualCodeTile code =
+    case String.left 1 code of
+        "2" ->
+            Debris
+
+        "6" ->
+            MineableDebris
+
+        "7" ->
+            Ice
+
+        "5" ->
+            Station
+
+        _ ->
+            Empty
+
+
+manualCellCode : ManualLevel -> Coord -> String
+manualCellCode level c =
+    if not (manualInBounds level c) then
+        "90"
+
+    else
+        let
+            ix =
+                c.x - level.originX
+
+            iy =
+                c.y - level.originY
+        in
+        level.tiles
+            |> List.drop iy
+            |> List.head
+            |> Maybe.withDefault ""
+            |> String.slice (ix * 2) (ix * 2 + 2)
+
+
+manualWallAt : ManualLevel -> Coord -> Bool
+manualWallAt level c =
+    not (manualInBounds level c) || String.left 1 (manualCellCode level c) == "9"
+
+
+manualTileAt : ManualLevel -> Coord -> Tile
+manualTileAt level c =
+    manualCellCode level c |> manualOrientedTile
+
+
+type EditorKind
+    = EditEmpty
+    | EditDebris
+    | EditMineable
+    | EditIce
+    | EditStation
+    | EditStart
+    | EditGrid
+
+
+type alias EditorState =
+    { cells : Set ( Int, Int )
+    , tiles : Dict ( Int, Int ) Tile
+    , rots : Dict ( Int, Int ) Int
+    , startRot : Int
+    , start : Maybe Coord
+    , station : Maybe Coord
+    , armed : EditorKind
+    , exportOpen : Bool
+    , hovered : Maybe Coord
+    , originX : Float
+    , originY : Float
+    , rot : Int
+    }
+
+
+initialEditor : EditorState
+initialEditor =
+    { cells =
+        Set.fromList
+            (List.concatMap
+                (\y -> List.map (\x -> ( x, y )) [ 0, 1, 2 ])
+                [ 0, 1, 2 ]
+            )
+    , tiles = Dict.empty
+    , rots = Dict.empty
+    , startRot = 0
+    , start = Nothing
+    , station = Nothing
+    , armed = EditEmpty
+    , exportOpen = False
+    , hovered = Nothing
+    , originX = 0
+    , originY = 0
+    , rot = 0
+    }
+
+
+openEditor : Model -> EditorState
+openEditor model =
+    let
+        ( cols, rows ) =
+            gridSize model.viewport
+    in
+    { initialEditor
+        | originX = toFloat (max 0 ((cols - 3) // 2))
+        , originY = toFloat (max 0 ((rows - 3) // 2))
+    }
+
+
+editorKinds : List ( EditorKind, String )
+editorKinds =
+    [ ( EditEmpty, "empty" )
+    , ( EditDebris, "debris" )
+    , ( EditMineable, "mineable" )
+    , ( EditIce, "ice" )
+    , ( EditStation, "station" )
+    , ( EditStart, "start" )
+    , ( EditGrid, "grid" )
+    ]
+
+
+editorKindFromId : String -> Maybe EditorKind
+editorKindFromId id =
+    editorKinds
+        |> List.filter (\( _, kindId ) -> kindId == id)
+        |> List.head
+        |> Maybe.map Tuple.first
+
+
+editorKindId : EditorKind -> String
+editorKindId kind =
+    editorKinds
+        |> List.filter (\( k, _ ) -> k == kind)
+        |> List.head
+        |> Maybe.map Tuple.second
+        |> Maybe.withDefault "empty"
 
 
 startCoord : Coord
@@ -916,6 +1140,91 @@ partTileDigit rot kind =
             modBy 4 rot * 4 + (partKindKey kind - 1)
     in
     String.slice n (n + 1) "0123456789abcdef"
+
+
+-- Manual level cell codes for orientable tiles: the 2-char code uses the same
+-- tileCode alphabet as the world; a freighter part packs rotation into the
+-- second char like partTileDigit.
+tileForEditor : EditorState -> Coord -> Maybe Tile
+tileForEditor ed c =
+    if not (Set.member (key c) ed.cells) then
+        Nothing
+
+    else if ed.start == Just c then
+        Just Empty
+
+    else
+        case ed.station of
+            Just anchor ->
+                if onStationAt anchor c then
+                    Just Station
+
+                else
+                    Just (Maybe.withDefault Empty (Dict.get (key c) ed.tiles))
+
+            Nothing ->
+                Just (Maybe.withDefault Empty (Dict.get (key c) ed.tiles))
+
+
+rotLetter : Int -> String
+rotLetter rot =
+    String.slice (modBy 4 rot) (modBy 4 rot + 1) "abcd"
+
+
+rotIndex : String -> Int
+rotIndex code =
+    case String.left 1 code of
+        "b" ->
+            1
+
+        "c" ->
+            2
+
+        "d" ->
+            3
+
+        _ ->
+            0
+
+
+rotatable : Tile -> Bool
+rotatable tile =
+    case tile of
+        Debris ->
+            True
+
+        MineableDebris ->
+            True
+
+        Ice ->
+            True
+
+        _ ->
+            False
+
+
+editorCellCode : EditorState -> Coord -> String
+editorCellCode ed c =
+    case tileForEditor ed c of
+        Nothing ->
+            "90"
+
+        Just tile ->
+            if rotatable tile then
+                tileCode tile ++ rotLetter (Maybe.withDefault 0 (Dict.get (key c) ed.rots))
+
+            else
+                tileCode tile ++ "0"
+
+
+manualOrientedTile : String -> Tile
+manualOrientedTile code =
+    manualCodeTile code
+
+
+hexValue : String -> Int
+hexValue s =
+    0
 
 
 partTileFromDigit : String -> Maybe { kind : PartKind, rot : Int }
@@ -1411,6 +1720,10 @@ type alias Model =
     , tutorialEnabled : Bool
     , settingsTouched : Bool
     , saved : Maybe SavedRun
+    , savedLevel : Maybe SavedRun
+    , level : Maybe ManualLevel
+    , editor : EditorState
+    , levels : List ManualLevel
     }
 
 
@@ -2451,7 +2764,7 @@ closeDialogue model =
                     Just state
 
                 Nothing ->
-                    if model.status == Playing && model.tutorialEnabled then
+                    if model.status == Playing && model.tutorialEnabled && model.level == Nothing then
                         Just initialTutorial
 
                     else
@@ -3212,6 +3525,10 @@ init seed =
     , tutorialEnabled = True
     , settingsTouched = False
     , saved = Nothing
+    , savedLevel = Nothing
+    , level = Nothing
+    , editor = initialEditor
+    , levels = manualLevels
     }
 
 
@@ -3229,6 +3546,49 @@ startRun seed model =
     let
         fresh =
             init seed
+    in
+    { fresh
+        | screen = ScreenPlaying
+        , dialogue = Just initialDialogue
+        , interactive = False
+        , menuOpen = False
+        , tutorial = Nothing
+        , viewport = model.viewport
+        , prevFrame = model.prevFrame
+        , debug = model.debug
+        , debugTaps = 0
+        , tutorialEnabled = model.tutorialEnabled
+        , settingsTouched = model.settingsTouched
+    }
+
+
+initLevel : Seed -> ManualLevel -> Model
+initLevel seed lvl =
+    let
+        base =
+            init seed
+
+        stationCellsLvl =
+            stationCellsAt lvl.station
+    in
+    { base
+        | level = Just lvl
+        , ship = lvl.start
+        , heading = rotDir lvl.startRot
+        , camera = lvl.start
+        , camPos = { x = toFloat lvl.start.x, y = toFloat lvl.start.y }
+        , stationAnchor = lvl.station
+        , known = Set.union (neighbours lvl.start) (Set.fromList (key lvl.start :: List.map key stationCellsLvl))
+        , corridorPath = []
+        , corridorIndex = Dict.empty
+    }
+
+
+startLevelRun : ManualLevel -> Model -> Model
+startLevelRun lvl model =
+    let
+        fresh =
+            initLevel initialSeed lvl
     in
     { fresh
         | screen = ScreenPlaying
@@ -3279,6 +3639,7 @@ type alias SavedRun =
     , status : Status
     , screen : Screen
     , tutorial : Maybe SavedTutorial
+    , level : Maybe String
     }
 
 
@@ -3289,6 +3650,11 @@ saveVersion =
 
 seedOnly : Seed -> SavedRun
 seedOnly seed =
+    seedOnlyLevel Nothing seed
+
+
+seedOnlyLevel : Maybe String -> Seed -> SavedRun
+seedOnlyLevel level seed =
     let
         base =
             init seed
@@ -3310,6 +3676,7 @@ seedOnly seed =
     , status = base.status
     , screen = ScreenPlaying
     , tutorial = Nothing
+    , level = level
     }
 
 
@@ -3363,9 +3730,15 @@ snapshot model =
             ScreenResult ->
                 Nothing
 
+            ScreenLevels ->
+                Nothing
+
+            ScreenEditor ->
+                Nothing
+
             _ ->
                 if model.turn == 0 && Dict.isEmpty model.placed then
-                    Just (seedOnly model.seed)
+                    Just (seedOnlyLevel (Maybe.map .name model.level) model.seed)
 
                 else
                     Just
@@ -3386,17 +3759,37 @@ snapshot model =
                         , status = model.status
                         , screen = model.screen
                         , tutorial = Maybe.map saveTutorial model.tutorial
+                        , level = Maybe.map .name model.level
                         }
 
 
 restoreRun : SavedRun -> Model -> Model
 restoreRun saved current =
+    let
+        level =
+            Maybe.andThen (findManualLevel current.levels) saved.level
+    in
+    if saved.level /= Nothing && level == Nothing then
+        current
+
+    else
+        case level of
+            Just lvl ->
+                restoreManualRun lvl saved current
+
+            Nothing ->
+                restoreSeededRun saved current
+
+
+restoreSeededRun : SavedRun -> Model -> Model
+restoreSeededRun saved current =
     if saved.turn == 0 && Dict.isEmpty saved.placed then
         let
             started =
                 startRun saved.seed current
         in
         { started | debug = False }
+
     else
         let
             base =
@@ -3410,6 +3803,48 @@ restoreRun saved current =
                     , parts = saved.parts
                     , upgrades = saved.upgrades
                     , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
+                    , mined = saved.mined
+                    , placed = saved.placed
+                    , stationAnchor = saved.stationAnchor
+                    , cleared = saved.cleared
+                    , stationHops = saved.stationHops
+                    , status = saved.status
+                    , screen = saved.screen
+                    , interactive = saved.screen == ScreenPlaying
+                    , tutorial = Maybe.map restoreTutorial saved.tutorial
+                    , camera = saved.ship
+                    , camPos = { x = toFloat saved.ship.x, y = toFloat saved.ship.y }
+                    , camVel = { x = 0, y = 0 }
+                    , viewport = current.viewport
+                    , prevFrame = current.prevFrame
+                    , debug = False
+                    , tutorialEnabled = current.tutorialEnabled
+                    , settingsTouched = current.settingsTouched
+                    }
+        in
+        { restored
+            | fuel = min saved.fuel (tankFuel restored)
+            , oxygen = min saved.oxygen (tankOxygen restored)
+        }
+
+restoreManualRun : ManualLevel -> SavedRun -> Model -> Model
+restoreManualRun lvl saved current =
+    if saved.turn == 0 && Dict.isEmpty saved.placed then
+        startLevelRun lvl current
+
+    else
+        let
+            base =
+                initLevel saved.seed lvl
+
+            restored =
+                { base
+                    | turn = saved.turn
+                    , ship = saved.ship
+                    , heading = saved.heading
+                    , parts = saved.parts
+                    , upgrades = saved.upgrades
+                    , known = Set.union (Set.fromList (List.map key (stationCellsAt lvl.station))) saved.known
                     , mined = saved.mined
                     , placed = saved.placed
                     , stationAnchor = saved.stationAnchor
@@ -3458,6 +3893,7 @@ encodeSave saved =
                 [ ( "version", E.int saveVersion )
                 , ( "seed", E.int saved.seed )
                 , ( "turn", E.int 0 )
+                , ( "level", levelEncoder saved.level )
                 ]
             )
 
@@ -3482,8 +3918,19 @@ encodeSave saved =
                 , ( "status", E.string (statusName saved.status) )
                 , ( "screen", E.string (screenName saved.screen) )
                 , ( "tutorial", tutorialEncoder saved.tutorial )
+                , ( "level", levelEncoder saved.level )
                 ]
             )
+
+
+levelEncoder : Maybe String -> E.Value
+levelEncoder level =
+    case level of
+        Nothing ->
+            E.null
+
+        Just name ->
+            E.string name
 
 
 coordEncoder : Coord -> E.Value
@@ -3575,29 +4022,33 @@ saveDecoder =
                     JD.field "seed" JD.int
                         |> JD.andThen
                             (\seed ->
-                                JD.field "turn" JD.int
+                                JD.field "level" (JD.nullable JD.string)
                                     |> JD.andThen
-                                        (\turn ->
-                                            if turn == 0 then
-                                                JD.oneOf [ fullSaveDecoder seed turn, JD.succeed (seedOnly seed) ]
+                                        (\level ->
+                                            JD.field "turn" JD.int
+                                                |> JD.andThen
+                                                    (\turn ->
+                                                        if turn == 0 then
+                                                            JD.oneOf [ fullSaveDecoder level seed turn, JD.succeed (seedOnlyLevel level seed) ]
 
-                                            else
-                                                fullSaveDecoder seed turn
+                                                        else
+                                                            fullSaveDecoder level seed turn
+                                                    )
                                         )
                             )
             )
 
 
-fullSaveDecoder : Seed -> Int -> JD.Decoder SavedRun
-fullSaveDecoder seed turn =
+fullSaveDecoder : Maybe String -> Seed -> Int -> JD.Decoder SavedRun
+fullSaveDecoder level seed turn =
     JD.map2
         (\body placed -> { body | placed = placed })
-        (fullSaveDecoderBody seed turn)
+        (fullSaveDecoderBody level seed turn)
         (JD.oneOf [ JD.field "placed" placedDecoder, JD.succeed Dict.empty ])
 
 
-fullSaveDecoderBody : Seed -> Int -> JD.Decoder SavedRun
-fullSaveDecoderBody seed turn =
+fullSaveDecoderBody : Maybe String -> Seed -> Int -> JD.Decoder SavedRun
+fullSaveDecoderBody level seed turn =
     JD.field "ship" coordDecoder
         |> JD.andThen
             (\ship ->
@@ -3657,6 +4108,7 @@ fullSaveDecoderBody seed turn =
                                                                                                                                                                             , status = status
                                                                                                                                                                             , screen = screen
                                                                                                                                                                             , tutorial = tutorial
+                                                                                                                                                                            , level = level
                                                                                                                                                                             }
                                                                                                                                                                         )
                                                                                                                                                             )
@@ -3912,8 +4364,18 @@ tutorialDecoder =
             )
 
 
+type SaveSlot
+    = SeededSlot
+    | LevelSlot
+
+
 persistValue : Msg -> Model -> Model -> Maybe String
 persistValue msg before after =
+    Maybe.map Tuple.second (persistEntry msg before after)
+
+
+persistEntry : Msg -> Model -> Model -> Maybe ( SaveSlot, String )
+persistEntry msg before after =
     case msg of
         PlacePart _ ->
             if before.placed /= after.placed then
@@ -3930,57 +4392,75 @@ persistValue msg before after =
                 Nothing
 
         ScreenAction label ->
-            case label of
-                "refuel" ->
-                    if before.fuel /= after.fuel || before.parts /= after.parts then
-                        saveForScreen after
+            if String.startsWith "level:" label then
+                if after.screen == ScreenPlaying && after.level /= Nothing then
+                    saveForScreen after
 
-                    else
-                        Nothing
-
-                "undock" ->
-                    if before.screen == ScreenStation && after.screen == ScreenPlaying then
-                        saveForScreen after
-
-                    else
-                        Nothing
-
-                "upgrade:fuel-tank" ->
-                    upgradeSaved before after
-
-                "upgrade:oxygen-tank" ->
-                    upgradeSaved before after
-
-                "upgrade:action-slots" ->
-                    upgradeSaved before after
-
-                "upgrade:scanner" ->
-                    upgradeSaved before after
-
-                "title" ->
-                    if after.screen == ScreenTitle && before.screen /= ScreenTitle then
-                        Just ""
-
-                    else
-                        Nothing
-
-                "start" ->
-                    clearOnMenu before
-
-                "play-again" ->
-                    clearOnMenu before
-
-                _ ->
+                else
                     Nothing
 
+            else
+                case label of
+                    "refuel" ->
+                        if before.fuel /= after.fuel || before.parts /= after.parts then
+                            saveForScreen after
+
+                        else
+                            Nothing
+
+                    "undock" ->
+                        if before.screen == ScreenStation && after.screen == ScreenPlaying then
+                            saveForScreen after
+
+                        else
+                            Nothing
+
+                    "upgrade:fuel-tank" ->
+                        upgradeSaved before after
+
+                    "upgrade:oxygen-tank" ->
+                        upgradeSaved before after
+
+                    "upgrade:action-slots" ->
+                        upgradeSaved before after
+
+                    "upgrade:scanner" ->
+                        upgradeSaved before after
+
+                    "title" ->
+                        if after.screen == ScreenTitle && before.screen /= ScreenTitle then
+                            Just ( slotOf before, "" )
+
+                        else
+                            Nothing
+
+                    "start" ->
+                        clearOnMenu before
+
+                    "play-again" ->
+                        clearOnMenu before
+
+                    _ ->
+                        Nothing
+
         SeedReceived _ ->
-            Maybe.map encodeSave (snapshot after)
+            Maybe.map (encodeSave >> Tuple.pair SeededSlot) (snapshot after)
 
         _ ->
             Nothing
 
 
-upgradeSaved : Model -> Model -> Maybe String
+slotOf : Model -> SaveSlot
+slotOf model =
+    case model.level of
+        Just _ ->
+            LevelSlot
+
+        Nothing ->
+            SeededSlot
+
+
+upgradeSaved : Model -> Model -> Maybe ( SaveSlot, String )
 upgradeSaved before after =
     if before.upgrades /= after.upgrades then
         saveForScreen after
@@ -3989,40 +4469,49 @@ upgradeSaved before after =
         Nothing
 
 
-clearOnMenu : Model -> Maybe String
+clearOnMenu : Model -> Maybe ( SaveSlot, String )
 clearOnMenu before =
     if before.screen == ScreenTitle || before.screen == ScreenResult then
-        Just ""
+        Just ( SeededSlot, "" )
 
     else
         Nothing
 
 
-saveForScreen : Model -> Maybe String
+saveForScreen : Model -> Maybe ( SaveSlot, String )
 saveForScreen model =
     case model.screen of
         ScreenTitle ->
-            Just ""
+            Just ( slotOf model, "" )
 
         ScreenResult ->
-            Just ""
+            Just ( slotOf model, "" )
 
         _ ->
-            Maybe.map encodeSave (snapshot model)
+            Maybe.map (encodeSave >> Tuple.pair (slotOf model)) (snapshot model)
 
 
 persistAfter : Msg -> Model -> Model -> ( Model, Cmd Msg )
 persistAfter msg before after =
-    case persistValue msg before after of
+    case persistEntry msg before after of
         Nothing ->
             ( after, Cmd.none )
 
-        Just payload ->
-            if String.isEmpty payload then
-                ( { after | saved = Nothing }, saveState "" )
+        Just ( slot, payload ) ->
+            case slot of
+                SeededSlot ->
+                    if String.isEmpty payload then
+                        ( { after | saved = Nothing }, saveState "" )
 
-            else
-                ( { after | saved = decodeSave payload }, saveState payload )
+                    else
+                        ( { after | saved = decodeSave payload }, saveState payload )
+
+                LevelSlot ->
+                    if String.isEmpty payload then
+                        ( { after | savedLevel = Nothing }, saveLevelState "" )
+
+                    else
+                        ( { after | savedLevel = decodeSave payload }, saveLevelState payload )
 
 
 type Visibility
@@ -4123,8 +4612,8 @@ moveWithEvents d model =
         moved =
             { model | ship = target, heading = heading, fuel = max 0 (model.fuel - 1), known = Set.insert (key target) model.known, followSuspended = False }
     in
-    if blocksMovement tile then
-        ( { model | heading = heading, known = Set.insert (key target) model.known }, [ Bumped target ] )
+    if blocksAt model target then
+        ( { model | heading = heading, known = if outOfGridBlocked model target then model.known else Set.insert (key target) model.known }, [ Bumped target ] )
 
     else if model.fuel <= 0 then
         ( { model | heading = heading }, [ Stalled target ] )
@@ -4135,7 +4624,43 @@ moveWithEvents d model =
 
 tileInModelAt : Model -> Coord -> Tile
 tileInModelAt model c =
-    tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c
+    case model.level of
+        Just lvl ->
+            tileInLevel lvl model c
+
+        Nothing ->
+            tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c
+
+
+tileInLevel : ManualLevel -> Model -> Coord -> Tile
+tileInLevel lvl model c =
+    let
+        base =
+            if onStationAt model.stationAnchor c then
+                Station
+
+            else if Set.member (key c) model.cleared then
+                Empty
+
+            else
+                case Dict.get (key c) model.placed of
+                    Just part ->
+                        FreighterPart part.kind
+
+                    Nothing ->
+                        manualTileAt lvl c
+    in
+    applyHits model.mined model.seed c base
+
+
+blocksAt : Model -> Coord -> Bool
+blocksAt model c =
+    case model.level of
+        Just lvl ->
+            manualWallAt lvl c || blocksMovement (tileInModelAt model c)
+
+        Nothing ->
+            blocksMovement (tileInModelAt model c)
 
 
 partAt : Model -> Coord -> Maybe PartKind
@@ -5159,11 +5684,25 @@ blocked : Model -> Coord -> Bool
 blocked model c =
     let
         tile =
-            tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c
+            tileInModelAt model c
     in
-    Set.member (key c) model.known
-        && blocksMovement tile
-        && not (isMineableTile tile && Set.member (key c) (queuedLaserTargets model))
+    if outOfGridBlocked model c then
+        True
+
+    else
+        Set.member (key c) model.known
+            && blocksMovement tile
+            && not (isMineableTile tile && Set.member (key c) (queuedLaserTargets model))
+
+
+outOfGridBlocked : Model -> Coord -> Bool
+outOfGridBlocked model c =
+    case model.level of
+        Just lvl ->
+            manualWallAt lvl c
+
+        Nothing ->
+            False
 
 
 queuedLaserTargets : Model -> Set ( Int, Int )
@@ -5429,7 +5968,12 @@ clusterSize : Model -> Coord -> Int
 clusterSize model start =
     let
         isObstacle c =
-            blocksMovement (tileAtWithIndexAt stationCoord Set.empty Dict.empty Dict.empty model.corridorIndex model.seed c)
+            case model.level of
+                Just lvl ->
+                    manualTileAt lvl c /= Empty
+
+                Nothing ->
+                    blocksMovement (tileAtWithIndexAt stationCoord Set.empty Dict.empty Dict.empty model.corridorIndex model.seed c)
 
         flood frontier seen count =
             case frontier of
@@ -5458,12 +6002,16 @@ clusterSize model start =
 
 stationBlocked : Model -> Coord -> Bool
 stationBlocked model c =
-    Set.member (key c) model.known
-        && (Dict.member (key c) model.placed
-                || (blocksMovement (tileAtWithIndexAt model.stationAnchor model.cleared model.mined model.placed model.corridorIndex model.seed c)
-                        && clusterSize model c >= 3
-                   )
-           )
+    if outOfGridBlocked model c then
+        True
+
+    else
+        Set.member (key c) model.known
+            && (Dict.member (key c) model.placed
+                    || (blocksMovement (tileInModelAt model c)
+                            && clusterSize model c >= 3
+                       )
+               )
 
 
 stationGlidePath : Model -> List Coord
@@ -5800,6 +6348,7 @@ type Msg
     | ShipTap Bool
     | SeedReceived Int
     | StateLoaded String
+    | LevelStateLoaded String
     | SettingsLoaded String
     | Frame Float
     | PanStart { x : Float, y : Float }
@@ -5847,14 +6396,76 @@ leaveStation model =
 updateScreen : String -> Model -> ( Model, Cmd Msg )
 updateScreen action model =
     case action of
+        "how-to-play" ->
+            ( { model | screen = ScreenHelp }, Cmd.none )
+
+        "levels" ->
+            ( { model | screen = ScreenLevels }, Cmd.none )
+
+        "level-editor" ->
+            ( { model | screen = ScreenEditor, editor = openEditor model }, Cmd.none )
+
+        _ ->
+            if String.startsWith "level:" action then
+                let
+                    target =
+                        String.dropLeft 6 action
+                in
+                case String.toInt target of
+                    Just idx ->
+                        case List.head (List.drop idx model.levels) of
+                            Just lvl ->
+                                ( startLevelRun lvl model, Cmd.none )
+
+                            Nothing ->
+                                ( model, Cmd.none )
+
+                    Nothing ->
+                        case findManualLevel model.levels target of
+                            Just lvl ->
+                                ( startLevelRun lvl model, Cmd.none )
+
+                            Nothing ->
+                                ( model, Cmd.none )
+
+            else if String.startsWith "level-continue:" action then
+                let
+                    target =
+                        String.dropLeft 15 action
+                in
+                case model.savedLevel of
+                    Just saved ->
+                        if saved.level == Just target then
+                            let
+                                resumed =
+                                    restoreRun saved model
+                            in
+                            ( { resumed | savedLevel = Just saved }, Cmd.none )
+
+                        else
+                            ( model, Cmd.none )
+
+                    Nothing ->
+                        ( model, Cmd.none )
+
+            else if action == "editor:copy" then
+                ( model, copyText (exportLevel model.editor) )
+
+            else if String.startsWith "editor:" action then
+                ( editorAction (String.dropLeft 7 action) model, Cmd.none )
+
+            else
+                updateScreenGame action model
+
+
+updateScreenGame : String -> Model -> ( Model, Cmd Msg )
+updateScreenGame action model =
+    case action of
         "start" ->
             ( model, requestSeed () )
 
         "play-again" ->
             ( model, requestSeed () )
-
-        "how-to-play" ->
-            ( { model | screen = ScreenHelp }, Cmd.none )
 
         "tutorial" ->
             let
@@ -5944,6 +6555,160 @@ updateScreen action model =
             ( model, Cmd.none )
 
 
+-- LEVEL EDITOR
+
+
+editorAction : String -> Model -> Model
+editorAction action model =
+    let
+        ed =
+            model.editor
+    in
+    if action == "back" then
+        { model | screen = ScreenTitle }
+
+    else if action == "export" then
+        { model | editor = { ed | exportOpen = not ed.exportOpen } }
+
+    else if action == "rotate" then
+        { model | editor = { ed | rot = modBy 4 (ed.rot + 1) } }
+
+    else if action == "export-close" then
+        { model | editor = { ed | exportOpen = False } }
+
+    else if String.startsWith "kind:" action then
+        case editorKindFromId (String.dropLeft 5 action) of
+            Just kind ->
+                { model | editor = { ed | armed = kind } }
+
+            Nothing ->
+                model
+
+    else if String.startsWith "tap:" action then
+        case String.split "," (String.dropLeft 4 action) of
+            [ xs, ys ] ->
+                case ( String.toInt xs, String.toInt ys ) of
+                    ( Just x, Just y ) ->
+                        { model | editor = paintEditor ed { x = x, y = y } }
+
+                    _ ->
+                        model
+
+            _ ->
+                model
+
+    else
+        model
+
+
+paintEditor : EditorState -> Coord -> EditorState
+paintEditor ed c =
+    let
+        inCells =
+            Set.member (key c) ed.cells
+
+        removeTile =
+            { ed
+                | cells = Set.remove (key c) ed.cells
+                , tiles = Dict.remove (key c) ed.tiles
+                , rots = Dict.remove (key c) ed.rots
+                , start = if ed.start == Just c then Nothing else ed.start
+            }
+
+        armedTile =
+            case ed.armed of
+                EditDebris ->
+                    Debris
+
+                EditMineable ->
+                    MineableDebris
+
+                EditIce ->
+                    Ice
+
+                _ ->
+                    Empty
+    in
+    if not inCells then
+        if ed.armed == EditEmpty then
+            { ed | cells = Set.insert (key c) ed.cells }
+
+        else
+            ed
+
+    else
+        case ed.armed of
+            EditGrid ->
+                if Set.size ed.cells <= 1 then
+                    ed
+
+                else
+                    { removeTile
+                        | station =
+                            if ed.station == Just c then
+                                Nothing
+
+                            else if Maybe.map (\s -> onStationAt s c) ed.station == Just True then
+                                Nothing
+
+                            else
+                                ed.station
+                    }
+
+            EditStart ->
+                { ed
+                    | start = Just c
+                    , startRot = ed.rot
+                    , tiles = Dict.remove (key c) ed.tiles
+                }
+
+            EditStation ->
+                let
+                    cells =
+                        [ c
+                        , { x = c.x + 1, y = c.y }
+                        , { x = c.x, y = c.y + 1 }
+                        , { x = c.x + 1, y = c.y + 1 }
+                        ]
+
+                    missing =
+                        List.filter (\cell -> not (Set.member (key cell) ed.cells)) cells
+
+                    clearedTiles =
+                        List.foldl (\cell acc -> Dict.remove (key cell) acc) ed.tiles cells
+
+                    oldStationCleared =
+                        case ed.station of
+                            Just old ->
+                                List.foldl (\cell acc -> Dict.remove (key cell) acc) clearedTiles (stationCellsAt old)
+
+                            Nothing ->
+                                clearedTiles
+                in
+                if not (List.isEmpty missing) then
+                    ed
+
+                else
+                    { ed | station = Just c, tiles = oldStationCleared }
+
+            _ ->
+                { ed
+                    | tiles =
+                        if armedTile == Empty then
+                            Dict.remove (key c) ed.tiles
+
+                        else
+                            Dict.insert (key c) armedTile ed.tiles
+                    , rots =
+                        if armedTile /= Empty && rotatable armedTile then
+                            Dict.insert (key c) ed.rot ed.rots
+
+                        else
+                            Dict.remove (key c) ed.rots
+                    , start = if ed.start == Just c then Nothing else ed.start
+                }
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     let
@@ -5985,6 +6750,17 @@ updateInner msg model =
             in
             ( next, Cmd.batch [ cmd, drawCmd next ] )
 
+        LevelStateLoaded raw ->
+            if model.screen == ScreenTitle || model.screen == ScreenLevels then
+                let
+                    next =
+                        { model | savedLevel = decodeSave raw }
+                in
+                ( next, drawCmd next )
+
+            else
+                ( model, Cmd.none )
+
         SeedReceived seed ->
             let
                 next =
@@ -6022,7 +6798,131 @@ updateInner msg model =
                 ( model, Cmd.none )
 
         _ ->
-            updateGame msg model
+            if model.screen == ScreenEditor then
+                updateEditor msg model
+
+            else
+                updateGame msg model
+
+
+updateEditor : Msg -> Model -> ( Model, Cmd Msg )
+updateEditor msg model =
+    let
+        ed0 =
+            model.editor
+
+        next =
+            case msg of
+                Resize w h ->
+                    { model | viewport = { width = w, height = h } }
+
+                TapTile pos ->
+                    { model
+                        | editor =
+                            paintEditor model.editor (editorCoordAt model pos)
+                    }
+
+                HoverTile maybePos ->
+                    { model
+                        | editor =
+                            { ed0 | hovered = Maybe.map (editorCoordAt model) maybePos }
+                    }
+
+                PanStart pos ->
+                    { model | pan = Just pos }
+
+                PanMove pos ->
+                    case model.pan of
+                        Just prev ->
+                            { model
+                                | editor =
+                                    { ed0
+                                        | originX = ed0.originX + (pos.x - prev.x) / toFloat tileSize
+                                        , originY = ed0.originY + (pos.y - prev.y) / toFloat tileSize
+                                    }
+                                , pan = Just pos
+                            }
+
+                        Nothing ->
+                            model
+
+                PanEnd ->
+                    { model | pan = Nothing }
+
+                KeyAction label ->
+                    if label == "escape" then
+                        { model | screen = ScreenTitle }
+
+                    else
+                        editorKey label model
+
+                HudAction label ->
+                    if String.startsWith "editor:" label then
+                        editorAction (String.dropLeft 7 label) model
+
+                    else
+                        model
+
+                _ ->
+                    model
+    in
+    ( next, drawCmd next )
+
+
+editorCoordAt : Model -> TilePos -> Coord
+editorCoordAt model pos =
+    let
+        ed =
+            model.editor
+    in
+    { x = pos.col - round ed.originX
+    , y = pos.row - round ed.originY
+    }
+
+
+editorKey : String -> Model -> Model
+editorKey label model =
+    if label == "rotate" then
+        let
+            ed =
+                model.editor
+        in
+        { model | editor = { ed | rot = modBy 4 (ed.rot + 1) } }
+
+    else
+        editorKeyPalette label model
+
+
+editorKeyPalette : String -> Model -> Model
+editorKeyPalette label model =
+    let
+        matches =
+            List.filterMap
+                (\( idx, ( kind, _ ) ) ->
+                    if editorPaletteKey idx == label then
+                        Just kind
+
+                    else
+                        Nothing
+                )
+                (List.indexedMap Tuple.pair editorKinds)
+
+        ed =
+            model.editor
+    in
+    case List.head matches of
+        Just kind ->
+            { model | editor = { ed | armed = kind } }
+
+        Nothing ->
+            model
+
+
+editorPaletteKey : Int -> String
+editorPaletteKey idx =
+    List.drop idx [ "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-" ]
+        |> List.head
+        |> Maybe.withDefault ""
 
 
 debugTapThreshold : Int
@@ -6341,6 +7241,9 @@ gameCase msg model =
             model
 
         StateLoaded _ ->
+            model
+
+        LevelStateLoaded _ ->
             model
 
         SettingsLoaded _ ->
@@ -6728,39 +7631,73 @@ cellCode model c =
     let
         variant =
             String.fromInt (rockVariant c)
+    in
+    if outOfGridBlocked model c then
+        "9" ++ variant
+
+    else if not (Set.member (key c) model.known) then
+        "0" ++ variant
+
+    else
+        cellCodeKnown model c
+
+
+cellCodeKnown : Model -> Coord -> String
+cellCodeKnown model c =
+    let
+        variant =
+            String.fromInt (rockVariant c)
 
         anchor =
             stationVisualAnchor model
     in
-    if not (Set.member (key c) model.known) then
-        "0" ++ variant
-
-    else if onStationAt anchor c then
+    if onStationAt anchor c then
         "5" ++ String.fromInt (stationQuadrant anchor c)
 
     else
         let
             tile =
-                tileAtWithIndexAt anchor model.cleared model.mined model.placed model.corridorIndex model.seed c
+                tileInModelAt model c
 
-            second =
-                case tile of
-                    FreighterPart kind ->
+            manualRot =
+                case model.level of
+                    Just lvl ->
                         let
-                            rot =
-                                model.placed
-                                    |> Dict.get (key c)
-                                    |> Maybe.map .rot
-                                    |> Maybe.withDefault 0
+                            code =
+                                manualCellCode lvl c
                         in
-                        partTileDigit rot kind
-
-                    _ ->
-                        if isMineableTile tile then
-                            String.fromInt (remainingCycles model.seed model.mined c tile)
+                        if rotatable tile && String.length code == 2 then
+                            Just (rotIndex (String.slice 1 2 code))
 
                         else
-                            variant
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
+            second =
+                case manualRot of
+                    Just r ->
+                        rotLetter r
+
+                    Nothing ->
+                        case tile of
+                            FreighterPart kind ->
+                                let
+                                    rot =
+                                        model.placed
+                                            |> Dict.get (key c)
+                                            |> Maybe.map .rot
+                                            |> Maybe.withDefault 0
+                                in
+                                partTileDigit rot kind
+
+                            _ ->
+                                if isMineableTile tile then
+                                    String.fromInt (remainingCycles model.seed model.mined c tile)
+
+                                else
+                                    variant
         in
         tileCode tile ++ second
 
@@ -7689,6 +8626,8 @@ drawView model =
                                                 []
                                        )
                                     ++ [ { id = "how-to-play", label = "How to play", enabled = True }
+                                       , { id = "levels", label = "Levels", enabled = True }
+                                       , { id = "level-editor", label = "Level editor", enabled = True }
                                        , { id = "tutorial", label = tutorialToggleLabel model, enabled = True }
                                        ]
                             , rows = []
@@ -7729,6 +8668,47 @@ drawView model =
                             , rows = []
                             , layout = Nothing
                             }
+
+                    ScreenLevels ->
+                        Just
+                            { kind = "levels"
+                            , resource = ""
+                            , title = "LEVELS"
+                            , lines =
+                                if List.isEmpty model.levels then
+                                    [ "NO LEVELS" ]
+
+                                else
+                                    []
+                            , turns = 0
+                            , buttons =
+                                List.concatMap
+                                    (\lvl ->
+                                        let
+                                            compiled =
+                                                findManualLevel model.levels lvl.name
+                                                    |> Maybe.map .name
+                                                    |> Maybe.withDefault lvl.name
+
+                                            savedHere =
+                                                model.savedLevel /= Nothing && Maybe.map .level model.savedLevel == Just (Just compiled)
+                                        in
+                                        if savedHere then
+                                            [ { id = "level:" ++ compiled, label = lvl.name ++ " START", enabled = True }
+                                            , { id = "level-continue:" ++ compiled, label = lvl.name ++ " CONTINUE", enabled = True }
+                                            ]
+
+                                        else
+                                            [ { id = "level:" ++ compiled, label = lvl.name, enabled = True } ]
+                                    )
+                                    model.levels
+                                    ++ [ { id = "back", label = "Back", enabled = True } ]
+                            , rows = []
+                            , layout = Nothing
+                            }
+
+                    ScreenEditor ->
+                        Nothing
 
                     ScreenStation ->
                         let
@@ -7856,6 +8836,12 @@ drawView model =
                     ScreenHelp ->
                         True
 
+                    ScreenLevels ->
+                        True
+
+                    ScreenEditor ->
+                        False
+
                     _ ->
                         False
 
@@ -7863,25 +8849,38 @@ drawView model =
                 { width = cols * tileSize
                 , height = rows * tileSize + hudHeight model.viewport
                 , tileSize = tileSize
-                , camFracX = camX - toFloat (round camX)
-                , camFracY = camY - toFloat (round camY)
+                , camFracX =
+                    if model.screen == ScreenEditor then
+                        0
+
+                    else
+                        camX - toFloat (round camX)
+                , camFracY =
+                    if model.screen == ScreenEditor then
+                        0
+
+                    else
+                        camY - toFloat (round camY)
                 , tiles =
                     if activeScreen then
                         ""
+
+                    else if model.screen == ScreenEditor then
+                        editorTileString model cols rows
 
                     else
                         tileString model cols rows
                 }
 
             minimap =
-                if activeScreen then
+                if activeScreen || model.screen == ScreenEditor then
                     Nothing
 
                 else
                     Just (minimapView model cols rows)
 
             map =
-                if model.mapOpen && mapAllowed model then
+                if model.mapOpen && mapAllowed model && model.screen /= ScreenEditor then
                     Just (mapView model cols rows)
 
                 else
@@ -7999,9 +8998,316 @@ drawView model =
                 , cockpit = cockpit
                 , stationArrow = stationArrowAt model cols rows ( camX, camY )
                 , buildPreview = buildPreviewAt model
+                , editor = editorViewAt model
                 }
         in
         { world = world, frame = frameView }
+
+
+editorViewAt : Model -> Maybe EditorView
+editorViewAt model =
+    if model.screen /= ScreenEditor then
+        Nothing
+
+    else
+        let
+            ed =
+                model.editor
+
+            ( cols, rows ) =
+                gridSize model.viewport
+
+            gridX =
+                round ed.originX
+
+            gridY =
+                round ed.originY
+
+            hudH =
+                hudHeight model.viewport
+
+            tall =
+                hudH >= 64
+
+            barY =
+                rows * tileSize
+
+            palette =
+                List.indexedMap
+                    (\idx ( kind, kindId ) ->
+                        let
+                            w =
+                                tileSize + 8
+
+                            gap =
+                                2
+
+                            x =
+                                4 + idx * (w + gap)
+
+                            y =
+                                barY + 2
+                        in
+                        { id = kindId
+                        , key = editorPaletteKey idx
+                        , armed = ed.armed == kind
+                        , x = x
+                        , y = y
+                        , w = w
+                        , h = tileSize + 4
+                        , rot = ed.rot
+                        }
+                    )
+                    editorKinds
+
+            paletteEnd =
+                4 + List.length editorKinds * (tileSize + 8 + 2)
+
+            exportText =
+                exportLevel ed
+
+            panelW =
+                max 60 (cols * tileSize - 8)
+
+            panelH =
+                min (max 0 (rows * tileSize - 8)) (panelLines exportText * 8 + 10)
+
+            panel =
+                { x = 4
+                , y = 4
+                , w = panelW
+                , h = panelH
+                }
+
+            buttonY =
+                barY + (if tall then 28 else 24)
+
+            buttons =
+                [ { id = "editor:rotate", label = "R", enabled = True, x = max 98 (cols * tileSize - 160), y = buttonY, w = 16, h = 14, price = Nothing }
+                , { id = "editor:export", label = "Export", enabled = True, x = max 150 (cols * tileSize - 108), y = buttonY, w = 52, h = 14, price = Nothing }
+                , { id = "editor:back", label = "Back", enabled = True, x = max 204 (cols * tileSize - 56), y = buttonY, w = 52, h = 14, price = Nothing }
+                ]
+
+            copyButton =
+                if ed.exportOpen then
+                    Just { id = "editor:copy", label = "Copy", enabled = True, x = panel.x + panel.w - 40, y = panel.y + panel.h - 16, w = 36, h = 12, price = Nothing }
+
+                else
+                    Nothing
+        in
+        Just
+            { cellCount = Set.size ed.cells
+            , palette = palette
+            , buttons = buttons
+            , barY = barY
+            , exportOpen = ed.exportOpen
+            , exportText = exportText
+            , copyButton = copyButton
+            , panel = panel
+            , gridX = gridX
+            , gridY = gridY
+            , startCol = Maybe.map (\c -> gridX + c.x) ed.start
+            , startRow = Maybe.map (\c -> gridY + c.y) ed.start
+            , armedId = editorKindId ed.armed
+            , hoverCol = Maybe.map (\c -> gridX + c.x) ed.hovered
+            , hoverRow = Maybe.map (\c -> gridY + c.y) ed.hovered
+            , hoverOk = Maybe.map (\c -> Set.member (key c) ed.cells) ed.hovered == Just True
+            , rot = ed.rot
+            }
+
+
+panelLines : String -> Int
+panelLines text =
+    List.length (String.split "\n" text)
+
+
+startRotLetter : Int -> String
+startRotLetter rot =
+    String.slice (modBy 4 rot) (modBy 4 rot + 1) "stuv"
+
+
+startRotIndex : String -> Int
+startRotIndex code =
+    case String.left 1 code of
+        "t" ->
+            1
+
+        "u" ->
+            2
+
+        "v" ->
+            3
+
+        _ ->
+            0
+
+
+rotDir : Int -> Dir
+rotDir rot =
+    case modBy 4 rot of
+        1 ->
+            DS
+
+        2 ->
+            DW
+
+        3 ->
+            DN
+
+        _ ->
+            DE
+
+
+dirRot : Dir -> Int
+dirRot dir =
+    case dir of
+        DE ->
+            0
+
+        DS ->
+            1
+
+        DW ->
+            2
+
+        DN ->
+            3
+
+
+editorTileString : Model -> Int -> Int -> String
+editorTileString model cols rows =
+    let
+        ed =
+            model.editor
+
+        originX =
+            round ed.originX
+
+        originY =
+            round ed.originY
+
+        code col row =
+            let
+                c =
+                    { x = col - originX, y = row - originY }
+            in
+            if not (Set.member (key c) ed.cells) then
+                "90"
+
+            else if ed.start == Just c then
+                "1" ++ startRotLetter ed.startRot
+
+            else
+                case ed.station of
+                    Just anchor ->
+                        if onStationAt anchor c then
+                            "5" ++ String.fromInt (stationQuadrant anchor c)
+
+                        else
+                            editorCellCode ed c
+
+                    Nothing ->
+                        editorCellCode ed c
+    in
+    List.concatMap
+        (\row -> List.map (\col -> code col row) (List.range 0 (cols - 1)))
+        (List.range 0 (rows - 1))
+        |> String.concat
+
+
+boundsOfCells : Set ( Int, Int ) -> { originX : Int, originY : Int, cols : Int, rows : Int }
+boundsOfCells cells =
+    let
+        list =
+            Set.toList cells
+
+        xs =
+            List.map Tuple.first list
+
+        ys =
+            List.map Tuple.second list
+
+        minX =
+            Maybe.withDefault 0 (List.minimum xs)
+
+        maxX =
+            Maybe.withDefault 0 (List.maximum xs)
+
+        minY =
+            Maybe.withDefault 0 (List.minimum ys)
+
+        maxY =
+            Maybe.withDefault 0 (List.maximum ys)
+    in
+    { originX = minX
+    , originY = minY
+    , cols = maxX - minX + 1
+    , rows = maxY - minY + 1
+    }
+
+
+exportLevel : EditorState -> String
+exportLevel ed =
+    let
+        bounds =
+            boundsOfCells ed.cells
+
+        startCoordText =
+            case ed.start of
+                Just c ->
+                    "{ x = " ++ String.fromInt c.x ++ ", y = " ++ String.fromInt c.y ++ " }"
+
+                Nothing ->
+                    "{ x = 0, y = 0 }"
+
+        stationCoordText =
+            case ed.station of
+                Just c ->
+                    "{ x = " ++ String.fromInt c.x ++ ", y = " ++ String.fromInt c.y ++ " }"
+
+                Nothing ->
+                    "{ x = 0, y = 0 }"
+
+        exportCell x y =
+            let
+                c =
+                    { x = x, y = y }
+            in
+            if not (Set.member (key c) ed.cells) then
+                "90"
+
+            else
+                case ed.station of
+                    Just anchor ->
+                        if onStationAt anchor c then
+                            "50"
+
+                        else
+                            editorCellCode ed c
+
+                    Nothing ->
+                        editorCellCode ed c
+
+        rowString y =
+            List.map (\x -> exportCell x y) (List.range bounds.originX (bounds.originX + bounds.cols - 1))
+                |> String.concat
+
+        rows =
+            List.map (\y -> "\"" ++ rowString y ++ "\"") (List.range bounds.originY (bounds.originY + bounds.rows - 1))
+    in
+    String.join "\n"
+        [ "    { name = \"level\""
+        , "    , originX = " ++ String.fromInt bounds.originX
+        , "    , originY = " ++ String.fromInt bounds.originY
+        , "    , cols = " ++ String.fromInt bounds.cols
+        , "    , rows = " ++ String.fromInt bounds.rows
+        , "    , start = " ++ startCoordText
+        , "    , station = " ++ stationCoordText
+        , "    , tiles ="
+        , "        [ " ++ String.join "\n        , " rows
+        , "        ]"
+        , "    }"
+        ]
 
 
 buildPreviewAt : Model -> Maybe BuildPreviewView
@@ -8221,7 +9527,7 @@ main =
                     model =
                         initialModel
                 in
-                ( model, Cmd.batch [ drawCmd model, loadState (), loadSettings () ] )
+                ( model, Cmd.batch [ drawCmd model, loadState (), loadLevelState (), loadSettings () ] )
         , update = update
         , subscriptions =
             \_ ->
@@ -8236,6 +9542,7 @@ main =
                     , shipTap ShipTap
                     , seedReceived SeedReceived
                     , stateLoaded StateLoaded
+                    , levelStateLoaded LevelStateLoaded
                     , settingsLoaded SettingsLoaded
                     , frame Frame
                     , pan panMessage
