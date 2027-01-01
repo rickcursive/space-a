@@ -206,6 +206,22 @@
     r: "#fff0e8",
   };
 
+  function drawSpawnerPad(x, y, s) {
+    ctx.fillStyle = "#0d1622";
+    ctx.fillRect(x, y, s - 1, s - 1);
+    ctx.fillStyle = "#26364a";
+    ctx.fillRect(x, y, s - 1, 1);
+    ctx.fillRect(x, y, 1, s - 1);
+    ctx.fillRect(x + s - 2, y, 1, s - 1);
+    ctx.fillRect(x, y + s - 2, s - 1, 1);
+    // Corner dots sit flush inside the outline, one pixel in at each corner.
+    ctx.fillStyle = "#3ec9d6";
+    ctx.fillRect(x + 1, y + 1, 2, 2);
+    ctx.fillRect(x + s - 4, y + 1, 2, 2);
+    ctx.fillRect(x + 1, y + s - 4, 2, 2);
+    ctx.fillRect(x + s - 4, y + s - 4, 2, 2);
+  }
+
   // Compact nose-up rocket for the minimap and the full map.
   var mapShipMaskN = [
     "...o...",
@@ -1259,6 +1275,7 @@
     "9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
     " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
     "-": [".....", ".....", ".....", "#####", ".....", ".....", "....."],
+    "+": [".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."],
     ".": [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
     ",": [".....", ".....", ".....", ".....", ".##..", ".##..", "..#.."],
     "!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
@@ -3016,6 +3033,9 @@
         ctx.fillRect(sx, sy + s - 1, s, 1);
         ctx.fillRect(sx + s / 2, sy, 1, s);
         ctx.fillRect(sx, sy + s / 2, s, 1);
+      } else if (p.id === "spawner") {
+        drawSpawnerPad(sx, sy, s);
+        drawMask(shipMasks[rotKey(p.rot)], enemyShipColors, sx, sy);
       } else if (p.id === "cockpit" || p.id === "hull" || p.id === "engine" || p.id === "cargo") {
         drawFreighterPart(sx, sy, partDigit(p.id), null, p.rot || 0);
       }
@@ -3026,6 +3046,15 @@
       } else {
         drawButton(ed.buttons[b], buttonColors());
       }
+    }
+    if (ed.capValue) {
+      var capX = 40;
+      for (var cb = 0; cb < ed.buttons.length; cb++) {
+        if (ed.buttons[cb].id === "editor:cap-inc") {
+          capX = ed.buttons[cb].x + ed.buttons[cb].w + 4;
+        }
+      }
+      drawText(String(ed.capValue), capX, ed.buttons[0].y + 3, hudColors.text);
     }
     drawEditorPreview(world, ed, s);
     var nf = ed.nameField;
@@ -3120,7 +3149,7 @@
       ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
       return;
     }
-    if (ed.armedId === "debris" || ed.armedId === "mineable" || ed.armedId === "ice") {
+    if (ed.armedId === "debris" || ed.armedId === "mineable" || ed.armedId === "ice" || ed.armedId === "spawner") {
       if (!inCell) {
         ctx.strokeStyle = hudColors.statusLost;
         ctx.lineWidth = 1;
@@ -3133,6 +3162,9 @@
         drawRock(px, py, 0, ed.rot);
       } else if (ed.armedId === "mineable") {
         drawMineableDebris(px, py, 0, 0, ed.rot);
+      } else if (ed.armedId === "spawner") {
+        drawSpawnerPad(px, py, s);
+        drawMask(shipMasks[rotKey(ed.rot)], enemyShipColors, px, py);
       } else {
         drawIce(px, py, 0, ed.rot);
       }
@@ -3209,6 +3241,12 @@
         drawMineableDebris(x, y, (col * 7 + row * 13) % 3, letterRot !== undefined ? 0 : second, letterRot || 0);
       } else if (code === "7") {
         drawIce(x, y, letterRot !== undefined ? 0 : second, letterRot || 0);
+      } else if (code === "4") {
+        var spawnedCount = letterRot !== undefined ? 0 : second;
+        drawSpawnerPad(x, y, s);
+        for (var sp = 0; sp < spawnedCount; sp++) {
+          drawMask(shipMasks[rotKey(letterRot || 0)], enemyShipColors, x, y);
+        }
       } else if (code === "5") {
         drawStation(x, y, tiles.charCodeAt(i + 1) - 48);
       } else if (code === "8") {

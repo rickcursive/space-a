@@ -1040,6 +1040,9 @@ worldGridTests =
                             Station ->
                                 True
 
+                            Spawner ->
+                                False
+
                             FreighterPart _ ->
                                 True
                 in
@@ -10712,6 +10715,7 @@ manualLevelTests =
             , start = { x = 0, y = 0 }
             , startRot = 0
             , station = { x = 2, y = 0 }
+            , spawnCap = 3
             , tiles =
                 [ "102011"
                 , "101010"
@@ -10728,6 +10732,7 @@ manualLevelTests =
             , start = { x = 0, y = 0 }
             , startRot = 0
             , station = { x = 3, y = 0 }
+            , spawnCap = 3
             , tiles =
                 [ "103a1010"
                 , "10101010"
@@ -10757,6 +10762,13 @@ manualLevelTests =
 
         withSaved =
             { initialModel | saved = Just (seedOnly 42) }
+
+        finishedRun x =
+            if x.exec /= Nothing then
+                finishedRun (stepFrame (x.prevFrame + 16) x)
+
+            else
+                x
     in
     describe "manual levels and editor"
         [ test "LEVELS opens the level list and an empty list shows NO LEVELS" <|
@@ -10959,6 +10971,7 @@ manualLevelTests =
                         , start = { x = 3, y = 0 }
                         , startRot = 2
                         , station = { x = 0, y = 0 }
+                        , spawnCap = 3
                         , tiles = [ "10112a" ]
                         }
 
@@ -10983,8 +10996,8 @@ manualLevelTests =
                             |> Maybe.withDefault []
                 in
                 Expect.equal
-                    ( [ "empty", "debris", "mineable", "ice", "station", "start", "grid", "enemy" ]
-                    , [ "1", "2", "3", "4", "5", "6", "7", "8" ]
+                    ( [ "empty", "debris", "mineable", "ice", "station", "start", "grid", "enemy", "spawner" ]
+                    , [ "1", "2", "3", "4", "5", "6", "7", "8", "9" ]
                     )
                     ( List.map .id palette, List.map .key palette )
         , test "painting an enemy stores the editor rotation and keeps earlier enemy rotations" <|
@@ -11115,6 +11128,7 @@ manualLevelTests =
                         , start = { x = 0, y = 0 }
                         , startRot = 3
                         , station = { x = 3, y = 0 }
+                        , spawnCap = 4
                         , tiles = [ "2b6c7d50", "1u101050" ]
                         }
 
@@ -11312,4 +11326,235 @@ manualLevelTests =
                 in
                 Expect.equal ( Playing, ScreenStation )
                     ( docked.status, docked.screen )
+        , test "a 4a-4d grid cell is a spawner and is walkable" <|
+            \_ ->
+                let
+                    spawnLevel =
+                        { sampleLevel
+                            | cols = 3
+                            , rows = 3
+                            , start = { x = 0, y = 0 }
+                            , station = { x = 0, y = 2 }
+                            , tiles =
+                                [ "104a10"
+                                , "101010"
+                                , "101010"
+                                ]
+                        }
+
+                    m =
+                        dismiss (startLevelRun spawnLevel { initialModel | levels = [ spawnLevel ] })
+
+                    moved =
+                        finishedRun (stepMsg Submit { m | queue = [ East ] })
+                in
+                Expect.equal ( Spawner, { x = 1, y = 0 }, False )
+                    ( tileInModelAt m { x = 1, y = 0 }, moved.ship, blocked m { x = 1, y = 0 } )
+        , test "a spawner cell carries its rotation letter and blocks no laser path" <|
+            \_ ->
+                let
+                    spawnLevel =
+                        { sampleLevel
+                            | cols = 4
+                            , rows = 3
+                            , start = { x = 0, y = 0 }
+                            , station = { x = 0, y = 2 }
+                            , tiles =
+                                [ "104c1010"
+                                , "10101010"
+                                , "10101010"
+                                ]
+                        }
+
+                    m =
+                        dismiss (startLevelRun spawnLevel { initialModel | levels = [ spawnLevel ] })
+
+                    cross =
+                        manualCellCode spawnLevel { x = 1, y = 0 }
+
+                    knownCross =
+                        Set.insert ( key { x = 1, y = 0 } ) m.known
+                in
+                Expect.equal ( "4c", Spawner, True )
+                    ( cross, tileInModelAt m { x = 1, y = 0 }, laserPathClear { m | known = knownCross } { x = 0, y = 0 } { x = 2, y = 0 } )
+        , test "an unknown spawner cell is hidden until revealed" <|
+            \_ ->
+                let
+                    spawnLevel =
+                        { sampleLevel
+                            | cols = 6
+                            , rows = 3
+                            , start = { x = 0, y = 0 }
+                            , station = { x = 0, y = 2 }
+                            , tiles =
+                                [ "104a10101010"
+                                , "101010101010"
+                                , "101010101010"
+                                ]
+                        }
+
+                    m =
+                        dismiss (startLevelRun spawnLevel { initialModel | levels = [ spawnLevel ] })
+                in
+                Expect.equal ( False, Spawner )
+                    ( Set.member ( key { x = 5, y = 2 } ) m.known
+                    , tileInModelAt m { x = 1, y = 0 }
+                    )
+        , test "each world tick adds one object to each spawner up to the cap" <|
+            \_ ->
+                let
+                    spawnLevel =
+                        { sampleLevel
+                            | cols = 4
+                            , rows = 3
+                            , start = { x = 0, y = 0 }
+                            , station = { x = 0, y = 2 }
+                            , spawnCap = 6
+                            , tiles =
+                                [ "104a4a10"
+                                , "10101010"
+                                , "10101010"
+                                ]
+                        }
+
+                    m =
+                        dismiss (startLevelRun spawnLevel { initialModel | levels = [ spawnLevel ] })
+
+                    tick1 =
+                        tick m
+
+                    tick2 =
+                        tick tick1
+                in
+                Expect.equal ( 1, 2, 2 )
+                    ( Dict.get ( 1, 0 ) tick1.spawned |> Maybe.withDefault 0
+                    , Dict.get ( 1, 0 ) tick2.spawned |> Maybe.withDefault 0
+                    , Dict.get ( 2, 0 ) tick2.spawned |> Maybe.withDefault 0
+                    )
+        , test "the spawn cap is map-wide and same-row spawners spawn in order" <|
+            \_ ->
+                let
+                    spawnLevel =
+                        { sampleLevel
+                            | cols = 4
+                            , rows = 3
+                            , start = { x = 0, y = 0 }
+                            , station = { x = 0, y = 2 }
+                            , spawnCap = 1
+                            , tiles =
+                                [ "104a4a10"
+                                , "10101010"
+                                , "10101010"
+                                ]
+                        }
+
+                    m =
+                        dismiss (startLevelRun spawnLevel { initialModel | levels = [ spawnLevel ] })
+
+                    once =
+                        tick m
+
+                    capped =
+                        tick { once | spawned = Dict.insert ( 1, 0 ) 1 once.spawned }
+                in
+                Expect.equal ( 1, 0, 1 )
+                    ( Dict.get ( 1, 0 ) once.spawned |> Maybe.withDefault 0
+                    , Dict.get ( 2, 0 ) once.spawned |> Maybe.withDefault 0
+                    , Dict.get ( 1, 0 ) capped.spawned |> Maybe.withDefault 0
+                    )
+        , test "a tick on a level without spawners adds no object" <|
+            \_ ->
+                let
+                    m =
+                        startLevel sampleLevel
+                in
+                Expect.equal ( True, True )
+                    ( Dict.isEmpty m.spawned, Dict.isEmpty (tick m).spawned )
+        , test "spawned objects survive a save round trip and old saves restore empty" <|
+            \_ ->
+                let
+                    spawnLevel =
+                        { sampleLevel
+                            | cols = 3
+                            , rows = 3
+                            , start = { x = 0, y = 0 }
+                            , station = { x = 0, y = 2 }
+                            , spawnCap = 2
+                            , tiles =
+                                [ "104a10"
+                                , "101010"
+                                , "101010"
+                                ]
+                        }
+
+                    m =
+                        let
+                            started =
+                                startLevelRun spawnLevel { initialModel | levels = [ spawnLevel ] }
+                        in
+                        { started | turn = 2, spawned = Dict.singleton ( 1, 0 ) 2 }
+
+                    encoded =
+                        encodeSave (snapshot m |> Maybe.withDefault (seedOnly 0))
+
+                    decoded =
+                        decodeSave encoded
+
+                    restored =
+                        Maybe.map (\saved -> restoreRun saved { initialModel | levels = [ spawnLevel ] }) decoded
+
+                    oldSave =
+                        decodeSave "{\"version\":6,\"seed\":42,\"turn\":2,\"ship\":[0,0],\"heading\":\"E\",\"fuel\":5,\"oxygen\":5,\"parts\":0,\"upgrades\":{\"fuelTank\":0,\"oxygenTank\":0,\"actionSlots\":0,\"scanner\":0,\"laser\":0},\"known\":[],\"mined\":[],\"stationAnchor\":[16,0],\"cleared\":[],\"stationHops\":0,\"status\":\"playing\",\"screen\":\"playing\",\"tutorial\":null,\"level\":null,\"placed\":[]}"
+                in
+                Expect.equal ( Just (Dict.singleton ( 1, 0 ) 2), Just (Dict.singleton ( 1, 0 ) 2), Just True )
+                    ( decoded |> Maybe.map .spawned
+                    , restored |> Maybe.map .spawned
+                    , Maybe.map (Dict.isEmpty << .spawned) oldSave
+                    )
+        , test "the editor palette appends the spawner last and paints 4b" <|
+            \_ ->
+                let
+                    m =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    view =
+                        (drawView m).frame.editor
+
+                    painted =
+                        paintEditor { initialEditor | armed = EditSpawner, rot = 1 } { x = 1, y = 1 }
+
+                    painted2 =
+                        paintEditor { painted | rot = 3 } { x = 0, y = 0 }
+
+                    exported =
+                        exportLevel { painted2 | spawnCap = 5 }
+                in
+                Expect.equal ( Just [ "empty", "debris", "mineable", "ice", "station", "start", "grid", "enemy", "spawner" ], "4b", "4d" )
+                    ( Maybe.map (.palette >> List.map .id) view
+                    , editorCellCode painted { x = 1, y = 1 }
+                    , editorCellCode painted2 { x = 0, y = 0 }
+                    )
+                    |> always (Expect.equal ( True, True ) ( String.contains "\"spawnCap\":5" exported, String.contains "\"104b10\"" exported ))
+        , test "the editor cap controls change and clamp the spawn cap" <|
+            \_ ->
+                let
+                    m =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    up =
+                        stepMsg (ScreenAction "editor:cap-inc") m
+
+                    down =
+                        stepMsg (ScreenAction "editor:cap-dec") up
+
+                    capped =
+                        List.foldl (\_ acc -> stepMsg (ScreenAction "editor:cap-inc") acc) { m | editor = { initialEditor | spawnCap = 9 } } (List.range 1 3)
+
+                    floored =
+                        stepMsg (ScreenAction "editor:cap-dec") { m | editor = { initialEditor | spawnCap = 0 } }
+                in
+                Expect.equal ( 3, 4, 3 )
+                    ( m.editor.spawnCap, up.editor.spawnCap, down.editor.spawnCap )
+                    |> always (Expect.equal ( 9, 0, Just "3" ) ( capped.editor.spawnCap, floored.editor.spawnCap, Maybe.map .capValue (drawView m).frame.editor ))
         ]
+

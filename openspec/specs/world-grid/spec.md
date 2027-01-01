@@ -29,15 +29,19 @@ In seeded runs, tile content SHALL be derived from the world seed and the tile c
 - **THEN** tile kinds at some coordinates differ between the worlds
 
 ### Requirement: Tile kinds
-Each tile SHALL resolve to exactly one kind: empty space, non-mineable debris, mineable debris, ice, the station, or a freighter part placed by the player. There SHALL be no fuel or oxygen salvage tile kind.
+Each tile SHALL resolve to exactly one kind: empty space, non-mineable debris, mineable debris, ice, the station, a freighter part placed by the player, or a spawner placed by a manual level. There SHALL be no fuel or oxygen salvage tile kind.
 
 #### Scenario: Tile resolves to a kind
 - **WHEN** a tile is generated for a coordinate
-- **THEN** its kind is one of empty, debris, mineable debris, ice, station, or a placed freighter part
+- **THEN** its kind is one of empty, debris, mineable debris, ice, station, a placed freighter part, or a spawner
 
 #### Scenario: No salvage tiles exist
 - **WHEN** any tile of any world is resolved
 - **THEN** it is never a fuel or oxygen salvage tile
+
+#### Scenario: Seeded runs have no spawner tiles
+- **WHEN** any coordinate of a seeded run is resolved
+- **THEN** it is never a spawner tile
 
 ### Requirement: Placed freighter tiles take precedence over seeded content
 A tile that holds a player-placed freighter part SHALL resolve to that freighter part kind, overriding any seeded tile content, cleared-content, ring or corridor content at that coordinate. The station footprint SHALL resolve to the station kind ahead of a placed part, and the station glide SHALL never choose a destination or path tile that holds a placed freighter part, so a station and a freighter part never occupy the same tile.

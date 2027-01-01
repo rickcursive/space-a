@@ -43,7 +43,7 @@ The editor SHALL hold its board as a set of cell coordinates, initially the 3x3 
 
 ### Requirement: Editor HUD palette of known tile kinds
 
-The editor HUD SHALL present a palette of the tile kinds that can be placed: empty, debris, mineable debris, ice, the station anchor, the ship start, the enemy ship and the grid (cell removal) kind. The palette SHALL use the builder catalogue style: one control per kind showing its world sprite at real tile size (rotated to the editor rotation for rotatable kinds) and its key, with no name text, and the selected kind highlighted. Selecting a palette control, its key or `R`/rotate SHALL arm or rotate as defined.
+The editor HUD SHALL present a palette of the tile kinds that can be placed: empty, debris, mineable debris, ice, the station anchor, the ship start, the enemy ship, the grid (cell removal) kind and the spawner. The palette SHALL use the builder catalogue style: one control per kind showing its world sprite at real tile size (rotated to the editor rotation for rotatable kinds) and its key, with no name text, and the selected kind highlighted. Selecting a palette control, its key or `R`/rotate SHALL arm or rotate as defined. The spawner SHALL be appended last so the keys of the existing kinds are unchanged.
 
 #### Scenario: Palette shows the sprite controls
 - **WHEN** the level editor is shown
@@ -56,6 +56,10 @@ The editor HUD SHALL present a palette of the tile kinds that can be placed: emp
 #### Scenario: Palette offers the enemy ship control
 - **WHEN** the level editor is shown
 - **THEN** the HUD draws an enemy palette control whose sprite uses the player ship shape with inverted colours, and activating it arms the enemy kind
+
+#### Scenario: Spawner is the last palette control
+- **WHEN** the level editor is shown
+- **THEN** the spawner control is drawn after the grid control and every other palette kind keeps the key it had before
 
 ### Requirement: Painting tiles in the editor
 
@@ -79,7 +83,7 @@ With a tile palette kind armed, tapping a cell in the cell set SHALL paint that 
 
 ### Requirement: Editor palette rotates placeable tiles
 
-The editor SHALL carry the builder's rotate control (rotate-arrow icon) and the `R` key, both advancing a global editor rotation through four quarter-turns (0..3). Debris, mineable debris, ice, the ship start and the enemy ship SHALL be placed with that rotation, previewed rotated in their palette control and the hover preview, and exported with it so manual-level play uses the same rotation, start heading and enemy heading.
+The editor SHALL carry the builder's rotate control (rotate-arrow icon) and the `R` key, both advancing a global editor rotation through four quarter-turns (0..3). Debris, mineable debris, ice, the ship start, the enemy ship and the spawner SHALL be placed with that rotation, previewed rotated in their palette control and the hover preview, and exported with it so manual-level play uses the same rotation, start heading, enemy heading and spawn heading.
 
 #### Scenario: Rotate control cycles the rotation
 - **WHEN** the editor is shown and the player activates the rotate control four times
@@ -105,13 +109,17 @@ The editor SHALL carry the builder's rotate control (rotate-arrow icon) and the 
 - **WHEN** the rotation is 2 and the player taps a cell in the cell set with the enemy kind armed
 - **THEN** that cell holds an enemy tile exported as `3c`, and the earlier enemy tiles keep their own rotation
 
+#### Scenario: A placed spawner keeps its rotation
+- **WHEN** the rotation is 2 and the player taps a cell with the spawner kind armed
+- **THEN** that cell stores a spawner with rotation 2, exported as `4c`, and earlier spawners keep their own rotation
+
 ### Requirement: Exporting a level as a JSON file
 
-The editor SHALL offer an `EXPORT` control that downloads the current cells as a JSON level file named after the level's name, carrying the level's name, bounding-box originX/originY, cols, rows, start, startRot, station and 2-character tile rows with rotation letters. The editor SHALL NOT validate the level (no reachability, start/station presence or tile-count checks). No text panel or Copy control SHALL be shown.
+The editor SHALL offer an `EXPORT` control that downloads the current cells as a JSON level file named after the level's name, carrying the level's name, bounding-box originX/originY, cols, rows, start, startRot, station, `spawnCap` and 2-character tile rows with rotation letters. The editor SHALL NOT validate the level (no reachability, start/station presence or tile-count checks). No text panel or Copy control SHALL be shown.
 
 #### Scenario: Export downloads the level file
 - **WHEN** the player activates `EXPORT` in the editor
-- **THEN** a JSON file is downloaded whose name, originX, originY, cols, rows, start, startRot, station and tile rows match the editor's cells and name
+- **THEN** a JSON file is downloaded whose name, originX, originY, cols, rows, start, startRot, station, `spawnCap` and tile rows match the editor's cells and name
 
 #### Scenario: Editor accepts incomplete levels
 - **WHEN** the cells have no start tile or no station and the player activates `EXPORT`
@@ -135,11 +143,11 @@ The editor SHALL carry a level name, shown in the editor and edited through a te
 
 ### Requirement: Importing a level file into the editor
 
-The editor SHALL offer an `IMPORT` control that reads a JSON level file and restores it into the editor: its cells, painted tiles with rotations, start, start rotation, station and name, so the level can be edited and exported again. A file that cannot be read as a level SHALL leave the editor unchanged and show an error.
+The editor SHALL offer an `IMPORT` control that reads a JSON level file and restores it into the editor: its cells, painted tiles with rotations, start, start rotation, station, `spawnCap` and name, so the level can be edited and exported again. A file that cannot be read as a level SHALL leave the editor unchanged and show an error.
 
 #### Scenario: Imported file restores the editor
 - **WHEN** the player imports a previously exported level file
-- **THEN** the editor's cells, painted tiles, rotations, start, start rotation, station and name match the file and the editor is drawn with them
+- **THEN** the editor's cells, painted tiles, rotations, start, start rotation, station, `spawnCap` and name match the file and the editor is drawn with them
 
 #### Scenario: Export then import round-trips
 - **WHEN** a level is exported and the downloaded file is imported into a fresh editor
@@ -155,11 +163,19 @@ The editor SHALL offer an `IMPORT` control that reads a JSON level file and rest
 
 ### Requirement: Manual level format and list
 
-A manual level SHALL hold a name, bounding-box originX/originY, cols, rows, start, startRot, station and a tile grid of 2-character codes: `9x` void (blocking), `1s`-`1v` start with rotation, `2a`-`2d`/`6a`-`6d`/`7a`-`7d` rotated debris/mineable/ice, `3a`-`3d` rotated enemy ship, `5x` station quadrant, `8x` freighter part, `10` empty. Levels SHALL live in `manualLevels : List ManualLevel` in code.
+A manual level SHALL hold a name, bounding-box originX/originY, cols, rows, start, startRot, station, an optional `spawnCap` (default `3`) and a tile grid of 2-character codes: `9x` void (blocking), `1s`-`1v` start with rotation, `2a`-`2d`/`6a`-`6d`/`7a`-`7d` rotated debris/mineable/ice, `3a`-`3d` rotated enemy ship, `4a`-`4d` rotated spawner, `5x` station quadrant, `8x` freighter part, `10` empty. Levels SHALL live in `manualLevels : List ManualLevel` in code.
 
 #### Scenario: Pasted literal joins the level list
 - **WHEN** an exported `ManualLevel` literal is added to `manualLevels` in the codebase and the game is built
 - **THEN** the new level appears on the `LEVELS` screen under its name
+
+#### Scenario: A level without a spawn cap uses the default
+- **WHEN** a `ManualLevel` literal omits `spawnCap` and the level is played
+- **THEN** the level's spawn cap is `3`
+
+#### Scenario: Spawner cells round-trip through export
+- **WHEN** the editor holds a spawner at rotation 1 in a cell and the level is exported
+- **THEN** the grid holds `4b` at that cell and the exported level carries the editor's `spawnCap`
 
 ### Requirement: LEVELS screen lists manual levels
 The title screen SHALL offer a `LEVELS` button that opens a `LEVELS` screen listing every manual level in code by name, with a start control for each one, plus a CONTINUE control on the row of the level held in the saved manual-level slot, and a control to return to the title screen without starting a run. When no manual level exists the screen SHALL state that there are no levels and offer only the return control.
@@ -175,3 +191,23 @@ The title screen SHALL offer a `LEVELS` button that opens a `LEVELS` screen list
 #### Scenario: Empty level list
 - **WHEN** the `LEVELS` screen is shown and no manual level exists
 - **THEN** the screen states that there are no levels and offers only the back control
+
+### Requirement: Editor spawn cap control
+
+The editor SHALL carry the level's `spawnCap` (the map-wide spawn cap) and present a control pair to lower and raise it by one, clamped between `0` and `9`, showing the current value. The cap SHALL be exported as the level's `spawnCap` and restored on import.
+
+#### Scenario: Cap control shows the cap
+- **WHEN** the level editor is shown
+- **THEN** the cap control shows the level's spawn cap value (`3` for a fresh level)
+
+#### Scenario: Raising the cap
+- **WHEN** the player activates the cap's raise control
+- **THEN** the level's spawn cap increases by one and the shown value updates
+
+#### Scenario: Cap clamps at the limits
+- **WHEN** the spawn cap is `9` and the player activates the raise control, or the cap is `0` and the player activates the lower control
+- **THEN** the spawn cap stays at `9` or `0` respectively
+
+#### Scenario: Cap is exported with the level
+- **WHEN** the spawn cap is `5` and the player activates `EXPORT`
+- **THEN** the exported level carries `spawnCap = 5`
