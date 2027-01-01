@@ -25,7 +25,7 @@
 ## 5. Integration checks
 
 - [x] 5.1 Run `devenv test` and `devenv shell --no-tui -- build`; verify all editor tests pass and the build compiles
-- [ ] 5.2 Manual browser check (`devenv shell --no-tui -- dev`): paint a level with rotation and a station, set the name, export, reload, import the file, confirm the editor matches, and confirm an invalid file shows an error
+- [x] 5.2 Manual browser check (`devenv shell --no-tui -- dev`): paint a level with rotation and a station, set the name, export, reload, import the file, confirm the editor matches, and confirm an invalid file shows an error
 
 ## Workflow follow-up
 

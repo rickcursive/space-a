@@ -11087,6 +11087,25 @@ manualLevelTests =
                 Expect.equal ( True, True )
                     ( failed.editor.importError /= Nothing, failed.editor.cells == opened.editor.cells )
                     |> always (Expect.equal ( Nothing, True ) ( imported.editor.importError, imported.editor.cells == opened.editor.cells ))
+                    |> always (Expect.equal ( True, True ) ( failed.editor.importError /= Nothing, Maybe.map (\v -> v.importError /= Nothing) (drawView failed).frame.editor == Just True ))
+        , test "editor name field starts editing on click and commits the typed name" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    editing =
+                        stepMsg (ScreenAction "editor:name") opened
+
+                    committed =
+                        stepMsg (NameText "alpha") editing
+                in
+                Expect.equal ( False, True, True )
+                    ( opened.editor.editingName
+                    , editing.editor.editingName
+                    , Maybe.map .editingName (drawView editing).frame.editor == Just True
+                    )
+                    |> always (Expect.equal ( "alpha", False ) ( committed.editor.name, committed.editor.editingName ))
         , test "editor name edit sets the name and export uses it" <|
             \_ ->
                 let
@@ -11106,7 +11125,8 @@ manualLevelTests =
                     ( (editorLevel named.editor).name
                     , String.contains "\"name\":\"alpha\"" exported
                     , Maybe.map (\v -> v.name == "alpha" && v.nameField.w > 0) view == Just True
-                    )        , test "editor empty name exports the default level name" <|
+                    )
+        , test "editor empty name exports the default level name" <|
             \_ ->
                 Expect.equal "level" (editorLevel { initialEditor | name = "  " }).name
         , test "LEVELS row of the saved level shows START and CONTINUE" <|
