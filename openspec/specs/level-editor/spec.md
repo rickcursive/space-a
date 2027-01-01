@@ -43,7 +43,7 @@ The editor SHALL hold its board as a set of cell coordinates, initially the 3x3 
 
 ### Requirement: Editor HUD palette of known tile kinds
 
-The editor HUD SHALL present a palette of the tile kinds that can be placed: empty, debris, mineable debris, ice, the station anchor, the ship start and the grid (cell removal) kind. The palette SHALL use the builder catalogue style: one control per kind showing its world sprite at real tile size (rotated to the editor rotation for rotatable kinds) and its key, with no name text, and the selected kind highlighted. Selecting a palette control, its key or `R`/rotate SHALL arm or rotate as defined.
+The editor HUD SHALL present a palette of the tile kinds that can be placed: empty, debris, mineable debris, ice, the station anchor, the ship start, the enemy ship and the grid (cell removal) kind. The palette SHALL use the builder catalogue style: one control per kind showing its world sprite at real tile size (rotated to the editor rotation for rotatable kinds) and its key, with no name text, and the selected kind highlighted. Selecting a palette control, its key or `R`/rotate SHALL arm or rotate as defined.
 
 #### Scenario: Palette shows the sprite controls
 - **WHEN** the level editor is shown
@@ -52,6 +52,10 @@ The editor HUD SHALL present a palette of the tile kinds that can be placed: emp
 #### Scenario: Digit key selects a palette kind
 - **WHEN** the editor is shown and the player presses the digit key of the debris control
 - **THEN** the debris kind becomes the armed palette kind and its control is highlighted
+
+#### Scenario: Palette offers the enemy ship control
+- **WHEN** the level editor is shown
+- **THEN** the HUD draws an enemy palette control whose sprite uses the player ship shape with inverted colours, and activating it arms the enemy kind
 
 ### Requirement: Painting tiles in the editor
 
@@ -75,7 +79,7 @@ With a tile palette kind armed, tapping a cell in the cell set SHALL paint that 
 
 ### Requirement: Editor palette rotates placeable tiles
 
-The editor SHALL carry the builder's rotate control (rotate-arrow icon) and the `R` key, both advancing a global editor rotation through four quarter-turns (0..3). Debris, mineable debris, ice and the ship start SHALL be placed with that rotation, previewed rotated in their palette control and the hover preview, and exported with it so manual-level play uses the same rotation and start heading.
+The editor SHALL carry the builder's rotate control (rotate-arrow icon) and the `R` key, both advancing a global editor rotation through four quarter-turns (0..3). Debris, mineable debris, ice, the ship start and the enemy ship SHALL be placed with that rotation, previewed rotated in their palette control and the hover preview, and exported with it so manual-level play uses the same rotation, start heading and enemy heading.
 
 #### Scenario: Rotate control cycles the rotation
 - **WHEN** the editor is shown and the player activates the rotate control four times
@@ -96,6 +100,10 @@ The editor SHALL carry the builder's rotate control (rotate-arrow icon) and the 
 #### Scenario: The ship start heading comes from the start rotation
 - **WHEN** a manual level is started and its `startRot` is 2
 - **THEN** the ship begins facing west
+
+#### Scenario: Enemy is placed with the editor rotation
+- **WHEN** the rotation is 2 and the player taps a cell in the cell set with the enemy kind armed
+- **THEN** that cell holds an enemy tile exported as `3c`, and the earlier enemy tiles keep their own rotation
 
 ### Requirement: Exporting a level as a JSON file
 
@@ -147,7 +155,7 @@ The editor SHALL offer an `IMPORT` control that reads a JSON level file and rest
 
 ### Requirement: Manual level format and list
 
-A manual level SHALL hold a name, bounding-box originX/originY, cols, rows, start, startRot, station and a tile grid of 2-character codes: `9x` void (blocking), `1s`-`1v` start with rotation, `2a`-`2d`/`6a`-`6d`/`7a`-`7d` rotated debris/mineable/ice, `5x` station quadrant, `8x` freighter part, `10` empty. Levels SHALL live in `manualLevels : List ManualLevel` in code.
+A manual level SHALL hold a name, bounding-box originX/originY, cols, rows, start, startRot, station and a tile grid of 2-character codes: `9x` void (blocking), `1s`-`1v` start with rotation, `2a`-`2d`/`6a`-`6d`/`7a`-`7d` rotated debris/mineable/ice, `3a`-`3d` rotated enemy ship, `5x` station quadrant, `8x` freighter part, `10` empty. Levels SHALL live in `manualLevels : List ManualLevel` in code.
 
 #### Scenario: Pasted literal joins the level list
 - **WHEN** an exported `ManualLevel` literal is added to `manualLevels` in the codebase and the game is built

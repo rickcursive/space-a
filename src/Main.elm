@@ -561,6 +561,7 @@ type Tile
     | Debris
     | MineableDebris
     | Ice
+    | Enemy
     | Station
     | FreighterPart PartKind
 
@@ -673,6 +674,9 @@ manualCodeTile code =
         "2" ->
             Debris
 
+        "3" ->
+            Enemy
+
         "6" ->
             MineableDebris
 
@@ -724,6 +728,7 @@ type EditorKind
     | EditStation
     | EditStart
     | EditGrid
+    | EditEnemy
 
 
 type alias EditorState =
@@ -789,6 +794,7 @@ editorKinds =
     , ( EditStation, "station" )
     , ( EditStart, "start" )
     , ( EditGrid, "grid" )
+    , ( EditEnemy, "enemy" )
     ]
 
 
@@ -1215,6 +1221,9 @@ rotatable tile =
         Ice ->
             True
 
+        Enemy ->
+            True
+
         _ ->
             False
 
@@ -1375,6 +1384,9 @@ blocksMovement tile =
             True
 
         Ice ->
+            True
+
+        Enemy ->
             True
 
         FreighterPart _ ->
@@ -6648,6 +6660,9 @@ paintEditor ed c =
                 EditIce ->
                     Ice
 
+                EditEnemy ->
+                    Enemy
+
                 _ ->
                     Empty
     in
@@ -7683,6 +7698,9 @@ tileCode tile =
 
         Ice ->
             "7"
+
+        Enemy ->
+            "3"
 
         Station ->
             "5"
@@ -9477,6 +9495,9 @@ codePairOk first second =
         "2" ->
             String.contains s "abcd0"
 
+        "3" ->
+            String.contains s "abcd0"
+
         "6" ->
             String.contains s "abcd0"
 
@@ -9521,6 +9542,9 @@ editorFromLevel level =
             case String.left 1 code of
                 "2" ->
                     Just Debris
+
+                "3" ->
+                    Just Enemy
 
                 "6" ->
                     Just MineableDebris
