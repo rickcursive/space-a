@@ -2661,13 +2661,129 @@
     app.ports.levelStateLoaded.send(raw);
   });
 
-  app.ports.copyText.subscribe(function (value) {
+  app.ports.downloadLevel.subscribe(function (payload) {
     try {
-      if (navigator.clipboard && value) {
-        navigator.clipboard.writeText(value);
-      }
+      var name = (payload && payload.name) || "level";
+      var blob = new Blob([payload.content || ""], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = name + ".json";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     } catch (e) {
-      // clipboard unavailable: the text remains visible in the export panel
+      // download unavailable: nothing else to do
+    }
+  });
+
+  var levelPicker = null;
+  app.ports.pickLevel.subscribe(function () {
+    if (!levelPicker) {
+      levelPicker = document.createElement("input");
+      levelPicker.type = "file";
+      levelPicker.accept = "application/json,.json";
+      levelPicker.style.display = "none";
+      document.body.appendChild(levelPicker);
+      levelPicker.addEventListener("change", function () {
+        var file = levelPicker.files && levelPicker.files[0];
+        if (!file) {
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function () {
+          app.ports.levelFile.send(String(reader.result || ""));
+        };
+        reader.readAsText(file);
+        levelPicker.value = "";
+      });
+    }
+    levelPicker.click();
+  });
+
+  var nameInput = null;
+  var nameEditing = false;
+  function ensureNameInput() {
+    if (nameInput) {
+      return nameInput;
+    }
+    nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.style.position = "absolute";
+    nameInput.style.display = "none";
+    nameInput.style.boxSizing = "border-box";
+    nameInput.style.padding = "0 2px";
+    nameInput.style.margin = "0";
+    nameInput.style.border = "1px solid " + hudColors.accent;
+    nameInput.style.background = hudColors.panelBg;
+    nameInput.style.color = hudColors.text;
+    nameInput.style.fontFamily = "monospace";
+    nameInput.style.zIndex = "10";
+    nameInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitName();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancelName();
+      }
+      e.stopPropagation();
+    });
+    nameInput.addEventListener("blur", function () {
+      commitName();
+    });
+    document.body.appendChild(nameInput);
+    return nameInput;
+  }
+  function commitName() {
+    if (!nameEditing || !nameInput) {
+      return;
+    }
+    var value = nameInput.value || "";
+    nameEditing = false;
+    nameInput.style.display = "none";
+    app.ports.nameText.send(value);
+  }
+  function cancelName() {
+    if (!nameInput) {
+      return;
+    }
+    nameEditing = false;
+    nameInput.style.display = "none";
+    nameInput.blur();
+  }
+  function syncNameInput(frame, world) {
+    if (!frame || !frame.editor || !frame.editor.editingName) {
+      if (nameInput && nameInput.style.display !== "none") {
+        nameInput.style.display = "none";
+      }
+      nameEditing = false;
+      return;
+    }
+    var input = ensureNameInput();
+    var rect = canvas.getBoundingClientRect();
+    var scale = world && world.width ? rect.width / world.width : frame.scale || 1;
+    var f = frame.editor.nameField;
+    input.style.display = "block";
+    input.style.left = rect.left + window.scrollX + f.x * scale + "px";
+    input.style.top = rect.top + window.scrollY + f.y * scale + "px";
+    input.style.width = f.w * scale + "px";
+    input.style.height = f.h * scale + "px";
+    input.style.fontSize = Math.max(8, Math.round(CHAR_H * scale)) + "px";
+    if (document.activeElement !== input) {
+      input.value = frame.editor.name || "";
+    }
+  }
+  app.ports.editName.subscribe(function (editing) {
+    ensureNameInput();
+    if (editing) {
+      nameEditing = true;
+      nameInput.style.display = "block";
+      nameInput.focus();
+      nameInput.select();
+    } else if (nameEditing) {
+      commitName();
     }
   });
 
@@ -2912,22 +3028,21 @@
       }
     }
     drawEditorPreview(world, ed, s);
-    if (ed.exportOpen) {
-      var pn = ed.panel;
-      ctx.fillStyle = hudColors.panelBg;
-      ctx.fillRect(pn.x, pn.y, pn.w, pn.h);
-      ctx.fillStyle = hudColors.accent;
-      ctx.fillRect(pn.x, pn.y, pn.w, 1);
-      ctx.fillRect(pn.x, pn.y + pn.h - 1, pn.w, 1);
-      ctx.fillRect(pn.x, pn.y, 1, pn.h);
-      ctx.fillRect(pn.x + pn.w - 1, pn.y, 1, pn.h);
-      var lines = (ed.exportText || "").split("\n");
-      for (var li = 0; li < lines.length; li++) {
-        drawText(lines[li], pn.x + 2, pn.y + 2 + li * (CHAR_H + 1), hudColors.text);
-      }
-      if (ed.copyButton) {
-        drawButton(ed.copyButton, buttonColors());
-      }
+    var nf = ed.nameField;
+    ctx.fillStyle = hudColors.panelBg;
+    ctx.fillRect(nf.x, nf.y, nf.w, nf.h);
+    ctx.fillStyle = ed.editingName ? hudColors.accent : hudColors.border;
+    ctx.fillRect(nf.x, nf.y, nf.w, 1);
+    ctx.fillRect(nf.x, nf.y + nf.h - 1, nf.w, 1);
+    ctx.fillRect(nf.x, nf.y, 1, nf.h);
+    ctx.fillRect(nf.x + nf.w - 1, nf.y, 1, nf.h);
+    if (!ed.editingName) {
+      var shown = (ed.name || "").toUpperCase();
+      var maxChars = Math.max(1, Math.floor((nf.w - 4 + 1) / CHAR_STEP));
+      drawText(shown.slice(0, maxChars), nf.x + 2, nf.y + Math.floor((nf.h - CHAR_H) / 2), ed.name ? hudColors.text : hudColors.muted);
+    }
+    if (ed.importError) {
+      drawText("ERROR: " + String(ed.importError).toUpperCase(), 4, 4, hudColors.statusLost);
     }
   }
 
@@ -3295,8 +3410,10 @@
           }
         }
       }
-      if (!ebtn && lastEditor.copyButton) {
-        ebtn = hitButton([lastEditor.copyButton], pos.x, pos.y);
+      if (!ebtn && lastEditor.nameField && inside(lastEditor.nameField, pos.x, pos.y)) {
+        app.ports.screenAction.send("editor:name");
+        app.ports.tileHover.send(null);
+        return;
       }
       if (ebtn && ebtn.enabled) {
         app.ports.screenAction.send(ebtn.id);
@@ -3419,6 +3536,7 @@
       lastEditor = null;
       lastScreen = screenLayout(world, frame);
       drawScreen(world, frame);
+      syncNameInput(null, world);
       return;
     }
     lastScreen = screenKind === "result" || screenKind === "station" || screenKind === "menu" ? screenLayout(world, frame) : null;
@@ -3445,9 +3563,11 @@
       lastScreen = null;
       lastEditor = frame.editor;
       drawEditor(world, frame);
+      syncNameInput(frame, world);
       return;
     }
     lastEditor = null;
+    syncNameInput(null, world);
 
     // ability markers (committed scans and the armed hover marker)
     var marks = frame.marks || [];
