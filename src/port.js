@@ -195,6 +195,17 @@
     r: "#f4f8ff",
   };
 
+  // The enemy ship is the same mask with the reds and cyans swapped: cyan
+  // hull, warm red cockpit, dark outline kept so it still reads on the grid.
+  var enemyShipColors = {
+    o: "#0e141f",
+    l: "#9af0f4",
+    m: "#3ec9d6",
+    d: "#1f6f80",
+    c: "#ff6a6a",
+    r: "#fff0e8",
+  };
+
   // Compact nose-up rocket for the minimap and the full map.
   var mapShipMaskN = [
     "...o...",
@@ -2877,6 +2888,8 @@
         ctx.fillStyle = palette.empty;
         ctx.fillRect(sx, sy, s - 1, s - 1);
         drawMask(shipMasks[rotKey(p.rot)], shipColors, sx, sy);
+      } else if (p.id === "enemy") {
+        drawMask(shipMasks[rotKey(p.rot)], enemyShipColors, sx, sy);
       } else if (p.id === "grid") {
         ctx.fillStyle = "#070a10";
         ctx.fillRect(sx, sy, s - 1, s - 1);
@@ -2980,6 +2993,18 @@
       ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
       return;
     }
+    if (ed.armedId === "enemy") {
+      ctx.save();
+      ctx.globalAlpha = 0.75;
+      ctx.fillStyle = palette.empty;
+      ctx.fillRect(px, py, s - 1, s - 1);
+      drawMask(shipMasks[rotKey(ed.rot)], enemyShipColors, px, py);
+      ctx.restore();
+      ctx.strokeStyle = frameColor;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, s - 1, s - 1);
+      return;
+    }
     if (ed.armedId === "debris" || ed.armedId === "mineable" || ed.armedId === "ice") {
       if (!inCell) {
         ctx.strokeStyle = hudColors.statusLost;
@@ -3063,6 +3088,8 @@
         ctx.fillRect(x, y + s - 1, s, 1);
       } else if (code === "2") {
         drawRock(x, y, variant, letterRot || 0);
+      } else if (code === "3") {
+        drawMask(shipMasks[rotKey(letterRot || 0)], enemyShipColors, x, y);
       } else if (code === "6") {
         drawMineableDebris(x, y, (col * 7 + row * 13) % 3, letterRot !== undefined ? 0 : second, letterRot || 0);
       } else if (code === "7") {

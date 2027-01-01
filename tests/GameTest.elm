@@ -1033,6 +1033,9 @@ worldGridTests =
                             Ice ->
                                 True
 
+                            Enemy ->
+                                True
+
                             Station ->
                                 True
 
@@ -10715,6 +10718,21 @@ manualLevelTests =
                 ]
             }
 
+        enemyLevel =
+            { name = "enemy"
+            , originX = 0
+            , originY = 0
+            , cols = 4
+            , rows = 2
+            , start = { x = 0, y = 0 }
+            , startRot = 0
+            , station = { x = 3, y = 0 }
+            , tiles =
+                [ "103a1010"
+                , "10101010"
+                ]
+            }
+
         startLevel lvl =
             let
                 base =
@@ -10778,6 +10796,46 @@ manualLevelTests =
                         startLevel sampleLevel
                 in
                 Expect.equal Empty (tileInModelAt m ringMineableCell)
+        , test "an enemy code 3a-3d is an enemy tile" <|
+            \_ ->
+                let
+                    m =
+                        dismiss (startLevel enemyLevel)
+                in
+                Expect.equal ( Enemy, Enemy, Enemy )
+                    ( manualCodeTile "3c", manualTileAt enemyLevel { x = 1, y = 0 }, tileInModelAt m { x = 1, y = 0 } )
+        , test "a known enemy tile blocks movement and paths route around it" <|
+            \_ ->
+                let
+                    m =
+                        dismiss (startLevel enemyLevel)
+
+                    tapped =
+                        tapTile (worldToViewport m { x = 1, y = 0 }) m
+                in
+                Expect.equal ( True, [], Just [ South, East, East, North ] )
+                    ( blocked m { x = 1, y = 0 }, tapped.queue, pathActions m { x = 2, y = 0 } )
+        , test "a queued laser does not target an enemy tile" <|
+            \_ ->
+                let
+                    m =
+                        dismiss (startLevel enemyLevel)
+
+                    armed =
+                        { m | armed = Just (Laser m.ship) }
+
+                    ( lasered, _ ) =
+                        laserWithEvents { x = 1, y = 0 } m
+
+                    armedTap =
+                        tapTile (worldToViewport armed { x = 1, y = 0 }) armed
+                in
+                Expect.equal ( False, Nothing, Dict.empty )
+                    ( isKnownMineable m { x = 1, y = 0 }
+                    , laserCommit m { x = 1, y = 0 } (reachableCells m)
+                    , lasered.mined
+                    )
+                    |> always (Expect.equal [] armedTap.queue)
         , test "manual level submit ticks oxygen and keeps the level" <|
             \_ ->
                 let
@@ -10912,6 +10970,47 @@ manualLevelTests =
                     )
                     |> always (Expect.equal ( "7d", True ) ( editorCellCode painted3 { x = 2, y = 0 }, String.contains "startRot = 2" exported ))
                     |> always (Expect.equal ( True, DW, 1 ) ( String.contains "2b" exported, m.heading, rotIndex "b" ))
+        , test "enemy is the last palette control with key 8 and earlier keys are unchanged" <|
+            \_ ->
+                let
+                    m =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    palette =
+                        (drawView m).frame.editor
+                            |> Maybe.map .palette
+                            |> Maybe.withDefault []
+                in
+                Expect.equal
+                    ( [ "empty", "debris", "mineable", "ice", "station", "start", "grid", "enemy" ]
+                    , [ "1", "2", "3", "4", "5", "6", "7", "8" ]
+                    )
+                    ( List.map .id palette, List.map .key palette )
+        , test "painting an enemy stores the editor rotation and keeps earlier enemy rotations" <|
+            \_ ->
+                let
+                    ed =
+                        { initialEditor
+                            | armed = EditEnemy
+                            , rot = 1
+                            , cells = Set.fromList [ ( 0, 0 ), ( 1, 0 ), ( 2, 0 ) ]
+                        }
+
+                    painted =
+                        paintEditor ed { x = 0, y = 0 }
+
+                    painted2 =
+                        paintEditor { painted | rot = 2 } { x = 1, y = 0 }
+
+                    replaced =
+                        paintEditor { painted2 | armed = EditIce, rot = 3 } { x = 0, y = 0 }
+                in
+                Expect.equal ( "3b", "3c", Just Enemy )
+                    ( editorCellCode painted { x = 0, y = 0 }
+                    , editorCellCode painted2 { x = 1, y = 0 }
+                    , Dict.get ( key { x = 0, y = 0 } ) painted2.tiles
+                    )
+                    |> always (Expect.equal ( "3b", "7d" ) ( editorCellCode painted2 { x = 0, y = 0 }, editorCellCode replaced { x = 0, y = 0 } ))
         , test "editor rotate action and R key cycle the rotation through four steps" <|
             \_ ->
                 let
