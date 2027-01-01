@@ -241,6 +241,8 @@ type alias EditorView =
     , palette : List EditorPaletteView
     , buttons : List PlacedButton
     , barY : Int
+    , spawnCap : Int
+    , capValue : String
     , exportOpen : Bool
     , exportText : String
     , copyButton : Maybe PlacedButton
@@ -550,6 +552,7 @@ type Tile
     | MineableDebris
     | Ice
     | Station
+    | Spawner
     | FreighterPart PartKind
 
 
@@ -626,6 +629,7 @@ type alias ManualLevel =
     , start : Coord
     , startRot : Int
     , station : Coord
+    , spawnCap : Int
     , tiles : List String
     }
 
@@ -633,6 +637,11 @@ type alias ManualLevel =
 manualLevels : List ManualLevel
 manualLevels =
     []
+
+
+defaultSpawnCap : Int
+defaultSpawnCap =
+    3
 
 
 findManualLevel : List ManualLevel -> String -> Maybe ManualLevel
@@ -660,6 +669,9 @@ manualCodeTile code =
     case String.left 1 code of
         "2" ->
             Debris
+
+        "4" ->
+            Spawner
 
         "6" ->
             MineableDebris
@@ -712,6 +724,7 @@ type EditorKind
     | EditStation
     | EditStart
     | EditGrid
+    | EditSpawner
 
 
 type alias EditorState =
@@ -721,6 +734,7 @@ type alias EditorState =
     , startRot : Int
     , start : Maybe Coord
     , station : Maybe Coord
+    , spawnCap : Int
     , armed : EditorKind
     , exportOpen : Bool
     , hovered : Maybe Coord
@@ -743,6 +757,7 @@ initialEditor =
     , startRot = 0
     , start = Nothing
     , station = Nothing
+    , spawnCap = defaultSpawnCap
     , armed = EditEmpty
     , exportOpen = False
     , hovered = Nothing
@@ -773,6 +788,7 @@ editorKinds =
     , ( EditStation, "station" )
     , ( EditStart, "start" )
     , ( EditGrid, "grid" )
+    , ( EditSpawner, "spawner" )
     ]
 
 
@@ -1197,6 +1213,9 @@ rotatable tile =
             True
 
         Ice ->
+            True
+
+        Spawner ->
             True
 
         _ ->
@@ -1682,6 +1701,7 @@ type alias Model =
     , queue : List Action
     , known : Set ( Int, Int )
     , mined : Dict ( Int, Int ) Int
+    , spawned : Dict ( Int, Int ) Int
     , placed : Dict ( Int, Int ) PlacedPart
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
@@ -3487,6 +3507,7 @@ init seed =
     , queue = []
     , known = Set.union (neighbours startCoord) (Set.fromList (key startCoord :: List.map key stationCells))
     , mined = Dict.empty
+    , spawned = Dict.empty
     , placed = Dict.empty
     , stationAnchor = stationCoord
     , cleared = Set.empty
@@ -3632,6 +3653,7 @@ type alias SavedRun =
     , upgrades : Upgrades
     , known : Set ( Int, Int )
     , mined : Dict ( Int, Int ) Int
+    , spawned : Dict ( Int, Int ) Int
     , placed : Dict ( Int, Int ) PlacedPart
     , stationAnchor : Coord
     , cleared : Set ( Int, Int )
@@ -3669,6 +3691,7 @@ seedOnlyLevel level seed =
     , upgrades = base.upgrades
     , known = base.known
     , mined = base.mined
+    , spawned = base.spawned
     , placed = base.placed
     , stationAnchor = base.stationAnchor
     , cleared = base.cleared
@@ -3737,7 +3760,7 @@ snapshot model =
                 Nothing
 
             _ ->
-                if model.turn == 0 && Dict.isEmpty model.placed then
+                if model.turn == 0 && Dict.isEmpty model.placed && Dict.isEmpty model.spawned then
                     Just (seedOnlyLevel (Maybe.map .name model.level) model.seed)
 
                 else
@@ -3752,6 +3775,7 @@ snapshot model =
                         , upgrades = model.upgrades
                         , known = model.known
                         , mined = model.mined
+                        , spawned = model.spawned
                         , placed = model.placed
                         , stationAnchor = model.stationAnchor
                         , cleared = model.cleared
@@ -3783,7 +3807,7 @@ restoreRun saved current =
 
 restoreSeededRun : SavedRun -> Model -> Model
 restoreSeededRun saved current =
-    if saved.turn == 0 && Dict.isEmpty saved.placed then
+    if saved.turn == 0 && Dict.isEmpty saved.placed && Dict.isEmpty saved.spawned then
         let
             started =
                 startRun saved.seed current
@@ -3804,6 +3828,7 @@ restoreSeededRun saved current =
                     , upgrades = saved.upgrades
                     , known = Set.union (Set.fromList (List.map key stationCells)) saved.known
                     , mined = saved.mined
+                    , spawned = saved.spawned
                     , placed = saved.placed
                     , stationAnchor = saved.stationAnchor
                     , cleared = saved.cleared
@@ -3829,7 +3854,7 @@ restoreSeededRun saved current =
 
 restoreManualRun : ManualLevel -> SavedRun -> Model -> Model
 restoreManualRun lvl saved current =
-    if saved.turn == 0 && Dict.isEmpty saved.placed then
+    if saved.turn == 0 && Dict.isEmpty saved.placed && Dict.isEmpty saved.spawned then
         startLevelRun lvl current
 
     else
@@ -3846,6 +3871,7 @@ restoreManualRun lvl saved current =
                     , upgrades = saved.upgrades
                     , known = Set.union (Set.fromList (List.map key (stationCellsAt lvl.station))) saved.known
                     , mined = saved.mined
+                    , spawned = saved.spawned
                     , placed = saved.placed
                     , stationAnchor = saved.stationAnchor
                     , cleared = saved.cleared
@@ -3887,7 +3913,7 @@ decodeSettings raw =
 
 encodeSave : SavedRun -> String
 encodeSave saved =
-    if saved.turn == 0 && saved.screen == ScreenPlaying && Dict.isEmpty saved.placed then
+    if saved.turn == 0 && saved.screen == ScreenPlaying && Dict.isEmpty saved.placed && Dict.isEmpty saved.spawned then
         E.encode 0
             (E.object
                 [ ( "version", E.int saveVersion )
@@ -3911,6 +3937,7 @@ encodeSave saved =
                 , ( "upgrades", upgradesEncoder saved.upgrades )
                 , ( "known", coordsEncoder saved.known )
                 , ( "mined", minedEncoder saved.mined )
+                , ( "spawned", spawnedEncoder saved.spawned )
                 , ( "placed", placedEncoder saved.placed )
                 , ( "stationAnchor", coordEncoder saved.stationAnchor )
                 , ( "cleared", coordsEncoder saved.cleared )
@@ -4041,10 +4068,11 @@ saveDecoder =
 
 fullSaveDecoder : Maybe String -> Seed -> Int -> JD.Decoder SavedRun
 fullSaveDecoder level seed turn =
-    JD.map2
-        (\body placed -> { body | placed = placed })
+    JD.map3
+        (\body placed spawned -> { body | placed = placed, spawned = spawned })
         (fullSaveDecoderBody level seed turn)
         (JD.oneOf [ JD.field "placed" placedDecoder, JD.succeed Dict.empty ])
+        (JD.oneOf [ JD.field "spawned" spawnedDecoder, JD.succeed Dict.empty ])
 
 
 fullSaveDecoderBody : Maybe String -> Seed -> Int -> JD.Decoder SavedRun
@@ -4101,6 +4129,7 @@ fullSaveDecoderBody level seed turn =
                                                                                                                                                                             , upgrades = upgrades
                                                                                                                                                                             , known = known
                                                                                                                                                                             , mined = mined
+                                                                                                                                                                            , spawned = Dict.empty
                                                                                                                                                                             , placed = Dict.empty
                                                                                                                                                                             , stationAnchor = stationAnchor
                                                                                                                                                                             , cleared = cleared
@@ -4142,6 +4171,14 @@ minedEncoder mined =
         |> E.list identity
 
 
+spawnedEncoder : Dict ( Int, Int ) Int -> E.Value
+spawnedEncoder spawned =
+    spawned
+        |> Dict.toList
+        |> List.map (\(( x, y ), count ) -> E.list E.int [ x, y, count ])
+        |> E.list identity
+
+
 minedDecoder : JD.Decoder (Dict ( Int, Int ) Int)
 minedDecoder =
     JD.list (JD.list JD.int)
@@ -4157,6 +4194,11 @@ minedDecoder =
                 )
                 >> Dict.fromList
             )
+
+
+spawnedDecoder : JD.Decoder (Dict ( Int, Int ) Int)
+spawnedDecoder =
+    minedDecoder
 
 
 placedEncoder : Dict ( Int, Int ) PlacedPart -> E.Value
@@ -4941,9 +4983,47 @@ resolve model =
 
 tick : Model -> Model
 tick model =
-    { model
-        | oxygen = max 0 (model.oxygen - 1)
-    }
+    let
+        oxygenTicked =
+            { model | oxygen = max 0 (model.oxygen - 1) }
+    in
+    spawnTick oxygenTicked
+
+
+-- Spawners add one object to their own tile on every world tick, walking the
+-- level's spawner cells in row-major order (y then x) and stopping once the
+-- map-wide spawn cap is reached.
+spawnTick : Model -> Model
+spawnTick model =
+    case model.level of
+        Nothing ->
+            model
+
+        Just lvl ->
+            let
+                total =
+                    Dict.foldl (\_ count sum -> sum + count) 0 model.spawned
+
+                spawnerCells =
+                    List.concatMap
+                        (\iy ->
+                            List.indexedMap (\ix _ -> { x = lvl.originX + ix, y = lvl.originY + iy })
+                                (List.range 0 (max 0 (lvl.cols - 1)))
+                                |> List.filter (\c -> manualTileAt lvl c == Spawner)
+                        )
+                        (List.range 0 (max 0 (lvl.rows - 1)))
+
+                addOne cell ( acc, room ) =
+                    if room <= 0 then
+                        ( acc, 0 )
+
+                    else
+                        ( Dict.update (key cell) (Maybe.withDefault 0 >> (+) 1 >> Just) acc, room - 1 )
+
+                ( spawnedNext, _ ) =
+                    List.foldl addOne ( model.spawned, lvl.spawnCap - total ) spawnerCells
+            in
+            { model | spawned = spawnedNext }
 
 
 evaluate : Model -> Status
@@ -6576,6 +6656,12 @@ editorAction action model =
     else if action == "export-close" then
         { model | editor = { ed | exportOpen = False } }
 
+    else if action == "cap-dec" then
+        { model | editor = { ed | spawnCap = max 0 (ed.spawnCap - 1) } }
+
+    else if action == "cap-inc" then
+        { model | editor = { ed | spawnCap = min 9 (ed.spawnCap + 1) } }
+
     else if String.startsWith "kind:" action then
         case editorKindFromId (String.dropLeft 5 action) of
             Just kind ->
@@ -6625,6 +6711,9 @@ paintEditor ed c =
 
                 EditIce ->
                     Ice
+
+                EditSpawner ->
+                    Spawner
 
                 _ ->
                     Empty
@@ -7613,6 +7702,9 @@ tileCode tile =
         Station ->
             "5"
 
+        Spawner ->
+            "4"
+
         FreighterPart _ ->
             "8"
 
@@ -7691,6 +7783,9 @@ cellCodeKnown model c =
                                             |> Maybe.withDefault 0
                                 in
                                 partTileDigit rot kind
+
+                            Spawner ->
+                                String.fromInt (Dict.get (key c) model.spawned |> Maybe.withDefault 0)
 
                             _ ->
                                 if isMineableTile tile then
@@ -9086,6 +9181,8 @@ editorViewAt model =
                 [ { id = "editor:rotate", label = "R", enabled = True, x = max 98 (cols * tileSize - 160), y = buttonY, w = 16, h = 14, price = Nothing }
                 , { id = "editor:export", label = "Export", enabled = True, x = max 150 (cols * tileSize - 108), y = buttonY, w = 52, h = 14, price = Nothing }
                 , { id = "editor:back", label = "Back", enabled = True, x = max 204 (cols * tileSize - 56), y = buttonY, w = 52, h = 14, price = Nothing }
+                , { id = "editor:cap-dec", label = "-", enabled = ed.spawnCap > 0, x = 4, y = buttonY, w = 14, h = 14, price = Nothing }
+                , { id = "editor:cap-inc", label = "+", enabled = ed.spawnCap < 9, x = 22, y = buttonY, w = 14, h = 14, price = Nothing }
                 ]
 
             copyButton =
@@ -9100,6 +9197,8 @@ editorViewAt model =
             , palette = palette
             , buttons = buttons
             , barY = barY
+            , spawnCap = ed.spawnCap
+            , capValue = String.fromInt ed.spawnCap
             , exportOpen = ed.exportOpen
             , exportText = exportText
             , copyButton = copyButton
@@ -9303,6 +9402,7 @@ exportLevel ed =
         , "    , rows = " ++ String.fromInt bounds.rows
         , "    , start = " ++ startCoordText
         , "    , station = " ++ stationCoordText
+        , "    , spawnCap = " ++ String.fromInt ed.spawnCap
         , "    , tiles ="
         , "        [ " ++ String.join "\n        , " rows
         , "        ]"
