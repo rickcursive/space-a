@@ -24,7 +24,7 @@
 ## 5. Integration checks
 
 - [x] 5.1 Run `devenv test` and `devenv shell --no-tui -- build` and verify both pass
-- [ ] 5.2 Manual browser check (`devenv shell --no-tui -- dev`): paint a spawner at rotation 1 and set the cap to 2, export the level, play it, submit turns and confirm one enemy sprite appears per tick until the cap, the ship can walk onto the spawner tile, and the spawner is drawn with its pad and enemies after a reload
+- [x] 5.2 Manual browser check (`devenv shell --no-tui -- dev`): paint a spawner at rotation 1 and set the cap to 2, export the level, play it, submit turns and confirm one enemy sprite appears per tick until the cap, the ship can walk onto the spawner tile, and the spawner is drawn with its pad and enemies after a reload
 
 ## Workflow follow-up
 
