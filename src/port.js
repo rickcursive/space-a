@@ -214,10 +214,11 @@
     ctx.fillRect(x, y, 1, s - 1);
     ctx.fillRect(x + s - 2, y, 1, s - 1);
     ctx.fillRect(x, y + s - 2, s - 1, 1);
+    // Corner dots sit flush inside the outline, one pixel in at each corner.
     ctx.fillStyle = "#3ec9d6";
-    ctx.fillRect(x + 2, y + 2, 2, 2);
-    ctx.fillRect(x + s - 4, y + 2, 2, 2);
-    ctx.fillRect(x + 2, y + s - 4, 2, 2);
+    ctx.fillRect(x + 1, y + 1, 2, 2);
+    ctx.fillRect(x + s - 4, y + 1, 2, 2);
+    ctx.fillRect(x + 1, y + s - 4, 2, 2);
     ctx.fillRect(x + s - 4, y + s - 4, 2, 2);
   }
 
