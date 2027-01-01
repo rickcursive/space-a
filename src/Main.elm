@@ -70,7 +70,19 @@ port loadLevelState : () -> Cmd msg
 port levelStateLoaded : (String -> msg) -> Sub msg
 
 
-port copyText : String -> Cmd msg
+port downloadLevel : { name : String, content : String } -> Cmd msg
+
+
+port pickLevel : () -> Cmd msg
+
+
+port levelFile : (String -> msg) -> Sub msg
+
+
+port editName : Bool -> Cmd msg
+
+
+port nameText : (String -> msg) -> Sub msg
 
 
 port settingsState : String -> Cmd msg
@@ -241,10 +253,10 @@ type alias EditorView =
     , palette : List EditorPaletteView
     , buttons : List PlacedButton
     , barY : Int
-    , exportOpen : Bool
-    , exportText : String
-    , copyButton : Maybe PlacedButton
-    , panel : Rect
+    , nameField : Rect
+    , name : String
+    , editingName : Bool
+    , importError : Maybe String
     , gridX : Int
     , gridY : Int
     , startCol : Maybe Int
@@ -718,11 +730,13 @@ type alias EditorState =
     { cells : Set ( Int, Int )
     , tiles : Dict ( Int, Int ) Tile
     , rots : Dict ( Int, Int ) Int
+    , name : String
     , startRot : Int
     , start : Maybe Coord
     , station : Maybe Coord
     , armed : EditorKind
-    , exportOpen : Bool
+    , editingName : Bool
+    , importError : Maybe String
     , hovered : Maybe Coord
     , originX : Float
     , originY : Float
@@ -740,11 +754,13 @@ initialEditor =
             )
     , tiles = Dict.empty
     , rots = Dict.empty
+    , name = ""
     , startRot = 0
     , start = Nothing
     , station = Nothing
     , armed = EditEmpty
-    , exportOpen = False
+    , editingName = False
+    , importError = Nothing
     , hovered = Nothing
     , originX = 0
     , originY = 0
@@ -6349,6 +6365,8 @@ type Msg
     | SeedReceived Int
     | StateLoaded String
     | LevelStateLoaded String
+    | LevelFile String
+    | NameText String
     | SettingsLoaded String
     | Frame Float
     | PanStart { x : Float, y : Float }
@@ -6448,8 +6466,18 @@ updateScreen action model =
                     Nothing ->
                         ( model, Cmd.none )
 
-            else if action == "editor:copy" then
-                ( model, copyText (exportLevel model.editor) )
+            else if action == "editor:export" then
+                ( model, downloadLevel { name = (editorLevel model.editor).name, content = exportLevel model.editor } )
+
+            else if action == "editor:import" then
+                ( model, pickLevel () )
+
+            else if action == "editor:name" then
+                let
+                    ed =
+                        model.editor
+                in
+                ( { model | editor = { ed | editingName = True } }, editName True )
 
             else if String.startsWith "editor:" action then
                 ( editorAction (String.dropLeft 7 action) model, Cmd.none )
@@ -6565,16 +6593,10 @@ editorAction action model =
             model.editor
     in
     if action == "back" then
-        { model | screen = ScreenTitle }
-
-    else if action == "export" then
-        { model | editor = { ed | exportOpen = not ed.exportOpen } }
+        { model | screen = ScreenTitle, editor = { ed | editingName = False } }
 
     else if action == "rotate" then
         { model | editor = { ed | rot = modBy 4 (ed.rot + 1) } }
-
-    else if action == "export-close" then
-        { model | editor = { ed | exportOpen = False } }
 
     else if String.startsWith "kind:" action then
         case editorKindFromId (String.dropLeft 5 action) of
@@ -6761,6 +6783,50 @@ updateInner msg model =
             else
                 ( model, Cmd.none )
 
+        LevelFile raw ->
+            if model.screen == ScreenEditor then
+                let
+                    ed =
+                        model.editor
+
+                    next =
+                        case decodeLevel raw of
+                            Ok lvl ->
+                                let
+                                    restored =
+                                        editorFromLevel lvl
+                                in
+                                { model
+                                    | editor =
+                                        { restored
+                                            | hovered = ed.hovered
+                                            , originX = ed.originX
+                                            , originY = ed.originY
+                                        }
+                                }
+
+                            Err err ->
+                                { model | editor = { ed | importError = Just err } }
+                in
+                ( next, drawCmd next )
+
+            else
+                ( model, Cmd.none )
+
+        NameText value ->
+            if model.screen == ScreenEditor then
+                let
+                    ed =
+                        model.editor
+
+                    next =
+                        { model | editor = { ed | name = value, editingName = False } }
+                in
+                ( next, drawCmd next )
+
+            else
+                ( model, Cmd.none )
+
         SeedReceived seed ->
             let
                 next =
@@ -6878,6 +6944,8 @@ editorCoordAt model pos =
     { x = pos.col - round ed.originX
     , y = pos.row - round ed.originY
     }
+
+
 
 
 editorKey : String -> Model -> Model
@@ -7244,6 +7312,12 @@ gameCase msg model =
             model
 
         LevelStateLoaded _ ->
+            model
+
+        LevelFile _ ->
+            model
+
+        NameText _ ->
             model
 
         SettingsLoaded _ ->
@@ -9063,47 +9137,32 @@ editorViewAt model =
             paletteEnd =
                 4 + List.length editorKinds * (tileSize + 8 + 2)
 
-            exportText =
-                exportLevel ed
-
-            panelW =
-                max 60 (cols * tileSize - 8)
-
-            panelH =
-                min (max 0 (rows * tileSize - 8)) (panelLines exportText * 8 + 10)
-
-            panel =
-                { x = 4
-                , y = 4
-                , w = panelW
-                , h = panelH
-                }
-
             buttonY =
                 barY + (if tall then 28 else 24)
 
             buttons =
-                [ { id = "editor:rotate", label = "R", enabled = True, x = max 98 (cols * tileSize - 160), y = buttonY, w = 16, h = 14, price = Nothing }
-                , { id = "editor:export", label = "Export", enabled = True, x = max 150 (cols * tileSize - 108), y = buttonY, w = 52, h = 14, price = Nothing }
-                , { id = "editor:back", label = "Back", enabled = True, x = max 204 (cols * tileSize - 56), y = buttonY, w = 52, h = 14, price = Nothing }
+                [ { id = "editor:rotate", label = "R", enabled = True, x = max 98 (cols * tileSize - 196), y = buttonY, w = 16, h = 14, price = Nothing }
+                , { id = "editor:import", label = "Import", enabled = True, x = max 118 (cols * tileSize - 172), y = buttonY, w = 52, h = 14, price = Nothing }
+                , { id = "editor:export", label = "Export", enabled = True, x = max 174 (cols * tileSize - 114), y = buttonY, w = 52, h = 14, price = Nothing }
+                , { id = "editor:back", label = "Back", enabled = True, x = max 230 (cols * tileSize - 56), y = buttonY, w = 52, h = 14, price = Nothing }
                 ]
 
-            copyButton =
-                if ed.exportOpen then
-                    Just { id = "editor:copy", label = "Copy", enabled = True, x = panel.x + panel.w - 40, y = panel.y + panel.h - 16, w = 36, h = 12, price = Nothing }
-
-                else
-                    Nothing
+            nameField =
+                { x = 4
+                , y = buttonY
+                , w = max 40 (min 140 (cols * tileSize - 242))
+                , h = 14
+                }
         in
         Just
             { cellCount = Set.size ed.cells
             , palette = palette
             , buttons = buttons
             , barY = barY
-            , exportOpen = ed.exportOpen
-            , exportText = exportText
-            , copyButton = copyButton
-            , panel = panel
+            , nameField = nameField
+            , name = ed.name
+            , editingName = ed.editingName
+            , importError = ed.importError
             , gridX = gridX
             , gridY = gridY
             , startCol = Maybe.map (\c -> gridX + c.x) ed.start
@@ -9114,11 +9173,6 @@ editorViewAt model =
             , hoverOk = Maybe.map (\c -> Set.member (key c) ed.cells) ed.hovered == Just True
             , rot = ed.rot
             }
-
-
-panelLines : String -> Int
-panelLines text =
-    List.length (String.split "\n" text)
 
 
 startRotLetter : Int -> String
@@ -9248,25 +9302,17 @@ boundsOfCells cells =
 
 exportLevel : EditorState -> String
 exportLevel ed =
+    E.encode 0 (encodeLevel (editorLevel ed))
+
+
+editorLevel : EditorState -> ManualLevel
+editorLevel ed =
     let
         bounds =
             boundsOfCells ed.cells
 
-        startCoordText =
-            case ed.start of
-                Just c ->
-                    "{ x = " ++ String.fromInt c.x ++ ", y = " ++ String.fromInt c.y ++ " }"
-
-                Nothing ->
-                    "{ x = 0, y = 0 }"
-
-        stationCoordText =
-            case ed.station of
-                Just c ->
-                    "{ x = " ++ String.fromInt c.x ++ ", y = " ++ String.fromInt c.y ++ " }"
-
-                Nothing ->
-                    "{ x = 0, y = 0 }"
+        coordOrZero maybeCoord =
+            Maybe.withDefault { x = 0, y = 0 } maybeCoord
 
         exportCell x y =
             let
@@ -9276,11 +9322,14 @@ exportLevel ed =
             if not (Set.member (key c) ed.cells) then
                 "90"
 
+            else if ed.start == Just c then
+                "1" ++ startRotLetter ed.startRot
+
             else
                 case ed.station of
                     Just anchor ->
                         if onStationAt anchor c then
-                            "50"
+                            "5" ++ String.fromInt (stationQuadrant anchor c)
 
                         else
                             editorCellCode ed c
@@ -9292,22 +9341,264 @@ exportLevel ed =
             List.map (\x -> exportCell x y) (List.range bounds.originX (bounds.originX + bounds.cols - 1))
                 |> String.concat
 
-        rows =
-            List.map (\y -> "\"" ++ rowString y ++ "\"") (List.range bounds.originY (bounds.originY + bounds.rows - 1))
+        levelName =
+            if String.isEmpty (String.trim ed.name) then
+                "level"
+
+            else
+                String.trim ed.name
     in
-    String.join "\n"
-        [ "    { name = \"level\""
-        , "    , originX = " ++ String.fromInt bounds.originX
-        , "    , originY = " ++ String.fromInt bounds.originY
-        , "    , cols = " ++ String.fromInt bounds.cols
-        , "    , rows = " ++ String.fromInt bounds.rows
-        , "    , start = " ++ startCoordText
-        , "    , station = " ++ stationCoordText
-        , "    , tiles ="
-        , "        [ " ++ String.join "\n        , " rows
-        , "        ]"
-        , "    }"
+    { name = levelName
+    , originX = bounds.originX
+    , originY = bounds.originY
+    , cols = bounds.cols
+    , rows = bounds.rows
+    , start = coordOrZero ed.start
+    , startRot = modBy 4 ed.startRot
+    , station = coordOrZero ed.station
+    , tiles = List.map rowString (List.range bounds.originY (bounds.originY + bounds.rows - 1))
+    }
+
+
+encodeLevel : ManualLevel -> E.Value
+encodeLevel level =
+    E.object
+        [ ( "name", E.string level.name )
+        , ( "originX", E.int level.originX )
+        , ( "originY", E.int level.originY )
+        , ( "cols", E.int level.cols )
+        , ( "rows", E.int level.rows )
+        , ( "start", E.object [ ( "x", E.int level.start.x ), ( "y", E.int level.start.y ) ] )
+        , ( "startRot", E.int (modBy 4 level.startRot) )
+        , ( "station", E.object [ ( "x", E.int level.station.x ), ( "y", E.int level.station.y ) ] )
+        , ( "tiles", E.list E.string level.tiles )
         ]
+
+
+decodeLevel : String -> Result String ManualLevel
+decodeLevel raw =
+    JD.decodeString levelDecoder raw
+        |> Result.mapError (\_ -> "NOT A LEVEL FILE")
+
+
+levelDecoder : JD.Decoder ManualLevel
+levelDecoder =
+    JD.map8
+        (\levelName originX originY cols rows start startRot station ->
+            { name = levelName
+            , originX = originX
+            , originY = originY
+            , cols = cols
+            , rows = rows
+            , start = start
+            , startRot = modBy 4 startRot
+            , station = station
+            , tiles = []
+            }
+        )
+        (JD.field "name" JD.string)
+        (JD.field "originX" JD.int)
+        (JD.field "originY" JD.int)
+        (JD.field "cols" JD.int)
+        (JD.field "rows" JD.int)
+        (JD.field "start" coordFieldDecoder)
+        (JD.oneOf [ JD.field "startRot" JD.int, JD.succeed 0 ])
+        (JD.field "station" coordFieldDecoder)
+        |> JD.andThen
+            (\partial ->
+                JD.field "tiles" (JD.list JD.string)
+                    |> JD.andThen
+                        (\tiles ->
+                            let
+                                full =
+                                    { partial | tiles = tiles }
+                            in
+                            if levelRowsOk full then
+                                JD.succeed full
+
+                            else
+                                JD.fail "bad level rows"
+                        )
+            )
+
+
+coordFieldDecoder : JD.Decoder Coord
+coordFieldDecoder =
+    JD.map2 Coord
+        (JD.field "x" JD.int)
+        (JD.field "y" JD.int)
+
+
+levelRowsOk : ManualLevel -> Bool
+levelRowsOk level =
+    level.cols > 0
+        && level.rows > 0
+        && List.length level.tiles == level.rows
+        && List.all (\row -> String.length row == level.cols * 2) level.tiles
+        && List.all cellCodesOk level.tiles
+
+
+cellCodesOk : String -> Bool
+cellCodesOk row =
+    let
+        pairsOk chars =
+            case chars of
+                [] ->
+                    True
+
+                first :: second :: rest ->
+                    codePairOk first second && pairsOk rest
+
+                _ ->
+                    False
+    in
+    pairsOk (String.toList row)
+
+
+codePairOk : Char -> Char -> Bool
+codePairOk first second =
+    let
+        f =
+            String.fromChar first
+
+        s =
+            String.fromChar second
+    in
+    case f of
+        "9" ->
+            True
+
+        "0" ->
+            True
+
+        "1" ->
+            String.contains s "stuv0"
+
+        "2" ->
+            String.contains s "abcd0"
+
+        "6" ->
+            String.contains s "abcd0"
+
+        "7" ->
+            String.contains s "abcd0"
+
+        "5" ->
+            String.contains s "0123"
+
+        "8" ->
+            String.contains s "0123456789abcdef"
+
+        _ ->
+            False
+
+
+editorFromLevel : ManualLevel -> EditorState
+editorFromLevel level =
+    let
+        coords =
+            List.concatMap
+                (\row ->
+                    List.map (\col -> { x = level.originX + col, y = level.originY + row }) (List.range 0 (level.cols - 1))
+                )
+                (List.range 0 (level.rows - 1))
+
+        codeAt c =
+            let
+                rowIndex =
+                    c.y - level.originY
+
+                colIndex =
+                    c.x - level.originX
+            in
+            level.tiles
+                |> List.drop rowIndex
+                |> List.head
+                |> Maybe.withDefault ""
+                |> String.slice (colIndex * 2) (colIndex * 2 + 2)
+
+        kindOf code =
+            case String.left 1 code of
+                "2" ->
+                    Just Debris
+
+                "6" ->
+                    Just MineableDebris
+
+                "7" ->
+                    Just Ice
+
+                _ ->
+                    Nothing
+
+        built =
+            List.foldl
+                (\c acc ->
+                    let
+                        code =
+                            codeAt c
+
+                        first =
+                            String.left 1 code
+
+                        second =
+                            String.slice 1 2 code
+                    in
+                    if first == "9" then
+                        acc
+
+                    else if first == "1" then
+                        if String.contains second "stuv" then
+                            { acc
+                                | cells = Set.insert (key c) acc.cells
+                                , start = Just c
+                                , startRot = startRotIndex second
+                            }
+
+                        else
+                            { acc | cells = Set.insert (key c) acc.cells }
+
+                    else if first == "5" then
+                        let
+                            quadrant =
+                                Maybe.withDefault 0 (String.toInt second)
+
+                            anchor =
+                                { x = c.x - modBy 2 quadrant, y = c.y - (quadrant // 2) }
+                        in
+                        { acc
+                            | cells = Set.insert (key c) acc.cells
+                            , station =
+                                case acc.station of
+                                    Just _ ->
+                                        acc.station
+
+                                    Nothing ->
+                                        Just anchor
+                        }
+
+                    else
+                        case kindOf code of
+                            Just tile ->
+                                { acc
+                                    | cells = Set.insert (key c) acc.cells
+                                    , tiles = Dict.insert (key c) tile acc.tiles
+                                    , rots = Dict.insert (key c) (rotIndex second) acc.rots
+                                }
+
+                            Nothing ->
+                                { acc | cells = Set.insert (key c) acc.cells }
+                )
+                { initialEditor
+                    | cells = Set.empty
+                    , name = level.name
+                    , startRot = modBy 4 level.startRot
+                    , originX = toFloat (level.originX - 1)
+                    , originY = toFloat (level.originY - 1)
+                }
+                coords
+    in
+    built
 
 
 buildPreviewAt : Model -> Maybe BuildPreviewView
@@ -9544,6 +9835,8 @@ main =
                     , stateLoaded StateLoaded
                     , levelStateLoaded LevelStateLoaded
                     , settingsLoaded SettingsLoaded
+                    , levelFile LevelFile
+                    , nameText NameText
                     , frame Frame
                     , pan panMessage
                     , mapAction MapAction

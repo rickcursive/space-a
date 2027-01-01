@@ -2,6 +2,7 @@ module GameTest exposing (suite)
 
 import Dict
 import Expect
+import Json.Encode as E
 import Main exposing (..)
 import Set
 import Test exposing (Test, describe, test)
@@ -10910,8 +10911,8 @@ manualLevelTests =
                     ( editorCellCode painted { x = 0, y = 0 }
                     , editorCellCode painted2 { x = 1, y = 0 }
                     )
-                    |> always (Expect.equal ( "7d", True ) ( editorCellCode painted3 { x = 2, y = 0 }, String.contains "startRot = 2" exported ))
-                    |> always (Expect.equal ( True, DW, 1 ) ( String.contains "2b" exported, m.heading, rotIndex "b" ))
+                    |> always (Expect.equal ( "7d", True ) ( editorCellCode painted3 { x = 2, y = 0 }, String.contains "\"startRot\":2" exported ))
+                    |> always (Expect.equal ( True, DW, 1 ) ( String.contains "\"2b" exported, m.heading, rotIndex "b" ))
         , test "editor rotate action and R key cycle the rotation through four steps" <|
             \_ ->
                 let
@@ -10957,7 +10958,7 @@ manualLevelTests =
                     , [ Dict.get ( key { x = 0, y = 0 } ) ed2.tiles, Dict.get ( key { x = 1, y = 1 } ) ed2.tiles ]
                     )
                     |> always (Expect.equal ( Just { x = 1, y = 2 }, Just Debris ) ( ed4.start, Dict.get ( key { x = 0, y = 2 } ) ed5.tiles ))
-        , test "export emits a ManualLevel literal without validation" <|
+        , test "export emits a JSON level file without validation" <|
             \_ ->
                 let
                     ed =
@@ -10970,8 +10971,8 @@ manualLevelTests =
                         exportLevel ed
                 in
                 Expect.equal ( True, True, True )
-                    ( String.contains "{ name =" text
-                    , String.contains "cols = 3" text && String.contains "rows = 3" text
+                    ( String.contains "\"name\":\"level\"" text
+                    , String.contains "\"cols\":3" text && String.contains "\"rows\":3" text
                     , String.contains "\"101010\"" text && String.contains "\"2a1010\"" text
                     )
         , test "manual level save slot coexists with the seeded save and does not clear it" <|
@@ -11003,6 +11004,131 @@ manualLevelTests =
                         Nothing ->
                             Nothing
                     )
+        , test "level JSON encodes and decodes a ManualLevel round trip" <|
+            \_ ->
+                let
+                    level =
+                        { name = "alpha"
+                        , originX = -1
+                        , originY = 2
+                        , cols = 4
+                        , rows = 2
+                        , start = { x = 0, y = 0 }
+                        , startRot = 3
+                        , station = { x = 3, y = 0 }
+                        , tiles = [ "2b6c7d50", "1u101050" ]
+                        }
+
+                    encoded =
+                        E.encode 0 (encodeLevel level)
+                in
+                Expect.equal ( Ok level, Ok "alpha" )
+                    ( decodeLevel encoded, Result.map .name (decodeLevel encoded) )
+        , test "level JSON rejects bad input" <|
+            \_ ->
+                let
+                    bad =
+                        [ ""
+                        , "not json"
+                        , "{}"
+                        , "{\"name\":\"a\",\"originX\":0,\"originY\":0,\"cols\":2,\"rows\":1,\"start\":{\"x\":0,\"y\":0},\"station\":{\"x\":0,\"y\":0},\"tiles\":[\"101010\"]}"
+                        , "{\"name\":\"a\",\"originX\":0,\"originY\":0,\"cols\":1,\"rows\":1,\"start\":{\"x\":0,\"y\":0},\"station\":{\"x\":0,\"y\":0},\"tiles\":[\"1x\"]}"
+                        ]
+                in
+                Expect.equal [ Err "NOT A LEVEL FILE", Err "NOT A LEVEL FILE", Err "NOT A LEVEL FILE", Err "NOT A LEVEL FILE", Err "NOT A LEVEL FILE" ]
+                    (List.map decodeLevel bad)
+        , test "editor export then import round-trips cells, tiles, rotations, start, station and name" <|
+            \_ ->
+                let
+                    ed =
+                        { initialEditor
+                            | name = "beta"
+                            , cells = Set.fromList [ ( 0, 0 ), ( 1, 0 ), ( 2, 0 ), ( 3, 0 ), ( 4, 0 ), ( 0, 1 ), ( 1, 1 ), ( 2, 1 ), ( 3, 1 ), ( 4, 1 ) ]
+                            , tiles = Dict.fromList [ ( ( 0, 0 ), Debris ), ( ( 1, 0 ), MineableDebris ), ( ( 2, 0 ), Ice ) ]
+                            , rots = Dict.fromList [ ( ( 0, 0 ), 1 ), ( ( 1, 0 ), 2 ), ( ( 2, 0 ), 3 ) ]
+                            , start = Just { x = 1, y = 1 }
+                            , startRot = 2
+                            , station = Just { x = 3, y = 0 }
+                        }
+
+                    back =
+                        decodeLevel (exportLevel ed)
+                            |> Result.map editorFromLevel
+                in
+                case back of
+                    Ok restored ->
+                        Expect.all
+                            [ \r -> Expect.equal "beta" r.name
+                            , \r -> Expect.equal True (Set.member ( 1, 1 ) r.cells && Set.member ( 0, 0 ) r.cells)
+                            , \r -> Expect.equal ( Just Debris, Just MineableDebris ) ( Dict.get ( 0, 0 ) r.tiles, Dict.get ( 1, 0 ) r.tiles )
+                            , \r -> Expect.equal ( Just 1, Just 3 ) ( Dict.get ( 0, 0 ) r.rots, Dict.get ( 2, 0 ) r.rots )
+                            , \r -> Expect.equal ( Just { x = 1, y = 1 }, 2 ) ( r.start, r.startRot )
+                            , \r -> Expect.equal (Just { x = 3, y = 0 }) r.station
+                            ]
+                            restored
+
+                    Err _ ->
+                        Expect.fail "export did not decode"
+        , test "invalid level file leaves the editor unchanged and sets the error" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    failed =
+                        stepMsg (LevelFile "not a level") opened
+
+                    okFile =
+                        exportLevel opened.editor
+
+                    imported =
+                        stepMsg (LevelFile okFile) opened
+                in
+                Expect.equal ( True, True )
+                    ( failed.editor.importError /= Nothing, failed.editor.cells == opened.editor.cells )
+                    |> always (Expect.equal ( Nothing, True ) ( imported.editor.importError, imported.editor.cells == opened.editor.cells ))
+                    |> always (Expect.equal ( True, True ) ( failed.editor.importError /= Nothing, Maybe.map (\v -> v.importError /= Nothing) (drawView failed).frame.editor == Just True ))
+        , test "editor name field starts editing on click and commits the typed name" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    editing =
+                        stepMsg (ScreenAction "editor:name") opened
+
+                    committed =
+                        stepMsg (NameText "alpha") editing
+                in
+                Expect.equal ( False, True, True )
+                    ( opened.editor.editingName
+                    , editing.editor.editingName
+                    , Maybe.map .editingName (drawView editing).frame.editor == Just True
+                    )
+                    |> always (Expect.equal ( "alpha", False ) ( committed.editor.name, committed.editor.editingName ))
+        , test "editor name edit sets the name and export uses it" <|
+            \_ ->
+                let
+                    opened =
+                        stepMsg (ScreenAction "level-editor") initialModel
+
+                    named =
+                        stepMsg (NameText "alpha") opened
+
+                    exported =
+                        exportLevel named.editor
+
+                    view =
+                        (drawView named).frame.editor
+                in
+                Expect.equal ( "alpha", True, True )
+                    ( (editorLevel named.editor).name
+                    , String.contains "\"name\":\"alpha\"" exported
+                    , Maybe.map (\v -> v.name == "alpha" && v.nameField.w > 0) view == Just True
+                    )
+        , test "editor empty name exports the default level name" <|
+            \_ ->
+                Expect.equal "level" (editorLevel { initialEditor | name = "  " }).name
         , test "LEVELS row of the saved level shows START and CONTINUE" <|
             \_ ->
                 let
